@@ -28,7 +28,7 @@ inputs:
 
 returns: { node: publish, outcome: outcome }
 
-model: '@bdd-writer'
+model: ['@bdd-writer', large]
 
 nodes:
   - id: facts

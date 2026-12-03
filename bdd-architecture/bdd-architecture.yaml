@@ -28,7 +28,7 @@ inputs:
 
 returns: { node: result }
 
-model: '@bdd-writer'
+model: ['@bdd-writer', large]
 
 nodes:
   # The owner's log as it stands before any agent runs: the gate later holds the log to
@@ -46,7 +46,7 @@ nodes:
 
   - id: route
     depends_on: [baseline]
-    model: '@bdd-fast'
+    model: ['@bdd-fast', medium]
     output_format:
       type: object
       required: [system, data, security, operations, integration, performance, delivery, parity, reason]
@@ -83,7 +83,7 @@ nodes:
   - id: lens_system
     depends_on: [route]
     when: "$route.output.system == 'true'"
-    model: '@bdd-lens'
+    model: ['@bdd-lens', large]
     output_format: &lens_output
       type: object
       required: [questions]
@@ -118,7 +118,7 @@ nodes:
 
   - id: lens_code
     depends_on: [route]
-    model: '@bdd-lens'
+    model: ['@bdd-lens', large]
     output_format: *lens_output
     prompt: |
       You are the code lens of an architecture interview: the language and framework the work is written in when the brief leaves them open, the modules and layers of the code and the rules for which may depend on which, the folder and naming conventions, generated code, the language's linter and its configuration, and which of these a rule of `.alint.yml` can hold (file layout, required or forbidden files, imports between folders, values in configuration files, forbidden content).
@@ -140,7 +140,7 @@ nodes:
 
   - id: lens_tests
     depends_on: [route]
-    model: '@bdd-lens'
+    model: ['@bdd-lens', large]
     output_format: *lens_output
     prompt: |
       You are the tests lens of an architecture interview: how the UI tests meet the work. The one environment every example runs in (the work started once from `docs/architecture/app.yaml`, with its seeded data and no secret), how data is put back between examples, the default time budget of a feature's suite and of one test, the estimated seconds of an example by kind, and which decisions only a review can check.
@@ -163,7 +163,7 @@ nodes:
   - id: lens_data
     depends_on: [route]
     when: "$route.output.data == 'true'"
-    model: '@bdd-lens'
+    model: ['@bdd-lens', large]
     output_format: *lens_output
     prompt: |
       You are the data lens of an architecture interview: what the work keeps, the shape and identity of each kind of data, how long it lives, how it is created, seeded, carried over or migrated, and personal data.
@@ -186,7 +186,7 @@ nodes:
   - id: lens_security
     depends_on: [route]
     when: "$route.output.security == 'true'"
-    model: '@bdd-lens'
+    model: ['@bdd-lens', large]
     output_format: *lens_output
     prompt: |
       You are the security lens of an architecture interview: secrets and where they live, who may do what, input that could do harm, what is exposed to whom, and what outside code is trusted.
@@ -209,7 +209,7 @@ nodes:
   - id: lens_operations
     depends_on: [route]
     when: "$route.output.operations == 'true'"
-    model: '@bdd-lens'
+    model: ['@bdd-lens', large]
     output_format: *lens_output
     prompt: |
       You are the operations lens of an architecture interview: how the work starts, stops and is configured, how it says it is up, what it logs, what a failure shows to the person running it, and how it recovers: what is backed up, how it is restored, and what loss of data or time is acceptable.
@@ -232,7 +232,7 @@ nodes:
   - id: lens_integration
     depends_on: [route]
     when: "$route.output.integration == 'true'"
-    model: '@bdd-lens'
+    model: ['@bdd-lens', large]
     output_format: *lens_output
     prompt: |
       You are the integration lens of an architecture interview: what the work talks to outside itself, through which interface, and what happens when that is slow, wrong or gone.
@@ -255,7 +255,7 @@ nodes:
   - id: lens_performance
     depends_on: [route]
     when: "$route.output.performance == 'true'"
-    model: '@bdd-lens'
+    model: ['@bdd-lens', large]
     output_format: *lens_output
     prompt: |
       You are the performance lens of an architecture interview: how the work processes and serves, what it caches, and the limits of time, size and load it must hold.
@@ -278,7 +278,7 @@ nodes:
   - id: lens_delivery
     depends_on: [route]
     when: "$route.output.delivery == 'true'"
-    model: '@bdd-lens'
+    model: ['@bdd-lens', large]
     output_format: *lens_output
     prompt: |
       You are the delivery lens of an architecture interview: the versions of what the work runs on, what may be installed and how, the build, what is documented and where, the repository's layout and what else in it may change.
@@ -301,7 +301,7 @@ nodes:
   - id: lens_parity
     depends_on: [route]
     when: "$route.output.parity == 'true'"
-    model: '@bdd-lens'
+    model: ['@bdd-lens', large]
     output_format: *lens_output
     prompt: |
       You are the parity lens of an architecture interview: when the brief points to something that exists, how the old maps onto the new (its parts, addresses, data and behaviour), and how the gates start the old (`reference` in `docs/architecture/app.yaml`) to compare.
@@ -354,7 +354,7 @@ nodes:
 
   - id: group
     depends_on: [merge]
-    model: '@bdd-fast'
+    model: ['@bdd-fast', medium]
     output_format:
       type: object
       required: [groups]
@@ -567,7 +567,7 @@ nodes:
 
         - id: review
           depends_on: [write]
-          model: '@bdd-checker'
+          model: ['@bdd-checker', medium]
           output_format:
             type: object
             required: [findings]

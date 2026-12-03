@@ -49,6 +49,11 @@ aliases:
   "@review-tests": { provider: codex, model: gpt-6.1-sol, effort: medium }
 ```
 
+Define all six. Each workflow names its alias in a list that ends in a tier, such as
+`['@bdd-checker', medium]`, so an installed pack stays portable: an alias the server does not
+define falls back to that tier of the server's default provider. The fallback keeps the pack
+running, not its roles: without the aliases the checker may be the same provider as the writer.
+
 ## Use it on a project
 
 1. A GitHub repository with a `main` branch, registered on the server:

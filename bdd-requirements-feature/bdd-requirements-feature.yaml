@@ -29,7 +29,7 @@ inputs:
 
 returns: { node: result }
 
-model: '@bdd-writer'
+model: ['@bdd-writer', large]
 
 nodes:
   - id: learn
@@ -55,7 +55,7 @@ nodes:
 
   - id: route
     depends_on: [learn]
-    model: '@bdd-fast'
+    model: ['@bdd-fast', medium]
     output_format:
       type: object
       required: [behaviour, content, accessibility, look, editing, data, integration, reliability, security, performance, compatibility, delivery, parity, reason]
@@ -98,7 +98,7 @@ nodes:
   - id: lens_behaviour
     depends_on: [route]
     when: "$route.output.behaviour == 'true'"
-    model: '@bdd-lens'
+    model: ['@bdd-lens', large]
     output_format:
       type: object
       required: [questions]
@@ -129,7 +129,7 @@ nodes:
   - id: lens_content
     depends_on: [route]
     when: "$route.output.content == 'true'"
-    model: '@bdd-lens'
+    model: ['@bdd-lens', large]
     output_format:
       type: object
       required: [questions]
@@ -160,7 +160,7 @@ nodes:
   - id: lens_accessibility
     depends_on: [route]
     when: "$route.output.accessibility == 'true'"
-    model: '@bdd-lens'
+    model: ['@bdd-lens', large]
     output_format:
       type: object
       required: [questions]
@@ -191,7 +191,7 @@ nodes:
   - id: lens_look
     depends_on: [route]
     when: "$route.output.look == 'true'"
-    model: '@bdd-lens'
+    model: ['@bdd-lens', large]
     output_format:
       type: object
       required: [questions]
@@ -222,7 +222,7 @@ nodes:
   - id: lens_editing
     depends_on: [route]
     when: "$route.output.editing == 'true'"
-    model: '@bdd-lens'
+    model: ['@bdd-lens', large]
     output_format:
       type: object
       required: [questions]
@@ -253,7 +253,7 @@ nodes:
   - id: lens_data
     depends_on: [route]
     when: "$route.output.data == 'true'"
-    model: '@bdd-lens'
+    model: ['@bdd-lens', large]
     output_format:
       type: object
       required: [questions]
@@ -284,7 +284,7 @@ nodes:
   - id: lens_integration
     depends_on: [route]
     when: "$route.output.integration == 'true'"
-    model: '@bdd-lens'
+    model: ['@bdd-lens', large]
     output_format:
       type: object
       required: [questions]
@@ -315,7 +315,7 @@ nodes:
   - id: lens_reliability
     depends_on: [route]
     when: "$route.output.reliability == 'true'"
-    model: '@bdd-lens'
+    model: ['@bdd-lens', large]
     output_format:
       type: object
       required: [questions]
@@ -346,7 +346,7 @@ nodes:
   - id: lens_security
     depends_on: [route]
     when: "$route.output.security == 'true'"
-    model: '@bdd-lens'
+    model: ['@bdd-lens', large]
     output_format:
       type: object
       required: [questions]
@@ -377,7 +377,7 @@ nodes:
   - id: lens_performance
     depends_on: [route]
     when: "$route.output.performance == 'true'"
-    model: '@bdd-lens'
+    model: ['@bdd-lens', large]
     output_format:
       type: object
       required: [questions]
@@ -408,7 +408,7 @@ nodes:
   - id: lens_compatibility
     depends_on: [route]
     when: "$route.output.compatibility == 'true'"
-    model: '@bdd-lens'
+    model: ['@bdd-lens', large]
     output_format:
       type: object
       required: [questions]
@@ -439,7 +439,7 @@ nodes:
   - id: lens_delivery
     depends_on: [route]
     when: "$route.output.delivery == 'true'"
-    model: '@bdd-lens'
+    model: ['@bdd-lens', large]
     output_format:
       type: object
       required: [questions]
@@ -470,7 +470,7 @@ nodes:
   - id: lens_parity
     depends_on: [route]
     when: "$route.output.parity == 'true'"
-    model: '@bdd-lens'
+    model: ['@bdd-lens', large]
     output_format:
       type: object
       required: [questions]
@@ -534,7 +534,7 @@ nodes:
 
   - id: group
     depends_on: [merge]
-    model: '@bdd-fast'
+    model: ['@bdd-fast', medium]
     output_format:
       type: object
       required: [groups]
@@ -747,7 +747,7 @@ nodes:
 
         - id: review
           depends_on: [write]
-          model: '@bdd-checker'
+          model: ['@bdd-checker', medium]
           output_format:
             type: object
             required: [findings]

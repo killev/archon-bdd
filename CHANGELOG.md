@@ -8,3 +8,6 @@
 - The chain's bindings in the pack's manifest: label → bdd-requirements → bdd-split →
   bdd-ship → bdd-split.
 - A run never names the pack by a path of that run in `docs/` (requirements.py refuses it).
+- Model references are portable: every bdd alias is named in a list ending in a tier
+  (`['@bdd-writer', large]`, `['@bdd-checker', medium]`, …), so `archon validate workflows`
+  accepts the installed pack. On a server that defines the aliases nothing changes.

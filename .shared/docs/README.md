@@ -110,16 +110,20 @@ Run from the repository root.
 
 ## Roles and models
 
-Model aliases are set on the install (`archon ai alias set`):
+Model aliases are set on the install (`archon ai alias set`), all six of them:
 
-| Alias | Model | Writes or checks |
-|---|---|---|
-| `@bdd-writer` | Claude Opus | learns the source, proposes features, writes requirements, architecture, the next sprint, tests, change requests |
-| `@bdd-lens` | Claude Opus | the lens questions |
-| `@bdd-fast` | Claude Sonnet | picking the lenses (`route`), grouping their questions (`group`) |
-| `@bdd-merger` | Claude Sonnet | merges a ticket's deltas into `docs/` |
-| `@bdd-checker` | Codex | reviews everything `@bdd-writer` wrote |
-| `@review-tests` | Codex | the pack's tests lens inside the delivery |
+| Alias | Model | Fallback tier | Writes or checks |
+|---|---|---|---|
+| `@bdd-writer` | Claude Opus | `large` | learns the source, proposes features, writes requirements, architecture, the next sprint, tests, change requests |
+| `@bdd-lens` | Claude Opus | `large` | the lens questions |
+| `@bdd-fast` | Claude Sonnet | `medium` | picking the lenses (`route`), grouping their questions (`group`) |
+| `@bdd-merger` | Claude Sonnet | `medium` | merges a ticket's deltas into `docs/` |
+| `@bdd-checker` | Codex | `medium` | reviews everything `@bdd-writer` wrote |
+| `@review-tests` | Codex | `medium` | the pack's tests lens inside the delivery |
+
+A workflow names each alias in a list ending in its fallback tier (`['@bdd-checker', medium]`),
+as an installed pack must. The tier belongs to the install's default provider, so the rule that
+the checker is the other provider holds only when the aliases are defined.
 
 The product owner answers behaviour questions and the architect architecture questions;
 each question names its role. Scripts own every write to GitHub and every gate.

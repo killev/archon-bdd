@@ -29,7 +29,7 @@ inputs:
 
 returns: { node: merge, outcome: outcome, ends: [merged] }
 
-model: '@bdd-writer'
+model: ['@bdd-writer', large]
 
 nodes:
   - id: claim
@@ -120,7 +120,7 @@ nodes:
         - id: dmerge
           depends_on: [dcheck]
           when: "$dcheck.output != 'pass'"
-          model: '@bdd-merger'
+          model: ['@bdd-merger', medium]
           prompt: |
             Merge each delta below into its file in this checkout. A delta has the shape
             of the file it changes and carries only what is added or changed: a mapping
@@ -331,7 +331,7 @@ nodes:
 
         - id: review_tests
           depends_on: [snapshot_round]
-          model: '@review-tests'
+          model: ['@review-tests', medium]
           mutates_checkout: false
           output_format:
             type: object
