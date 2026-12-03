@@ -54,7 +54,19 @@ VAGUE = r"\b(appropriate|appropriately|user-friendly|easy|easily|fast|quickly|qu
 IMPLEMENTATION = r"\b(div|span|css|selector|dom|classname|localstorage|sessionstorage|react|vue|" \
                  r"onclick|event listener|queryselector|innerhtml|textcontent|api endpoint)\b"
 DELEGATE = re.compile(r"^\s*[-*]?\s*(Q\d+|X\d+|rest|all)\s*:\s*standard\b", re.I | re.M)
-ASKED = re.compile(r"\b(Q\d+|X\d+)\b")
+# A question asked in an owner's log is a line that opens with its id: "**Q9** text", "- **X7** text",
+# "1. **Q4, Q5** text", "Q9: text". An id cited inside a question's text ("the architect's Q22") is not
+# asked: counting it made a question "dropped" that was never put to the owner.
+ASKED_LINE = re.compile(r"^\s*(?:[-*+]\s+|\d+[.)]\s+)?(?:\*\*([^*\n]+)\*\*|((?:Q|X)\d+)\b)", re.M)
+ASKED_ID = re.compile(r"\b(Q\d+|X\d+)\b")
+
+
+def asked_ids(block):
+    """The ids that open the question lines of an "### Asked" block."""
+    ids = set()
+    for label, bare in ASKED_LINE.findall(block):
+        ids |= set(ASKED_ID.findall(label)) if label else {bare}
+    return ids
 MAX_MUTANTS = 3
 UNIT = re.compile(r"[±]?\d+(?:\.\d+)?\s?(?:px|%|ms|s|em|rem|pt|deg)\b")
 
@@ -120,7 +132,7 @@ def owner_rounds(log):
     rounds = []
     for part in re.split(r"^## Round \d+\s*$", log, flags=re.M)[1:]:
         asked, _, answered = part.partition("### Answered")
-        rounds.append((set(ASKED.findall(asked)), answered))
+        rounds.append((asked_ids(asked), answered))
     return rounds
 
 
