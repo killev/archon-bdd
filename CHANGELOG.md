@@ -17,6 +17,7 @@
   `settle-threads`, `ci` medium; the lens router low). The verifiers name their own alias first,
   `['@review-verify', '@reviewer', large]`. Without these server aliases the delivery falls back
   to the tiers, Claude on a Claude server.
-- requirements.py counts a question as asked in an owner's log only where its id opens a question
-  line (`**Q9** …`, `- **X7** …`, `Q9: …`); an id cited inside a question's text ("the architect's
-  Q22") no longer makes the gate call a question dropped (found by the real chain on bdd-t20).
+- requirements.py counts a question as asked in an owner's log only where a line opens with a bold
+  label made only of its id(s) (`**Q9** …`, `- **X7** …`, `1. **Q4, Q5** …`); an id cited in a
+  question's text, a bold lead or a wrapped line ("the architect's Q22") no longer makes the gate
+  call a question dropped (found by the real chain on bdd-t20).
