@@ -21,5 +21,8 @@ Changed from the original:
   implement/commands/implement.md, plan/commands/plan.md, simplify/commands/simplify.md and
   review/commands/review-{code,docs,errors,seams,synthesize,tests}.md name the bdd pack's
   engineering.md beside the project's;
+- review/archon-review.yaml: the three verifiers (verify-1..3) name their own alias first,
+  `['@review-verify', '@reviewer', large]` instead of `['@reviewer', large]`, so a server can run
+  them at another effort than the synthesis they check;
 - .shared/outputs.generated.ts is generated anew for this pack (`archon workflow types bdd`).
 Every other copied file is as in the original.

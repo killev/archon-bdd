@@ -135,13 +135,20 @@ so on a server whose tiers are Claude the code would be written and reviewed by 
 | Alias | Model | Serves |
 |---|---|---|
 | `@implementer` | Claude Opus | writes the code (pinned, not left to the `large` tier) |
-| `@reviewer` | Codex, effort high | the review's scope, the code and ux lenses, the synthesis, the three verifiers; `simplify` and the other lenses when their own alias is missing |
+| `@review-code`, `@review-ux`, `@review-verify` | Codex, effort high | the code and ux lenses and the three verifiers (`large` in the review) |
+| `@reviewer` | Codex, effort medium | the review's scope and synthesis; any review node whose own alias is missing |
 | `@review-seams`, `@review-errors`, `@review-docs`, `@review-simplify` | Codex, effort medium | the lenses the review rates `medium` |
 | `@review-route` | Codex, effort low | picks the lenses |
+| `@settle-threads` | Codex, effort medium | judges the writer's answers to review threads (fixed or declined) |
+| `@ci` | Codex, effort medium | judges whether a red check comes from the change |
 
-`@review-tests` (above) is the tests lens. The rest (`@planner`, `@investigator`, `@triage`,
-`@settle-threads`, `@ci`, `@pr-prepare`, `@update-pr-body`) write or route, not check, and stay on
-their tiers. A run keeps the aliases it started with; the server reads them when it starts.
+`@review-tests` (above) is the tests lens. `@planner`, `@investigator`, `@triage`, `@pr-prepare`
+and `@update-pr-body` plan, route or write and stay on their tiers. With two providers the three
+verifiers are Codex: they re-check Codex's findings, since a Claude verifier could clear a blocker
+in Claude's own code. Not reviewed by another provider: what `apply_answer` changes from the
+owner's answer during the build, and `dmerge`'s merge of a ticket's deltas (gates and `dcheck`
+only). The aliases are the server's, so Archon's bundled workflows there use them too. A run keeps
+the aliases it started with; the server reads them when it starts.
 
 The product owner answers behaviour questions and the architect architecture questions;
 each question names its role. Scripts own every write to GitHub and every gate.

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "kind": "workflow-pack",
   "name": "bdd",
-  "description": "From a GitHub issue with a brief to merged, tested code, sprint by sprint: requirements with the product owner and the architect, then UI tests that fail first, then code, each checked by scripts and by a reviewer of another model provider (with the server's model aliases set).",
+  "description": "From a GitHub issue with a brief to merged, tested code, sprint by sprint: requirements with the product owner and the architect, then UI tests that fail first, then code, each checked by scripts; requirements, architecture, tests and code also by a reviewer of another model provider (with the server's model aliases set).",
   "compatibility": { "archon": ">=0.17.1 <0.18.0" },
   "document": "README.md",
   "entrypoints": {

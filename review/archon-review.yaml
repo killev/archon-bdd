@@ -324,7 +324,7 @@ nodes:
   # is not ready; a Ready verdict has none to judge. One command serves all three:
   # `voter` names the file each writes. They never see each other's votes.
   - id: verify-1
-    model: ['@reviewer', large]
+    model: ['@review-verify', '@reviewer', large]
     command: review-verify
     context: fresh
     mutates_checkout: false
@@ -333,7 +333,7 @@ nodes:
     with: { voter: "1" }
 
   - id: verify-2
-    model: ['@reviewer', large]
+    model: ['@review-verify', '@reviewer', large]
     command: review-verify
     context: fresh
     mutates_checkout: false
@@ -342,7 +342,7 @@ nodes:
     with: { voter: "2" }
 
   - id: verify-3
-    model: ['@reviewer', large]
+    model: ['@review-verify', '@reviewer', large]
     command: review-verify
     context: fresh
     mutates_checkout: false

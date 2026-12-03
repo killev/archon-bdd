@@ -3,10 +3,12 @@
 An [Archon](https://github.com/coleam00/Archon) workflow pack that takes a product from a
 short brief in a GitHub issue to merged, tested code, one sprint at a time: requirements
 first (worked out with the product owner and the architect), then UI tests that fail
-before the code exists, then the code. Every step is checked by scripts (the pack's gates)
-and by a reviewer from another model provider than the one that wrote it, given the server's
-model aliases (see "Roles and models" in `.shared/docs/README.md`). It names no language or
-framework.
+before the code exists, then the code. Every step is checked by scripts (the pack's gates).
+The requirements, the architecture, the tests and the code are also checked by a reviewer from
+another model provider than the one that wrote them, given the server's model aliases (see "Roles
+and models" in `.shared/docs/README.md`); a change made from the owner's answer during the build,
+and the merge of a ticket's deltas into `docs/`, are checked by the gates only. It names no
+language or framework.
 
 The pack is installed once on an Archon server and used by every project registered there.
 A project holds only its product: `docs/` (requirements, architecture), `tests/` and its
@@ -49,14 +51,19 @@ aliases:
   "@bdd-fast":     { provider: claude, model: sonnet }
   "@bdd-checker":  { provider: codex, model: gpt-6.1-sol, effort: medium }
   "@review-tests": { provider: codex, model: gpt-6.1-sol, effort: medium }
-  # the delivery inside bdd-ship: Claude writes the code, Codex reviews it
+  # the delivery inside bdd-ship: Claude writes the code, Codex checks it
   "@implementer":     { provider: claude, model: opus }
-  "@reviewer":        { provider: codex, model: gpt-6.1-sol, effort: high }
+  "@reviewer":        { provider: codex, model: gpt-6.1-sol, effort: medium }
+  "@review-code":     { provider: codex, model: gpt-6.1-sol, effort: high }
+  "@review-ux":       { provider: codex, model: gpt-6.1-sol, effort: high }
+  "@review-verify":   { provider: codex, model: gpt-6.1-sol, effort: high }
   "@review-seams":    { provider: codex, model: gpt-6.1-sol, effort: medium }
   "@review-errors":   { provider: codex, model: gpt-6.1-sol, effort: medium }
   "@review-docs":     { provider: codex, model: gpt-6.1-sol, effort: medium }
   "@review-simplify": { provider: codex, model: gpt-6.1-sol, effort: medium }
   "@review-route":    { provider: codex, model: gpt-6.1-sol, effort: low }
+  "@settle-threads":  { provider: codex, model: gpt-6.1-sol, effort: medium }
+  "@ci":              { provider: codex, model: gpt-6.1-sol, effort: medium }
 ```
 
 Define all of them. Each workflow names its alias in a list that ends in a tier, such as
@@ -69,11 +76,16 @@ writer's provider, and a misspelt alias falls back silently.
 The delivery inside `bdd-ship`, taken from Archon's SDLC pack, names its own aliases
 (`@implementer`, `@planner`, `@reviewer`, `@review-code`, `@review-*`, …). Undefined, they fall
 back to tiers too: on a server whose tiers are Claude, Claude would write the code and Claude
-would review it. The block above pins the writer (`@implementer`) on Claude and puts the whole
-review on Codex: `@reviewer` serves the scope, the code and ux lenses, the synthesis and the three
-verifiers (the nodes the review rates `large`, at effort high); the other lenses have their own
-aliases at medium; `@review-route` picks the lenses. A run keeps the aliases it started with, and
-the server reads its config when it starts: restart `archon serve` after changing them.
+would check it. The block above pins the writer (`@implementer`) on Claude and puts every node that
+judges its work on Codex, at the effort the review rates it: the code and ux lenses and the three
+verifiers high (`large` in the workflow); the scope, the synthesis (`@reviewer`) and the other
+lenses medium; the lens router low; `settle-threads` (judges the writer's answers to review
+threads) and `ci` (judges a red check) medium. With two providers the verifiers are Codex too: they
+re-check Codex's findings, since a Claude verifier could clear a blocker in Claude's own code.
+
+These aliases are the server's, so Archon's own bundled workflows on that server (`archon-review`,
+…) use them as well. A run keeps the aliases it started with, and the server reads its config when
+it starts: restart `archon serve` after changing them.
 
 ## Use it on a project
 

@@ -11,7 +11,9 @@
 - Model references are portable: every bdd alias is named in a list ending in a tier
   (`['@bdd-writer', large]`, `['@bdd-checker', medium]`, …), so `archon validate workflows`
   accepts the installed pack. On a server that defines the aliases nothing changes.
-- The code is reviewed by another provider too: the README's alias block pins the delivery's
-  writer (`@implementer`, Claude) and puts its review on Codex (`@reviewer` at effort high,
-  `@review-seams`, `-errors`, `-docs`, `-simplify` at medium, `@review-route` at low). Without
-  these server aliases the delivery's review falls back to the tiers, Claude on a Claude server.
+- The code is checked by another provider too: the README's alias block pins the delivery's
+  writer (`@implementer`, Claude) and puts every node that judges it on Codex at the effort the
+  review rates it (code and ux lenses and the verifiers high; scope, synthesis, other lenses,
+  `settle-threads`, `ci` medium; the lens router low). The verifiers name their own alias first,
+  `['@review-verify', '@reviewer', large]`. Without these server aliases the delivery falls back
+  to the tiers, Claude on a Claude server.
