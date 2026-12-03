@@ -11,3 +11,6 @@
 - Model references are portable: every bdd alias is named in a list ending in a tier
   (`['@bdd-writer', large]`, `['@bdd-checker', medium]`, …), so `archon validate workflows`
   accepts the installed pack. On a server that defines the aliases nothing changes.
+- The docs say which reviews are by another provider: requirements, architecture and tests;
+  the code's reviewers are the delivery's aliases (`@reviewer`, `@review-code`, …), Claude tiers
+  unless the server defines them.

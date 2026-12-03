@@ -4,7 +4,9 @@ An [Archon](https://github.com/coleam00/Archon) workflow pack that takes a produ
 short brief in a GitHub issue to merged, tested code, one sprint at a time: requirements
 first (worked out with the product owner and the architect), then UI tests that fail
 before the code exists, then the code. Every step is checked by scripts (the pack's gates)
-and by a reviewer from another model provider. It names no language or framework.
+and by a reviewer: requirements, architecture and tests by another model provider than the one
+that wrote them; the code by the delivery's reviewers, whose models the server's aliases set
+(see "Roles and models" in `.shared/docs/README.md`). It names no language or framework.
 
 The pack is installed once on an Archon server and used by every project registered there.
 A project holds only its product: `docs/` (requirements, architecture), `tests/` and its
@@ -51,8 +53,16 @@ aliases:
 
 Define all six. Each workflow names its alias in a list that ends in a tier, such as
 `['@bdd-checker', medium]`, so an installed pack stays portable: an alias the server does not
-define falls back to that tier of the server's default provider. The fallback keeps the pack
-running, not its roles: without the aliases the checker may be the same provider as the writer.
+define falls back to that tier, as the server's `tiers:` set it, else the built-in tier of its
+default provider (Claude and Codex have built-in tiers; any other default needs `tiers:`). The
+fallback keeps the pack running, not its roles: without the aliases the checker may be the
+writer's provider, and a misspelt alias falls back silently.
+
+The delivery inside `bdd-ship`, taken from Archon's SDLC pack, names its own aliases
+(`@implementer`, `@planner`, `@reviewer`, `@review-code`, `@review-*`, …). Undefined, they fall
+back to tiers too: on a server whose tiers are Claude, Claude writes the code and Claude reviews
+it; only the tests lens (`@review-tests`) is Codex. Define `@reviewer` (and `@review-code`) on
+another provider to have the code checked by one.
 
 ## Use it on a project
 
