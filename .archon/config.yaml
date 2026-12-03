@@ -1,0 +1,6 @@
+# Only for checking the pack in this repository (`archon validate workflows` here): the
+# bundled SDLC pack has workflows under the same names as this pack's blocks. An installed
+# pack's names are qualified (killev/bdd:…), so a server needs nothing of this.
+defaults:
+  loadDefaultWorkflows: false
+  loadDefaultCommands: false

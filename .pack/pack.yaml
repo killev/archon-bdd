@@ -1,0 +1,96 @@
+# The bdd pack's settings. A project may set them in `.archon/packs/killev.bdd.yaml` (the
+# installed pack) under `settings:`; none needs to.
+inputs:
+  ci:
+    type: enum
+    values: [forge, none]
+    default: none
+    description: >-
+      What the merge gate trusts at a pull request's head besides a Ready review verdict.
+      forge: green checks on the forge. none: the full validation delivery ran and
+      recorded at that same head, for a project with no CI.
+
+# The forge operations the pack's scripts call. The engine checks them when a run of any
+# pack workflow starts, before a worktree, a slot or a node: the project's forge plugin
+# must advertise every one and have a credential the forge accepts in one read. An
+# operation only an agent calls from a prompt is not listed; the host refuses that call by
+# name on a plugin without it. `repository` names the inputs a run names its repository
+# in: a run that sets them is checked against that repository, any other against the
+# checkout's remotes.
+forge:
+  repository: { host: repo_host, path: repo_path }
+  operations:
+    - pr.view
+    - pr.create
+    - pr.edit-body
+    - pr.ready
+    - pr.draft
+    - pr.files
+    - pr.merge
+    - pr.merge-state
+    - pr.threads
+    - pr.thread.reply
+    - pr.thread.resolve
+    - comment.upsert
+    - checks.state
+    - checks.commit
+    - checks.rerun
+    - repo.file
+    - repo.labels.list
+    - repo.label.ensure
+    - workitem.view
+    - workitem.create
+    - workitem.edit-body
+    - workitem.close
+    - workitem.comments
+    - workitem.comment.upsert
+    - workitem.label.add
+    - workitem.label.remove
+
+# The chain of the bdd package (.shared/docs/README.md). Nothing here starts a run: the
+# server's bin/bind-repo writes them for one repository with `archon pack bindings
+# killev.bdd`, registers the run-ended files and puts the label start into the GitHub
+# source plugin's config. Each workflow takes its issue from the item the run is on
+# (`issue-<n>`), so none maps an input.
+bindings:
+  # The owner adds the label `bdd-requirements` to an issue whose body is the brief.
+  bdd-requirements-on-label:
+    workflow: bdd-requirements
+    resource: bdd-requirements
+    overlap: queue
+    event:
+      kind: label.changed
+      actions: [added]
+      predicates:
+        - field: label.name
+          in: [bdd-requirements]
+        - field: subject.kind
+          in: [issue]
+    item: { field: subject.number, prefix: issue- }
+  # The product's requirements are ready: file its next sprint.
+  bdd-split-after-requirements:
+    workflow: bdd-split
+    resource: bdd-split
+    overlap: queue
+    run_ended:
+      workflow: bdd-requirements
+      outcome: ready
+  # A sprint was filed: ship it, on the sprint's own item. `items` keeps it to the sprint
+  # this run filed: the part_of links of earlier sprints never end.
+  bdd-ship-after-split:
+    workflow: bdd-ship
+    resource: bdd-ship
+    overlap: queue
+    run_ended:
+      workflow: bdd-split
+      outcome: filed
+      linked: { kind: part_of, holder: from, items: /start }
+  # A sprint merged: file the next one, on the product it is part of.
+  bdd-split-after-ship:
+    workflow: bdd-split
+    resource: bdd-split
+    overlap: queue
+    run_ended:
+      workflow: bdd-ship
+      outcome: merged
+      linked: { kind: part_of, holder: to }

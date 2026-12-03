@@ -1,0 +1,692 @@
+name: bdd-ship
+description: |
+  The bdd package's delivery of one sprint, in BDD order: requirements, then UI tests,
+  then code. A script claims the sprint issue and unpacks what it carries; the pack's
+  triage judges whether it fits the current code. The sprint's deltas are merged into the
+  files of the default branch by an agent and checked by delta.py; the requirements and
+  quality files are committed and frozen. The UI tests are written, checked by the gates
+  (they must fail first) and reviewed by the other provider, then committed; a blocking
+  finding still open from the third round on goes to the product owner.
+  The pack's delivery (implement, pull request, review and simplify, the full validation)
+  builds the code; when it is stuck, one question goes to the product owner or the
+  architect, and the answer is applied at the start of the next round. A script merges
+  only at the head that passed the full validation, not behind the default branch, then
+  closes the sprint. Ends `merged`; a run-ended binding starts bdd-split on the product.
+
+  Use when: bdd-split ends `filed` (a run-ended binding on the linked sprint item).
+  NOT for: running by hand on an issue that is no sprint.
+
+inputs:
+  number:
+    default: ""
+    description: The sprint issue's number, when the run is on no item `issue-<n>`.
+  repo_host:
+    default: ""
+    description: The forge host; empty reads it from the checkout's remote.
+  repo_path:
+    default: ""
+    description: The owner/name path; empty reads it from the checkout's remote.
+
+returns: { node: merge, outcome: outcome, ends: [merged] }
+
+model: '@bdd-writer'
+
+nodes:
+  - id: claim
+    script: claim
+    runtime: bun
+    output_format:
+      type: object
+      properties:
+        number: { type: integer }
+        url: { type: string }
+        title: { type: string }
+        product: { type: integer }
+        features: { type: array, items: { type: string } }
+        foundation: { type: boolean }
+        deltas: { type: array, items: { type: string } }
+        files: { type: array, items: { type: string } }
+      required: [number, url, title, product, features, foundation, deltas, files]
+
+  # The bdd pack's files as absolute paths of this run, for the text that goes through an
+  # include's `with:` (where $PACK_DIR may not stand: it would name the included block's pack).
+  - id: pack
+    bash: |
+      printf '{"engineering":"%s","tests_format":"%s","validate":"%s"}\n' \
+        "$PACK_DIR/.shared/docs/engineering.md" "$PACK_DIR/.shared/docs/tests-format.md" \
+        "$PACK_DIR/.shared/gates/validate.sh"
+    output_format:
+      type: object
+      properties:
+        engineering: { type: string }
+        tests_format: { type: string }
+        validate: { type: string }
+      required: [engineering, tests_format, validate]
+
+  - id: triage
+    depends_on: [claim, pack]
+    include: archon-triage-block
+    with:
+      target: >-
+        The sprint issue $claim.output.url ("$claim.output.title"). Its work order is the
+        files its comments carry, now unpacked in this checkout: the requirements of its
+        features under docs/requirements/ and, for a foundation sprint, the architecture
+        under docs/architecture/ with the rules of .alint.yml. The product owner and the
+        architect already approved them. The order of the work is fixed by
+        $pack.output.engineering: requirements, then UI tests, then code. Judge only whether
+        this work fits the current repository and can start; do not ask for more than it
+        carries.
+      publish: "false"
+
+  - id: fit
+    depends_on: [triage]
+    script: fit
+    runtime: bun
+    with:
+      decision: { from: "$triage.output.decision" }
+    output_format:
+      type: object
+      properties:
+        fits: { type: boolean }
+        route: { type: string, enum: [deliver] }
+      required: [fits, route]
+
+  # The deltas merged into the default branch's files: an agent merges, delta.py checks.
+  - id: merge_deltas
+    depends_on: [fit]
+    loop_group:
+      max_iterations: 3
+      on_exhausted: fail
+      until_bash: |
+        cd "$ARTIFACTS_DIR/delta" 2>/dev/null || exit 0
+        fail=0
+        for d in $(find . -type f | sed 's#^\./##'); do
+          base="$ARTIFACTS_DIR/base/$d"; [ -f "$base" ] || base="$ARTIFACTS_DIR/none/$d"
+          python3 "$PACK_DIR/.shared/gates/delta.py" "$base" "$d" "$OLDPWD/$d" >/dev/null || fail=1
+        done
+        exit $fail
+      nodes:
+        - id: dcheck
+          bash: |
+            cd "$ARTIFACTS_DIR/delta" 2>/dev/null || { echo pass; exit 0; }
+            out=""
+            for d in $(find . -type f | sed 's#^\./##'); do
+              base="$ARTIFACTS_DIR/base/$d"; [ -f "$base" ] || base="$ARTIFACTS_DIR/none/$d"
+              r=$(python3 "$PACK_DIR/.shared/gates/delta.py" "$base" "$d" "$OLDPWD/$d" 2>&1) || out="$out
+            == $d (the delta is $ARTIFACTS_DIR/delta/$d)
+            $r"
+            done
+            [ -z "$out" ] && echo pass || printf '%s\n' "$out"
+        - id: dmerge
+          depends_on: [dcheck]
+          when: "$dcheck.output != 'pass'"
+          model: '@bdd-merger'
+          prompt: |
+            Merge each delta below into its file in this checkout. A delta has the shape
+            of the file it changes and carries only what is added or changed: a mapping
+            merges key by key; a list of mappings that each have an `id` merges by id (an
+            entry whose id is there merges into it, a new one is added); anything else
+            replaces what the file has; a top-level `remove: [ids]` removes those entries
+            wherever they are. When the file does not exist, it is the delta without
+            `remove`. Keep the file's comments, order and formatting everywhere the delta
+            does not reach. Change nothing else, and no other file. Do not commit.
+
+            What `$PACK_DIR/.shared/gates/delta.py` reports for each delta not merged yet:
+
+            $dcheck.output
+
+  - id: foundation_check
+    depends_on: [merge_deltas]
+    # A sprint never reaches its tests without the quality files: on the default branch
+    # already, or brought by this (foundation) sprint.
+    bash: |
+      set -e
+      missing=""
+      for p in docs/architecture/code.yaml docs/architecture/tests.yaml docs/architecture/app.yaml .alint.yml; do
+        [ -f "$p" ] || missing="$missing $p"
+      done
+      if [ -f docs/architecture/code.yaml ]; then
+        for p in $(python3 -c 'import yaml; print(" ".join(((yaml.safe_load(open("docs/architecture/code.yaml")) or {}).get("lint") or {}).get("config") or []))'); do
+          [ -f "$p" ] || missing="$missing $p"
+        done
+      fi
+      if [ -n "$missing" ]; then echo "the quality files are missing:$missing"; exit 1; fi
+      echo "the quality files are here"
+
+  - id: forms
+    depends_on: [foundation_check]
+    bash: |
+      bash $PACK_DIR/.shared/gates/validate.sh requirements
+
+  - id: commit_requirements
+    depends_on: [forms]
+    bash: |
+      set -e
+      git add -A -- .
+      python3 $PACK_DIR/.shared/gates/frozen.py record
+      git add docs/frozen.json
+      features=$claim.output.title
+      git commit -q -m "requirements: $features" -m "The sprint's requirements and quality files, frozen in docs/frozen.json."
+      git log --oneline -1
+
+  # The UI tests of exactly this sprint's examples: written, checked by the gates (they must
+  # fail first), and reviewed by the other provider for what no script can tell before
+  # there is code: whether each test checks what its example says, and no more. Whether a
+  # broken page could still pass is for the mutants, on the real page after the code. Done
+  # when the gates pass and no finding is open. A finding on an example (one no test can
+  # check as written) goes to the product owner at once; from the third round on, every
+  # open finding does. The answer is logged and, where it changes an example, applied to
+  # the requirements at the start of the next round; each answer permits one more round.
+  - id: tests
+    depends_on: [commit_requirements]
+    loop_group:
+      max_iterations: 3
+      on_exhausted: fail
+      until_bash: |
+        v=$check_tests.output
+        open=$open_findings.output.open_count
+        [ "$(printf '%s' "$v" | tail -n 1)" = pass ] && [ "$open" = 0 ]
+      nodes:
+        # 1. The owner's last answer, word for word, into the logs of the features it is
+        #    about, on a round that follows a question only: a wait that did not run has
+        #    no output to read.
+        - id: log_owner_answer
+          when: "$LOOP_PREV.open_findings.output.ask == 'true'"
+          script: record
+          runtime: bun
+          with:
+            mode: "log"
+            stage: "tests"
+            answer: "$LOOP_PREV.ask_owner.output.text"
+            asked: "$LOOP_PREV.open_findings.output.asked"
+            role: "owner"
+            feature: "$LOOP_PREV.open_findings.output.features"
+
+        # The answer, or "" on a round no question started, for every node after it.
+        - id: owner_answer
+          depends_on: [log_owner_answer]
+          trigger_rule: all_done
+          script: record
+          runtime: bun
+          with:
+            mode: "answer"
+            stage: "tests"
+            answer: { from: "$log_owner_answer.output.answer", if_skipped: "" }
+            asked: ""
+            role: ""
+            feature: ""
+
+        # 2. Where the answer changes an example, the requirements are changed to it.
+        - id: apply_owner_answer
+          depends_on: [owner_answer]
+          when: "$owner_answer.output.answer != ''"
+          prompt: |
+            The product owner answered on the UI tests of this sprint; the answer is in the
+            owner's log of each feature it is about (`docs/requirements/<feature>.owner.md`,
+            its last round), word for word. What they were asked:
+
+            $LOOP_PREV.open_findings.output.asked
+
+            Their answer:
+
+            $owner_answer.output.answer
+
+            Where the answer changes what an example says, or has a promise checked by review
+            (`Tn: by review`), change `docs/requirements/<feature>.yaml` exactly so, as
+            `$PACK_DIR/.shared/docs/requirements-format.md` says: quote the owner's words from the log
+            (`by: owner`), and give a promise moved to review a rule with `verify: review`
+            and `how`, without the examples and mutants it had. Change nothing else: where
+            the answer is only about how a test checks an example, change nothing.
+            `bash $PACK_DIR/.shared/gates/validate.sh requirements` must pass. Read only this
+            checkout's `docs/` and `$PACK_DIR/.shared/docs/`; never write a log of answers. Do not commit.
+            The bdd pack sits at $PACK_DIR in this run only: in any file you write, name a file of the pack as `bdd pack: .shared/<path>`, never by that path.
+
+        - id: write_tests
+          depends_on: [owner_answer, apply_owner_answer]
+          trigger_rule: none_failed_min_one_success
+          output_format:
+            type: object
+            required: [replies, summary]
+            properties:
+              replies:
+                type: array
+                items:
+                  type: object
+                  required: [id, done, why]
+                  properties:
+                    id: { type: string }
+                    done: { type: string, enum: [fixed, declined] }
+                    why: { type: string }
+              summary: { type: string }
+          prompt: |
+            Write the UI tests of this sprint's features ($claim.output.features): one or
+            more for every browser-checked example of their `docs/requirements/<feature>.yaml`,
+            and nothing else. `$PACK_DIR/.shared/docs/tests-format.md` is the contract; read it first.
+            When `tests/` does not exist yet (the first sprint), set it up as it says.
+            Read only this checkout's `docs/`, `$PACK_DIR/.shared/docs/` and `tests/`. Never read the
+            source of `$PACK_DIR/.shared/gates/`: run `bash $PACK_DIR/.shared/gates/validate.sh tests` and read
+            what it prints. Change nothing outside `tests/`, and work only in this
+            checkout: never build or start the app, or anything standing in for it. The
+            gates run every test and every mutant on the real app once the code is there.
+
+            On a later round, what the gates said of the last round:
+
+            $LOOP_PREV.check_tests.output
+
+            and what the review found (a finding of kind `test` is settled by you; one of
+            kind `example` is the owner's):
+
+            $LOOP_PREV.review_tests.output
+
+            The product owner's answers on the tests stand; they are the last rounds of each
+            feature's owner log (`docs/requirements/<feature>.owner.md`), and the latest is:
+
+            $owner_answer.output.answer
+
+            When the owner's latest answer changed an example or moved its promise to review,
+            the requirements already say so: rewrite or remove its tests in this round. Fix
+            what the gates report. Settle each open finding of kind `test`: fix the test,
+            or decline the finding, saying why, when the test already checks what the
+            example's `then` says and asks for nothing more. Follow the owner's answers. Change
+            nothing that no finding, answer or gate names. An example a test cannot check as
+            written is never bent to fit: name it in your summary. Do not commit. Reply with
+            `replies`, one per open finding of kind `test`: its `id`, `done` (fixed or
+            declined) and `why`; and `summary`: what you wrote or changed.
+
+        - id: check_tests
+          depends_on: [write_tests]
+          bash: |
+            if out=$(bash $PACK_DIR/.shared/gates/validate.sh tests 2>&1); then echo pass; else printf '%s\n' "$out" | tail -c 6000; fi
+
+        # tests/ and the requirements as the review reads them this round, kept per round, with a manifest (each
+        # path, whether it may run, where a link points); the review of a later round gets
+        # what changed since the last. A round run again after a crash replaces its own copy
+        # and never the one before.
+        - id: snapshot_round
+          depends_on: [check_tests]
+          bash: |
+            set -e
+            n=$(python3 -c 'import json, os; print(json.loads(os.environ["ARCHON_NODE_EXECUTION"])["invocation"]["loopPath"][-1]["iteration"])')
+            snap="$ARTIFACTS_DIR/tests-round-$n"; prev="$ARTIFACTS_DIR/tests-round-$((n - 1))"
+            tmp="$snap.partial"; rm -rf "$tmp"; mkdir -p "$tmp"
+            git ls-files -co --exclude-standard -- tests 'docs/requirements/*.yaml' ':!tests/node_modules' ':!tests/test-results' ':!tests/playwright-report' |
+              while IFS= read -r f; do
+                if [ -L "$f" ]; then
+                  printf 'link %s -> %s\n' "$f" "$(readlink "$f")" >> "$tmp/MANIFEST"
+                elif [ -f "$f" ]; then
+                  mkdir -p "$tmp/$(dirname "$f")"; cp "$f" "$tmp/$f"
+                  if [ -x "$f" ]; then m=exec; else m=file; fi
+                  printf '%s %s\n' "$m" "$f" >> "$tmp/MANIFEST"
+                fi
+              done
+            touch "$tmp/MANIFEST"
+            rm -rf "$snap"; mv "$tmp" "$snap"
+            if [ -d "$prev" ]; then
+              rc=0; (cd "$ARTIFACTS_DIR" && diff -ruN "tests-round-$((n - 1))" "tests-round-$n") > "$snap.diff" || rc=$?
+              [ "$rc" -le 1 ] || { echo "the comparison of the rounds' tests failed ($rc)" >&2; exit 1; }
+              echo "Round $n. What changed in tests/ and in the requirements since your last review (MANIFEST lists every path): $snap.diff"
+            else
+              echo "Round 1: review every test."
+            fi
+
+        - id: review_tests
+          depends_on: [snapshot_round]
+          model: '@review-tests'
+          mutates_checkout: false
+          output_format:
+            type: object
+            required: [findings]
+            properties:
+              findings:
+                type: array
+                items:
+                  type: object
+                  required: [id, kind, example_id, example, test, what]
+                  properties:
+                    id: { type: string }
+                    kind: { type: string, enum: [test, example] }
+                    example_id: { type: string }
+                    example: { type: string }
+                    test: { type: string }
+                    what: { type: string }
+          prompt: |
+            Review the UI tests under `tests/` against the examples of
+            `docs/requirements/<feature>.yaml` for the features $claim.output.features, and
+            `$PACK_DIR/.shared/docs/tests-format.md`. Change no file and run nothing. What the gates
+            (`bash $PACK_DIR/.shared/gates/validate.sh tests`) said:
+
+            $check_tests.output
+
+            $snapshot_round.output
+
+            On a later round, your findings of the last round:
+
+            $LOOP_PREV.review_tests.output
+
+            the writer's reply to each of kind `test`:
+
+            $write_tests.output
+
+            and the product owner's answers on the tests, which stand: the last rounds of each
+            feature's owner log (`docs/requirements/<feature>.owner.md`); the latest is:
+
+            $owner_answer.output.answer
+
+            Report only what is open now. A finding the writer fixed is gone. One the writer
+            declined is gone unless you show, for question 1, how a page that breaks the
+            example in a way a user would notice passes the test, or, for question 2, how a
+            page that keeps every example fails it. One the owner answered goes as the answer
+            says. A finding still open keeps its id; a new one takes the next free `T<n>`. On
+            a later round, raise a new finding only on what changed since your last review,
+            in the tests or in the examples (an answer of the owner may change an example).
+
+            Answer only these, each finding naming in `example_id` the example it is about
+            (`R3.a`), quoting in `example` the `then` it rests on and in `test` the line of
+            the test:
+            1. Does each test check what the `then` of every example it names says, at the
+               boundaries the example states: not something else and not less, so that a
+               page breaking the example in a way a user would notice could pass?
+            2. Does a test ask for something its example does not say, so that a page
+               keeping every example could fail it?
+            3. Does a test meet the page in a way `$PACK_DIR/.shared/docs/tests-format.md` does not
+               allow and the gates did not catch?
+            These are of kind `test`. An example no test can check as written (it states
+            nothing a check could hold, or a test cannot set up its `given` or take its
+            `when`) is one finding of kind `example`, naming it: the owner decides it.
+            Not a finding: what the gates check (an example without a test, the ways of
+            meeting the page `tests.py static` refuses, failing first, the time budgets);
+            whether a cleverly broken page could still pass (every mutant runs on the real
+            page after the code); a check sturdier than needed that asks for nothing more;
+            wording, structure or helpers; anything no user would notice. No findings is a
+            valid result.
+
+        # The open findings, counted for the loop and written out for the owner with what
+        # the writer said of each. A finding of kind `example` goes to the owner at once;
+        # from the third round on, every open finding does.
+        - id: open_findings
+          depends_on: [review_tests]
+          bash: |
+            r=$review_tests.output
+            w=$write_tests.output
+            f=$claim.output.features
+            export SPRINT_FEATURES="$f"
+            printf '%s' "$r" > "$ARTIFACTS_DIR/tests-review.json"
+            printf '%s' "$w" > "$ARTIFACTS_DIR/tests-replies.json"
+            python3 - "$ARTIFACTS_DIR" <<'PY'
+            import glob, json, os, re, sys
+            import yaml
+            art = sys.argv[1]
+            n = json.loads(os.environ["ARCHON_NODE_EXECUTION"])["invocation"]["loopPath"][-1]["iteration"]
+            found = json.load(open(f"{art}/tests-review.json"))["findings"]
+            try:
+                replies = {r["id"]: r for r in json.load(open(f"{art}/tests-replies.json"))["replies"]}
+            except (ValueError, KeyError, TypeError):
+                replies = {}
+            # The feature of each rule: the file that holds it.
+            owner = {}
+            for f in glob.glob("docs/requirements/*.yaml"):
+                if f.endswith("questions.yaml"):
+                    continue
+                try:
+                    doc = yaml.safe_load(open(f, encoding="utf-8")) or {}
+                except yaml.YAMLError:
+                    continue
+                for rule in (doc.get("rules") or []) if isinstance(doc, dict) else []:
+                    if isinstance(rule, dict):
+                        owner[str(rule.get("id"))] = os.path.basename(f)[:-5]
+            sprint = [x for x in re.split(r"[\s,\[\]\"']+", os.environ.get("SPRINT_FEATURES", "")) if x]
+            ask_now = found if n >= 3 else [f for f in found if f["kind"] == "example"]
+            def line(f):
+                r = replies.get(f["id"])
+                said = (f"the writer declined it: {r['why']}" if r and r["done"] == "declined"
+                        else "the writer says it fixed it" if r else "not yet before the writer")
+                return (f"- **{f['id']}** ({f['kind']}) {f['what']}\n  - the example: {f['example']}\n"
+                        f"  - the test: {f['test']}\n  - {said}")
+            features = sorted({owner[f["example_id"].split(".")[0]] for f in ask_now
+                               if f["example_id"].split(".")[0] in owner})
+            if ask_now and not features:
+                features = sorted(sprint)
+            print(json.dumps({"open_count": len(found), "ask": bool(ask_now),
+                              "asked": "\n".join(map(line, ask_now)), "features": ",".join(features)}))
+            PY
+          output_format:
+            type: object
+            properties:
+              open_count: { type: integer }
+              ask: { type: boolean }
+              asked: { type: string }
+              features: { type: string }
+            required: [open_count, ask, asked, features]
+
+        - id: ask_owner
+          depends_on: [open_findings]
+          when: "$open_findings.output.ask == 'true'"
+          wait:
+            form: message
+            attention: |
+              The UI tests of $claim.output.title need your answer on these findings. Answer
+              one line per finding.
+              On a test (`test`): `T3: keep` (the test stands as written), `T3: change` (change
+              the test as the finding says), or your own words.
+              On an example (`example`): how a test should check it, `T4: by review` (the
+              promise is checked by review, not by a test), or what the example should say.
+              The next round follows your answer.
+
+              $open_findings.output.asked
+
+  - id: commit_tests
+    depends_on: [tests]
+    bash: |
+      set -e
+      # What the test runner leaves behind is never committed, whatever the repository ignores.
+      [ -f tests/.gitignore ] || printf 'node_modules/\ntest-results/\nplaywright-report/\n' > tests/.gitignore
+      git add -A -- tests
+      # The owner's answers on the tests, and the examples they changed, are frozen anew.
+      if [ -n "$(git status --porcelain -- docs)" ]; then
+        bash $PACK_DIR/.shared/gates/validate.sh requirements
+        python3 $PACK_DIR/.shared/gates/frozen.py record
+        git add -A -- docs
+      fi
+      features=$claim.output.title
+      if git diff --cached --quiet; then
+        echo "nothing new under tests/: every promise of this sprint is checked by review"
+      else
+        git commit -q -m "tests: $features" -m "The UI tests of the sprint's examples, failing first."
+        git log --oneline -1
+      fi
+
+  # The code: the pack's delivery, round after round. When it is stuck, one question goes
+  # to the product owner or the architect; the answer is applied at the start of the next
+  # round. Technical failures stop the run; they are not questions for people.
+  - id: build_loop
+    depends_on: [commit_tests]
+    loop_group:
+      max_iterations: 5
+      on_exhausted: fail
+      until_bash: |
+        done=$decide.output.done
+        [ "$done" = true ]
+      nodes:
+        # 1. The answer of the last round, word for word, into its log, before anything
+        #    quotes it: on a round that follows a question only, since a question and a
+        #    wait that did not run have no output to read.
+        - id: log_answer
+          when: "$LOOP_PREV.decide.output.ask == 'true'"
+          script: record
+          runtime: bun
+          with:
+            mode: "log"
+            stage: "build"
+            answer: "$LOOP_PREV.ask_person.output.text"
+            asked: "$LOOP_PREV.question.output.question"
+            role: "$LOOP_PREV.question.output.role"
+            feature: "$LOOP_PREV.question.output.feature"
+
+        # The answer, or "" on a round no question started, for every node after it.
+        - id: build_answer
+          depends_on: [log_answer]
+          trigger_rule: all_done
+          script: record
+          runtime: bun
+          with:
+            mode: "answer"
+            stage: "build"
+            answer: { from: "$log_answer.output.answer", if_skipped: "" }
+            asked: ""
+            role: ""
+            feature: ""
+
+        # 2. The answer applied to the requirements or the architecture, and to the tests.
+        - id: apply_answer
+          depends_on: [build_answer]
+          when: "$build_answer.output.answer != ''"
+          prompt: |
+            The $LOOP_PREV.question.output.role answered a question the delivery of this
+            sprint raised; the answer is already in their log, word for word. The question:
+
+            $LOOP_PREV.question.output.question
+
+            The answer:
+
+            $LOOP_PREV.ask_person.output.text
+
+            Apply it: change `docs/requirements/<feature>.yaml` (behaviour) or
+            `docs/architecture/` and `.alint.yml` (architecture) exactly as the answer says,
+            in their formats (`$PACK_DIR/.shared/docs/`), quoting the answer from the log. Rewrite the
+            tests the change affects so they check the changed examples, and give each
+            changed test and file its line in `tests/changes.md` as
+            `$PACK_DIR/.shared/docs/tests-format.md` ("After the code") says (a script adds the line
+            for the requirements). `bash $PACK_DIR/.shared/gates/validate.sh requirements` and
+            `python3 $PACK_DIR/.shared/gates/tests.py static` must pass; run the tests you rewrote with
+            `bash $PACK_DIR/.shared/gates/test.sh -g "<their titles>"`: each must fail on a check while
+            the code does not do what the change asks yet. Read only this checkout's `docs/`,
+            `$PACK_DIR/.shared/docs/` and `tests/`; never read the gates' source; never write a log of
+            answers. Do not commit. The bdd pack sits at $PACK_DIR in this run only: in any file you write, name a file of the pack as `bdd pack: .shared/<path>`, never by that path.
+
+        # 3. Checked, frozen again and committed, with the requirements line the history needs.
+        - id: commit_answer
+          depends_on: [build_answer, apply_answer]
+          when: "$build_answer.output.answer != ''"
+          trigger_rule: all_done
+          script: record
+          runtime: bun
+          with:
+            mode: "commit"
+            stage: "build"
+            answer: "$LOOP_PREV.ask_person.output.text"
+            asked: "$LOOP_PREV.question.output.question"
+            role: "$LOOP_PREV.question.output.role"
+            feature: "$LOOP_PREV.question.output.feature"
+
+        - id: build
+          depends_on: [build_answer, commit_answer]
+          trigger_rule: none_failed_min_one_success
+          include: archon-build
+          with:
+            route: "$fit.output.route"
+            work: >-
+              Deliver the code of the sprint issue $claim.output.url
+              ("$claim.output.title"). Its requirements (docs/requirements/) and
+              architecture (docs/architecture/, .alint.yml, the linter's configuration) are
+              committed and frozen in docs/frozen.json: change none of them. Its UI tests
+              (tests/) are committed before the code: write the code that makes every test
+              pass and meets every decision. A test that is wrong may be corrected alone,
+              with its reason in tests/changes.md, as $pack.output.engineering and
+              $pack.output.tests_format say; never to get green while its example still
+              asks for what failed. Meet every rule of docs/requirements/ held by `verify:
+              review` as its `how` says. $pack.output.engineering says how, and what done is:
+              `bash $pack.output.validate` passing at the head. When a requirement or a
+              decision cannot be met as written, stop and say which and why.
+            pull_request: "$LOOP_PREV.decide.output.pr"
+
+        # 4. What the delivery's report means: done; another round on the same pull request
+        #    (its reviews did not settle in time); a question only a person can answer; or a
+        #    technical failure, which stops the run and asks nobody.
+        - id: decide
+          depends_on: [build]
+          bash: |
+            r=$build.output
+            printf '%s' "$r" > "$ARTIFACTS_DIR/build-report.json"
+            python3 - "$ARTIFACTS_DIR" <<'PY'
+            import json, re, sys
+            art = sys.argv[1]
+            r = json.load(open(f"{art}/build-report.json"))
+            m = re.search(r"/pull/(\d+)", r.get("pr_url") or "")
+            pr = m.group(1) if m else ""
+            if pr:
+                open(f"{art}/pr", "w").write(pr)
+            reason = r.get("reason") or ""
+            PERSON = {"implement_blocked", "replan", "ask", "blocked", "needs_contract", "refuted", "not_rooted", "split", "no_action"}
+            if r.get("delivered"):
+                out = {"done": True, "ask": False}
+            elif reason == "round_cap":
+                out = {"done": False, "ask": False}
+            elif reason in PERSON:
+                out = {"done": False, "ask": True}
+            else:
+                sys.exit(f"the delivery stopped for a technical reason ({reason or 'none given'}), not a question for a person: {r.get('summary', '')}")
+            print(json.dumps({**out, "pr": pr, "report": json.dumps(r)}))
+            PY
+          output_format:
+            type: object
+            properties:
+              done: { type: boolean }
+              ask: { type: boolean }
+              pr: { type: string }
+              report: { type: string }
+            required: [done, ask, pr, report]
+
+        - id: question
+          depends_on: [decide]
+          when: "$decide.output.ask == 'true'"
+          mutates_checkout: false
+          output_format:
+            type: object
+            required: [question, role, feature]
+            properties:
+              question: { type: string }
+              role: { type: string, enum: [owner, architect] }
+              feature: { type: string }
+          prompt: |
+            The delivery of this sprint stopped without delivering. Its report:
+
+            $decide.output.report
+
+            Turn it into one question for the person who can settle it: the product owner
+            for what the work does (`docs/requirements/`), the architect for how it is built
+            (`docs/architecture/`). Say what is in conflict, quoting the requirement or
+            decision, and recommend an answer. Give `role` (owner or architect) and
+            `feature` (the feature the question is about, or "" for the architecture). Read
+            only this checkout's `docs/`, `tests/` and the report. Change no file.
+
+        - id: ask_person
+          depends_on: [question]
+          when: "$decide.output.ask == 'true'"
+          wait:
+            form: message
+            attention: |
+              The delivery of $claim.output.title is stuck. A question for the
+              $question.output.role:
+
+              $question.output.question
+
+  - id: merge
+    depends_on: [build_loop]
+    script: merge
+    runtime: bun
+    with:
+      product: "$claim.output.product"
+    output_format:
+      type: object
+      properties:
+        outcome: { type: string, enum: [merged] }
+        number: { type: integer }
+        pr: { type: integer }
+        url: { type: string }
+      required: [outcome, number, pr, url]
+
+  - id: labels
+    depends_on: [merge]
+    trigger_rule: all_done
+    script: labels
+    runtime: bun

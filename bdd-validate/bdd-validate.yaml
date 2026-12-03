@@ -1,0 +1,22 @@
+name: bdd-validate
+description: |
+  The bdd package's validation of a project, in the checkout it is launched in: the gates of
+  this pack (.shared/gates/validate.sh). A person runs it to check a project by hand:
+  `archon workflow run killev/bdd:bdd-validate --cwd <project>` (all gates), or with
+  `--input mode=requirements` or `--input mode=tests` for the gates before the code.
+
+  Use when: checking a bdd project by hand.
+  NOT for: the chain's own runs, which run the gates themselves.
+
+inputs:
+  mode:
+    default: ""
+    description: Empty for the full validation; `requirements` or `tests` for one stage.
+
+worktree:
+  enabled: false
+
+nodes:
+  - id: validate
+    bash: |
+      PYTHONDONTWRITEBYTECODE=1 bash "$PACK_DIR/.shared/gates/validate.sh" ${INPUTS_MODE:-}

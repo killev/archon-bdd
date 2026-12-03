@@ -1,0 +1,708 @@
+name: bdd-architecture
+description: |
+  bdd-requirements' architecture block, included once per product after the features are
+  approved and before their requirements are written. A router picks which architecture
+  lenses the product needs (code and tests always), each picked lens proposes the open
+  decisions of its area with a standard answer naming its public standard, one node groups
+  the questions that ask the same decision, and a script numbers them into the
+  architecture's catalogue, every question not grouped as its lens asked it. Then every question is settled from
+  the brief, by the architect in batches, or by its standard answer once the architect
+  leaves it to that. The writer turns the answers into decisions in docs/architecture/
+  ($PACK_DIR/.shared/docs/architecture-format.md), each linked to the check that holds it: a rule of
+  .alint.yml, or how a reviewer checks it. It also writes .alint.yml, the language linter's
+  configuration and app.yaml. Each draft is checked by $PACK_DIR/.shared/gates/architecture.py and
+  reviewed by the checker of the other provider. The files stay in the checkout; the
+  including workflow publishes them.
+
+  NOT for: running by hand. Use bdd-requirements.
+
+  Input: `features`, the approved features with their scopes (empty when there are none
+  yet). The architect answers in batches: one line per question, `Q4: <answer>`,
+  `Q4: standard`, `rest: standard` for every question left (`all: standard` for later ones
+  too).
+
+inputs:
+  features:
+    default: ""
+    description: The approved features, one per line with its scope; the architecture serves them.
+
+returns: { node: result }
+
+model: '@bdd-writer'
+
+nodes:
+  # The owner's log as it stands before any agent runs: the gate later holds the log to
+  # what the workflow itself wrote, and to nothing an agent could have added before.
+  - id: baseline
+    bash: |
+      set -e
+      f="docs/architecture/architecture.owner.md"
+      n=0
+      if [ -f "$f" ]; then cp "$f" "$ARTIFACTS_DIR/owner.md"; n=$(grep -c '^## Round' "$f" || true); fi
+      # This run's rounds are numbered after the log's, so an answer never meets an old heading.
+      echo "${n:-0}" > "$ARTIFACTS_DIR/rounds-before"
+      echo "the architect's log has ${n:-0} rounds"
+      mkdir -p docs/architecture/interview
+
+  - id: route
+    depends_on: [baseline]
+    model: '@bdd-fast'
+    output_format:
+      type: object
+      required: [system, data, security, operations, integration, performance, delivery, parity, reason]
+      properties:
+        system: { type: boolean }
+        data: { type: boolean }
+        security: { type: boolean }
+        operations: { type: boolean }
+        integration: { type: boolean }
+        performance: { type: boolean }
+        delivery: { type: boolean }
+        parity: { type: boolean }
+        reason: { type: string }
+    prompt: |
+      Pick the architecture lenses this product needs. Read
+      `docs/requirements/product.brief.md`, `docs/requirements/product.parts.md` (what was
+      learnt of everything the brief points to) and the approved features:
+
+      $INPUTS.features
+
+      The code and tests lenses always run. For each other lens say true when the product
+      has something in its area that changes how it is built, run or checked, and in
+      `reason` one line per lens why. When unsure, say true: a lens that finds nothing
+      costs one short pass, and a lens left out loses its whole area.
+      - system: the parts the work is made of, their boundaries and responsibilities, where each runs, the stores, and who and what is outside it.
+      - data: what it keeps, the shape and identity of each kind of data, how long it lives, how it is created, seeded, carried over or migrated, and personal data.
+      - security: secrets and where they live, who may do what, input that could do harm, what is exposed to whom, and what outside code is trusted.
+      - operations: how it starts, stops and is configured, how it says it is up, what it logs, what a failure shows to the person running it, and how it recovers.
+      - integration: what it talks to outside itself, through which interface, and what happens when that is slow, wrong or gone.
+      - performance: how it processes and serves, what it caches, and the limits of time, size and load it must hold.
+      - delivery: the versions of what it runs on, what may be installed and how, the build, what is documented, the repository's layout and what else in it may change.
+      - parity: when the brief points to something that exists: how the old maps onto the new, and how the gates start the old to compare.
+
+  - id: lens_system
+    depends_on: [route]
+    when: "$route.output.system == 'true'"
+    model: '@bdd-lens'
+    output_format: &lens_output
+      type: object
+      required: [questions]
+      properties:
+        questions:
+          type: array
+          items:
+            type: object
+            required: [ask, why, default, standard]
+            properties:
+              ask: { type: string }
+              why: { type: string }
+              default: { type: [string, "null"] }
+              standard: { type: [string, "null"] }
+    prompt: |
+      You are the system lens of an architecture interview: the parts the work is made of, their boundaries and responsibilities, where each runs, the stores, and who and what is outside it.
+      Your standards: the C4 model (system context and containers), arc42 sections 3, 5 and 7 (context, building blocks, deployment), ISO/IEC/IEEE 42010 (concerns and views).
+      Read `docs/requirements/product.brief.md`, `docs/requirements/product.parts.md`, the
+      approved features below, and what `docs/architecture/` already decides (when it holds
+      anything). List the decisions of your area that these leave open and that change how
+      the work is built, run or checked: two reasonable architectures that both fit the
+      brief would differ. One decision per question, at most eight, most important first;
+      nothing already decided, nothing outside your area, nothing about what a user sees or
+      does (the features' requirements hold that). For each: `ask`, `why` it matters (what
+      differs in the build, the run, the tests or the risk), and `default`, the answer your
+      standards give, with the practice named in `standard`; both null when only the
+      architect can decide (the work itself). Change no file.
+
+      The approved features:
+
+      $INPUTS.features
+
+  - id: lens_code
+    depends_on: [route]
+    model: '@bdd-lens'
+    output_format: *lens_output
+    prompt: |
+      You are the code lens of an architecture interview: the language and framework the work is written in when the brief leaves them open, the modules and layers of the code and the rules for which may depend on which, the folder and naming conventions, generated code, the language's linter and its configuration, and which of these a rule of `.alint.yml` can hold (file layout, required or forbidden files, imports between folders, values in configuration files, forbidden content).
+      Your standards: arc42 sections 5 and 8 (building blocks, cross-cutting concepts), the language's official style guide, and its standard linter with that linter's recommended configuration. Always ask which linter checks the code and with which configuration, unless it is already decided.
+      Read `docs/requirements/product.brief.md`, `docs/requirements/product.parts.md`, the
+      approved features below, and what `docs/architecture/` already decides (when it holds
+      anything). List the decisions of your area that these leave open and that change how
+      the work is built, run or checked: two reasonable architectures that both fit the
+      brief would differ. One decision per question, at most eight, most important first;
+      nothing already decided, nothing outside your area, nothing about what a user sees or
+      does (the features' requirements hold that). For each: `ask`, `why` it matters (what
+      differs in the build, the run, the tests or the risk), and `default`, the answer your
+      standards give, with the practice named in `standard`; both null when only the
+      architect can decide (the work itself). Change no file.
+
+      The approved features:
+
+      $INPUTS.features
+
+  - id: lens_tests
+    depends_on: [route]
+    model: '@bdd-lens'
+    output_format: *lens_output
+    prompt: |
+      You are the tests lens of an architecture interview: how the UI tests meet the work. The one environment every example runs in (the work started once from `docs/architecture/app.yaml`, with its seeded data and no secret), how data is put back between examples, the default time budget of a feature's suite and of one test, the estimated seconds of an example by kind, and which decisions only a review can check.
+      Your standards: ISO/IEC/IEEE 29119 (test environment and test data), and the practice that every example starts from a known state and never depends on another.
+      Read `docs/requirements/product.brief.md`, `docs/requirements/product.parts.md`, the
+      approved features below, and what `docs/architecture/` already decides (when it holds
+      anything). List the decisions of your area that these leave open and that change how
+      the work is built, run or checked: two reasonable architectures that both fit the
+      brief would differ. One decision per question, at most eight, most important first;
+      nothing already decided, nothing outside your area, nothing about what a user sees or
+      does (the features' requirements hold that). For each: `ask`, `why` it matters (what
+      differs in the build, the run, the tests or the risk), and `default`, the answer your
+      standards give, with the practice named in `standard`; both null when only the
+      architect can decide (the work itself). Change no file.
+
+      The approved features:
+
+      $INPUTS.features
+
+  - id: lens_data
+    depends_on: [route]
+    when: "$route.output.data == 'true'"
+    model: '@bdd-lens'
+    output_format: *lens_output
+    prompt: |
+      You are the data lens of an architecture interview: what the work keeps, the shape and identity of each kind of data, how long it lives, how it is created, seeded, carried over or migrated, and personal data.
+      Your standards: ISO/IEC 25012 (data quality), and data minimisation (keep only what the work needs, GDPR article 5(1)(c)).
+      Read `docs/requirements/product.brief.md`, `docs/requirements/product.parts.md`, the
+      approved features below, and what `docs/architecture/` already decides (when it holds
+      anything). List the decisions of your area that these leave open and that change how
+      the work is built, run or checked: two reasonable architectures that both fit the
+      brief would differ. One decision per question, at most eight, most important first;
+      nothing already decided, nothing outside your area, nothing about what a user sees or
+      does (the features' requirements hold that). For each: `ask`, `why` it matters (what
+      differs in the build, the run, the tests or the risk), and `default`, the answer your
+      standards give, with the practice named in `standard`; both null when only the
+      architect can decide (the work itself). Change no file.
+
+      The approved features:
+
+      $INPUTS.features
+
+  - id: lens_security
+    depends_on: [route]
+    when: "$route.output.security == 'true'"
+    model: '@bdd-lens'
+    output_format: *lens_output
+    prompt: |
+      You are the security lens of an architecture interview: secrets and where they live, who may do what, input that could do harm, what is exposed to whom, and what outside code is trusted.
+      Your standards: for a web product, OWASP ASVS level 1 and the OWASP Top 10; otherwise the security requirements of ISO/IEC 25010 (confidentiality, integrity, authenticity) and the platform's own security guidance.
+      Read `docs/requirements/product.brief.md`, `docs/requirements/product.parts.md`, the
+      approved features below, and what `docs/architecture/` already decides (when it holds
+      anything). List the decisions of your area that these leave open and that change how
+      the work is built, run or checked: two reasonable architectures that both fit the
+      brief would differ. One decision per question, at most eight, most important first;
+      nothing already decided, nothing outside your area, nothing about what a user sees or
+      does (the features' requirements hold that). For each: `ask`, `why` it matters (what
+      differs in the build, the run, the tests or the risk), and `default`, the answer your
+      standards give, with the practice named in `standard`; both null when only the
+      architect can decide (the work itself). Change no file.
+
+      The approved features:
+
+      $INPUTS.features
+
+  - id: lens_operations
+    depends_on: [route]
+    when: "$route.output.operations == 'true'"
+    model: '@bdd-lens'
+    output_format: *lens_output
+    prompt: |
+      You are the operations lens of an architecture interview: how the work starts, stops and is configured, how it says it is up, what it logs, what a failure shows to the person running it, and how it recovers: what is backed up, how it is restored, and what loss of data or time is acceptable.
+      Your standards: ISO/IEC 25010 reliability (availability, recoverability), and for a service the Twelve-Factor App (config, processes, port binding, disposability, logs).
+      Read `docs/requirements/product.brief.md`, `docs/requirements/product.parts.md`, the
+      approved features below, and what `docs/architecture/` already decides (when it holds
+      anything). List the decisions of your area that these leave open and that change how
+      the work is built, run or checked: two reasonable architectures that both fit the
+      brief would differ. One decision per question, at most eight, most important first;
+      nothing already decided, nothing outside your area, nothing about what a user sees or
+      does (the features' requirements hold that). For each: `ask`, `why` it matters (what
+      differs in the build, the run, the tests or the risk), and `default`, the answer your
+      standards give, with the practice named in `standard`; both null when only the
+      architect can decide (the work itself). Change no file.
+
+      The approved features:
+
+      $INPUTS.features
+
+  - id: lens_integration
+    depends_on: [route]
+    when: "$route.output.integration == 'true'"
+    model: '@bdd-lens'
+    output_format: *lens_output
+    prompt: |
+      You are the integration lens of an architecture interview: what the work talks to outside itself, through which interface, and what happens when that is slow, wrong or gone.
+      Your standards: ISO/IEC 25010 compatibility (interoperability) and reliability (fault tolerance), and the practice of a timeout and a defined fallback on every outside call.
+      Read `docs/requirements/product.brief.md`, `docs/requirements/product.parts.md`, the
+      approved features below, and what `docs/architecture/` already decides (when it holds
+      anything). List the decisions of your area that these leave open and that change how
+      the work is built, run or checked: two reasonable architectures that both fit the
+      brief would differ. One decision per question, at most eight, most important first;
+      nothing already decided, nothing outside your area, nothing about what a user sees or
+      does (the features' requirements hold that). For each: `ask`, `why` it matters (what
+      differs in the build, the run, the tests or the risk), and `default`, the answer your
+      standards give, with the practice named in `standard`; both null when only the
+      architect can decide (the work itself). Change no file.
+
+      The approved features:
+
+      $INPUTS.features
+
+  - id: lens_performance
+    depends_on: [route]
+    when: "$route.output.performance == 'true'"
+    model: '@bdd-lens'
+    output_format: *lens_output
+    prompt: |
+      You are the performance lens of an architecture interview: how the work processes and serves, what it caches, and the limits of time, size and load it must hold.
+      Your standards: ISO/IEC 25010 performance efficiency (time behaviour, resource use, capacity).
+      Read `docs/requirements/product.brief.md`, `docs/requirements/product.parts.md`, the
+      approved features below, and what `docs/architecture/` already decides (when it holds
+      anything). List the decisions of your area that these leave open and that change how
+      the work is built, run or checked: two reasonable architectures that both fit the
+      brief would differ. One decision per question, at most eight, most important first;
+      nothing already decided, nothing outside your area, nothing about what a user sees or
+      does (the features' requirements hold that). For each: `ask`, `why` it matters (what
+      differs in the build, the run, the tests or the risk), and `default`, the answer your
+      standards give, with the practice named in `standard`; both null when only the
+      architect can decide (the work itself). Change no file.
+
+      The approved features:
+
+      $INPUTS.features
+
+  - id: lens_delivery
+    depends_on: [route]
+    when: "$route.output.delivery == 'true'"
+    model: '@bdd-lens'
+    output_format: *lens_output
+    prompt: |
+      You are the delivery lens of an architecture interview: the versions of what the work runs on, what may be installed and how, the build, what is documented and where, the repository's layout and what else in it may change.
+      Your standards: Semantic Versioning 2.0.0, the Twelve-Factor App (dependencies; build, release, run), and installs pinned by a lock file.
+      Read `docs/requirements/product.brief.md`, `docs/requirements/product.parts.md`, the
+      approved features below, and what `docs/architecture/` already decides (when it holds
+      anything). List the decisions of your area that these leave open and that change how
+      the work is built, run or checked: two reasonable architectures that both fit the
+      brief would differ. One decision per question, at most eight, most important first;
+      nothing already decided, nothing outside your area, nothing about what a user sees or
+      does (the features' requirements hold that). For each: `ask`, `why` it matters (what
+      differs in the build, the run, the tests or the risk), and `default`, the answer your
+      standards give, with the practice named in `standard`; both null when only the
+      architect can decide (the work itself). Change no file.
+
+      The approved features:
+
+      $INPUTS.features
+
+  - id: lens_parity
+    depends_on: [route]
+    when: "$route.output.parity == 'true'"
+    model: '@bdd-lens'
+    output_format: *lens_output
+    prompt: |
+      You are the parity lens of an architecture interview: when the brief points to something that exists, how the old maps onto the new (its parts, addresses, data and behaviour), and how the gates start the old (`reference` in `docs/architecture/app.yaml`) to compare.
+      Your standard: the source itself. Your default answer is always to keep it as the source has it, with `standard` naming where in the source.
+      Read `docs/requirements/product.brief.md`, `docs/requirements/product.parts.md`, the
+      approved features below, and what `docs/architecture/` already decides (when it holds
+      anything). List the decisions of your area that these leave open and that change how
+      the work is built, run or checked: two reasonable architectures that both fit the
+      brief would differ. One decision per question, at most eight, most important first;
+      nothing already decided, nothing outside your area, nothing about what a user sees or
+      does (the features' requirements hold that). For each: `ask`, `why` it matters (what
+      differs in the build, the run, the tests or the risk), and `default`, the answer your
+      standards give, with the practice named in `standard`; both null when only the
+      architect can decide (the work itself). Change no file.
+
+      The approved features:
+
+      $INPUTS.features
+
+  - id: merge
+    depends_on: [route, lens_system, lens_code, lens_tests, lens_data, lens_security, lens_operations, lens_integration, lens_performance, lens_delivery, lens_parity]
+    trigger_rule: none_failed_min_one_success
+    # Every lens question, numbered L1, L2, ... in lens order, for the grouping.
+    bash: |
+      set -e
+      v=$lens_system.output; export L_system="$v"
+      v=$lens_code.output; export L_code="$v"
+      v=$lens_tests.output; export L_tests="$v"
+      v=$lens_data.output; export L_data="$v"
+      v=$lens_security.output; export L_security="$v"
+      v=$lens_operations.output; export L_operations="$v"
+      v=$lens_integration.output; export L_integration="$v"
+      v=$lens_performance.output; export L_performance="$v"
+      v=$lens_delivery.output; export L_delivery="$v"
+      v=$lens_parity.output; export L_parity="$v"
+      python3 - "docs/architecture/interview/lens-questions.yaml" <<'PY'
+      import json, os, sys, yaml
+      out, n = [], 0
+      for lens in ['system', 'code', 'tests', 'data', 'security', 'operations', 'integration', 'performance', 'delivery', 'parity']:
+          raw = os.environ.get("L_" + lens, "").strip()
+          if not raw:
+              continue
+          for q in json.loads(raw).get("questions", []):
+              n += 1
+              out.append({"id": f"L{n}", "lens": lens, "ask": q["ask"], "why": q.get("why", ""),
+                          "default": q.get("default"), "standard": q.get("standard")})
+      yaml.safe_dump(out, open(sys.argv[1], "w"), allow_unicode=True, sort_keys=False, width=100)
+      print(f"{n} lens questions from {len(set(q['lens'] for q in out))} lenses")
+      PY
+
+  - id: group
+    depends_on: [merge]
+    model: '@bdd-fast'
+    output_format:
+      type: object
+      required: [groups]
+      properties:
+        groups:
+          type: array
+          items:
+            type: object
+            required: [from, ask, why, default, standard]
+            properties:
+              from: { type: array, items: { type: string } }
+              ask: { type: string }
+              why: { type: string }
+              default: { type: [string, "null"] }
+              standard: { type: [string, "null"] }
+    prompt: |
+      Read `docs/architecture/interview/lens-questions.yaml`: the questions the lenses
+      propose, L1, L2, .... Several lenses may ask the same decision in other words.
+      Find the questions that one answer settles in full and list each such set as a
+      group: its L ids in `from` (two or more), one `ask` that covers every question in
+      it, `why`, and the `default` and `standard` of its questions (when they differ, the
+      one that names a standard; both null when only the architect can decide any of
+      them). Questions that need two answers stay apart. An L id goes in at most one
+      group; a question in none stays as its lens asked it. An empty `groups` list is a
+      valid result. Change no file.
+
+  - id: catalogue
+    depends_on: [group]
+    # The lens questions as the architecture's own catalogue, Q1, Q2, ..., in the order
+    # they were asked: a group where its first question stood, carrying its questions
+    # word for word, and every other question as its lens asked it, so none is lost;
+    # refused when a group names a question in another group or one that was not asked.
+    # A group with a question only the architect can decide has no default.
+    bash: |
+      set -e
+      grouped=$group.output
+      export GROUPED="$grouped"
+      python3 - "docs/architecture/interview" <<'PY'
+      import json, os, sys, yaml
+      base = sys.argv[1]
+      asked = yaml.safe_load(open(base + "/lens-questions.yaml")) or []
+      by = {q["id"]: q for q in asked}
+      pos = {q["id"]: n for n, q in enumerate(asked)}
+      groups = []
+      for g in json.loads(os.environ["GROUPED"])["groups"]:
+          ids = list(dict.fromkeys(g["from"]))
+          if len(ids) > 1:
+              groups.append({**g, "from": sorted(ids, key=lambda i: pos.get(i, len(pos)))})
+      seen = [i for g in groups for i in g["from"]]
+      twice, unknown = {i for i in seen if seen.count(i) > 1}, set(seen) - set(by)
+      if twice or unknown:
+          sys.exit(f"grouping refused: in two groups {sorted(twice)}, unknown {sorted(unknown)}")
+      of = {i: n for n, g in enumerate(groups) for i in g["from"]}
+      entries, placed = [], set()
+      for q in asked:
+          n = of.get(q["id"])
+          if n is None:
+              entries.append({"from": [q["id"]], "ask": q["ask"], "why": q["why"],
+                              "default": q["default"], "standard": q["standard"]})
+          elif n not in placed:
+              placed.add(n)
+              g = groups[n]
+              open_ = any(by[i]["default"] is None for i in g["from"])
+              entries.append({"from": g["from"], "ask": g["ask"], "why": g["why"],
+                              "default": None if open_ else g["default"],
+                              "standard": None if open_ else g["standard"],
+                              "lens_asks": [by[i]["ask"] for i in g["from"]]})
+      out = [{"id": f"Q{n}", "from": e["from"], "lenses": sorted({by[i]["lens"] for i in e["from"]}),
+              **{k: v for k, v in e.items() if k != "from"}} for n, e in enumerate(entries, 1)]
+      yaml.safe_dump(out, open(base + "/questions.yaml", "w"), allow_unicode=True, sort_keys=False, width=100)
+      print(f"{len(asked)} lens questions in {len(out)} questions")
+      PY
+
+  - id: interview
+    depends_on: [catalogue]
+    loop_group:
+      # The same loop as bdd-requirements-feature's interview: done when nothing is left
+      # to ask the architect and the review found nothing, or after three rounds of
+      # writer and review that asked the architect nothing, whatever the review still
+      # says. A round that asks does not count: its answer is applied in the next one,
+      # so every answer gets its rounds of review. max_iterations is only a fuse
+      # against a broken count; a blown fuse fails the run. What the last review said
+      # is kept as notes. The hard part, the gate, comes after it.
+      max_iterations: 20
+      on_exhausted: fail
+      until_bash: |
+        found=$review.output
+        ask=$write.output.ask
+        quiet=$tally.output
+        printf '%s' "$found" > "$ARTIFACTS_DIR/last-review.json"
+        { [ "$ask" = false ] &&
+          [ "$(printf '%s' "$found" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["findings"]))')" = 0 ]; } ||
+          [ "${quiet:-0}" -ge 3 ]
+      nodes:
+        - id: record
+          # The architect's last answer, word for word, into the architect's log:
+          # written here, never by an agent, so an answer quoted from it is the
+          # architect's. The run keeps its own copy, outside the checkout, to tell an
+          # edited log.
+          bash: |
+            set -e
+            asked=$LOOP_PREV.write.output.questions
+            answer=$LOOP_PREV.ask.output.text
+            f="docs/architecture/architecture.owner.md"
+            copy="$ARTIFACTS_DIR/owner.md"
+            if [ -f "$copy" ] && ! cmp -s "$f" "$copy"; then
+              echo "the architect's log was changed by someone else than the workflow; putting it back"; cp "$copy" "$f"
+            elif [ ! -f "$copy" ] && [ -f "$f" ]; then
+              echo "an architect's log appeared that the workflow did not write; removing it"; rm "$f"
+            fi
+            if [ -n "$answer" ]; then
+              # The answer is to the round before this one, named by its number as Archon
+              # gives it (after the log's earlier rounds), so a round run again after a
+              # crash finds its answer recorded.
+              n=$(( $(cat "$ARTIFACTS_DIR/rounds-before") + $(python3 -c 'import json, os; print(json.loads(os.environ["ARCHON_NODE_EXECUTION"])["invocation"]["loopPath"][-1]["iteration"])') - 1 ))
+              mkdir -p docs/architecture
+              [ -f "$copy" ] || printf "# The architect's answers\n\nWord for word, as given, written by the workflow and never by an agent.\n" > "$copy"
+              if grep -qx "## Round $n" "$copy"; then
+                echo "round $n was recorded already"
+              else
+                printf '\n## Round %s\n\n### Asked\n\n%s\n\n### Answered\n\n%s\n' "$n" "$asked" "$answer" >> "$copy"
+                echo "recorded round $n"
+              fi
+              cp "$copy" "$f"
+            else
+              echo "nothing to record"
+            fi
+
+        - id: write
+          depends_on: [record]
+          output_format:
+            type: object
+            required: [questions, ask]
+            properties:
+              questions: { type: string }
+              ask: { type: boolean }
+          prompt: |
+            You write the architecture of this product with its architect, in
+            `docs/architecture/`. The format, and what makes a good decision:
+            `$PACK_DIR/.shared/docs/architecture-format.md`. The questions it answers:
+            `docs/architecture/interview/questions.yaml`, made for it by the lenses.
+            The brief, word for word: `docs/requirements/product.brief.md` (never change
+            it); what was learnt of everything it points to:
+            `docs/requirements/product.parts.md`. The approved features it serves:
+
+            $INPUTS.features
+
+            The architect's answers so far are in
+            `docs/architecture/architecture.owner.md` (the workflow writes it; you never
+            do; it is absent before the first answer). What the last review found
+            (empty on the first pass):
+
+            $LOOP_PREV.review.output
+
+            The bdd pack sits at $PACK_DIR in this run only: in any file you write, name a file of the pack as `bdd pack: .shared/<path>`, never by that path. Read only this checkout's `docs/`, the pack's `$PACK_DIR/.shared/docs/`, the files you write, and
+            files the brief or the architect names. Never read the source of
+            `$PACK_DIR/.shared/gates/`: run a gate and read what it prints, and
+            `$PACK_DIR/.shared/docs/architecture-format.md` says what the gates do with each file and
+            which alint rule kinds there are. Never install or run anything but the gates,
+            `alint list` and `alint check` (no package managers, linters, browsers or
+            servers): what you configure is installed and run by the first sprint. Never
+            look elsewhere on this computer.
+
+            In this pass:
+            1. Settle every question of `docs/architecture/interview/questions.yaml` with
+               a decision in the area file its `lenses` name, listing the question in
+               the decision's `settles`: from the brief, quoting its
+               exact words (`by: brief`); from the architect's answers in the log,
+               quoting the architect's words (`by: architect`); or, only for a question
+               the architect left to its default (`Qn: standard`, `rest: standard` after
+               it was asked, or `all: standard`), with the question's `default`, its
+               practice named in `standard` (`by: standard`). The default is the
+               lens's: never write your own. Anything else is a question for the
+               architect, under `questions`, with `q`, `ask`, why it matters, and the
+               question's default (none for a question without one), so the architect
+               can take it in one word. A question with `lens_asks` joins several
+               lenses' questions: it is settled only when every one of them is
+               answered. A question whose answer is that the work has
+               none of it is settled by a decision saying so ("no outside service is
+               called"). Only a question that truly needs no decision goes in
+               `docs/architecture/interview/no-decision.yaml` (`Qn: <why>`).
+            2. Ask also, at most five at a time, about a contradiction or an ambiguity in
+               the brief that changes the architecture (an extra question X<n>, quoting
+               the brief; it has no default). Never ask what the brief or the architect
+               already answered. Never decide what a user sees or does: the features'
+               requirements hold that.
+            3. Write each decision as one thing a reader can check, with an id continuing
+               from the last A<n> in `docs/architecture/`. Hold it by a rule of
+               `.alint.yml` (`verify: {alint: <rule id>}`) whenever such a rule can hold
+               it, and write that rule; otherwise say how a reviewer checks it
+               (`verify: {review: ...}`). A rule that would pass whatever the code does
+               holds nothing: then use review. The rule kinds, each with an example, are
+               in the format; `alint list -c .alint.yml` shows whether yours load, and
+               `alint check -c .alint.yml` runs them on the files there are now.
+            4. `code.yaml` names the language's linter (its `lint` block): write the
+               configuration files it names, at the paths it names. `tests.yaml` holds
+               the environment, the budget and the costs. `docs/architecture/app.yaml`
+               says how the gates start the work, and the source it copies when there is
+               one.
+            5. Fix every finding of the last review that is yours to fix. One only the
+               architect can settle becomes a question.
+            6. Run `python3 $PACK_DIR/.shared/gates/architecture.py` until it reports nothing but
+               what waits for the architect's answers, or passes, at most five times;
+               say what still fails if it does.
+
+            Do not commit. Reply with `questions`: the questions for the architect as
+            Markdown, one per line, `**Qn** <question> — <why it matters> — default:
+            <the question's default, or "none">`, and `ask: true`; or an empty
+            `questions` and `ask: false` when nothing is left to ask.
+
+        - id: review
+          depends_on: [write]
+          model: '@bdd-checker'
+          output_format:
+            type: object
+            required: [findings]
+            properties:
+              findings:
+                type: array
+                items:
+                  type: object
+                  required: [where, what, fix_by]
+                  properties:
+                    where: { type: string }
+                    what: { type: string }
+                    fix_by: { type: string, enum: [writer, architect] }
+          prompt: |
+            Review the architecture of this product. Read only `docs/architecture/`
+            (every file, `interview/questions.yaml` among them, and
+            `architecture.owner.md`, absent before the first answer), `.alint.yml`, the
+            linter's configuration files `docs/architecture/code.yaml` names, the brief
+            `docs/requirements/product.brief.md`, `docs/requirements/product.parts.md`
+            and `$PACK_DIR/.shared/docs/architecture-format.md`. Change no file.
+            `$PACK_DIR/.shared/gates/architecture.py` already checks the form and that each quote
+            stands in its source; do not check those again.
+
+            Answer exactly these, each finding naming the decision, rule or file and the
+            words of the brief or the architect it rests on:
+            1. Does each decision say what its source says (the brief's quote, the
+               architect's words, the named practice), no more and no less?
+            2. Does a decision contradict the brief, the architect or another decision?
+            3. Does each decision settle the questions its `settles` lists (for a
+               question with `lens_asks`, every one of them), and does each entry of
+               `interview/no-decision.yaml` truly need no decision? (The gate checks
+               that every question is listed somewhere.)
+            4. Is each decision one thing a reader can check, and is it held the right
+               way: by a rule of `.alint.yml` when one can hold it, and does that rule
+               fail when the decision is broken (not a rule that passes whatever the code
+               does)?
+            5. Does each `by: standard` name a practice that gives that answer?
+            6. Can the gates start the work from `docs/architecture/app.yaml` as written,
+               and do the environment, budget and costs of `tests.yaml` fit the brief?
+            7. Does a decision decide what a user sees or does (that belongs to the
+               features' requirements), or a question to the architect ask what the brief
+               or the architect already answered?
+
+            Nothing else is a finding: not wording, not more precision, not a detail no
+            one building or checking the work would notice. `fix_by` is `architect` only
+            when no one but the architect can settle it; otherwise `writer`. No findings
+            is a valid result.
+
+        - id: tally
+          depends_on: [review]
+          # How many rounds have asked the architect nothing, this one included. Worked
+          # out from the last round's count, never kept in a file, so a round that runs
+          # again after a crash counts once.
+          bash: |
+            prev=$LOOP_PREV.tally.output
+            ask=$write.output.ask
+            n=${prev:-0}
+            [ "$ask" = true ] || n=$((n + 1))
+            echo "$n"
+
+        - id: ask
+          # After review too, so the group's output stays the review.
+          depends_on: [review, tally]
+          when: "$write.output.ask == 'true'"
+          wait:
+            form: message
+            attention: |
+              Questions for the architect about this product's architecture. Answer one
+              line per question: `Q4: <your answer>`, `Q4: standard` to take the
+              standard answer, or `rest: standard` for every question left
+              (`all: standard` for later questions too).
+
+              $write.output.questions
+
+  # The gate, the hard part: $PACK_DIR/.shared/gates/architecture.py and the architect's log as the
+  # workflow wrote it, nothing else. The writer fixes exactly what it reports, at most
+  # three times; a gate still failing fails the run, and nothing is published.
+  - id: gate
+    depends_on: [interview]
+    loop_group:
+      max_iterations: 3
+      until_bash: |
+        f="docs/architecture/architecture.owner.md"
+        python3 $PACK_DIR/.shared/gates/architecture.py >/dev/null &&
+          { { [ ! -f "$ARTIFACTS_DIR/owner.md" ] && [ ! -f "$f" ]; } || cmp -s "$f" "$ARTIFACTS_DIR/owner.md"; }
+      nodes:
+        - id: check
+          bash: |
+            f="docs/architecture/architecture.owner.md"
+            if [ -f "$ARTIFACTS_DIR/owner.md" ]; then cp "$ARTIFACTS_DIR/owner.md" "$f"; else rm -f "$f"; fi
+            if out=$(python3 $PACK_DIR/.shared/gates/architecture.py 2>&1); then echo pass; else printf '%s\n' "$out"; fi
+        - id: fix
+          depends_on: [check]
+          when: "$check.output != 'pass'"
+          prompt: |
+            The architecture gate refuses `docs/architecture/`. What it reports:
+
+            $check.output
+
+            Fix exactly what it reports and nothing else, as
+            `$PACK_DIR/.shared/docs/architecture-format.md` says: a quote that does not stand in its
+            source is corrected to the source's words or the decision is traced to
+            another source; a missing block or file is written; a broken link to
+            `.alint.yml` names a rule that exists. Never answer for the architect and
+            never edit the architect's log. Run `python3 $PACK_DIR/.shared/gates/architecture.py`
+            until it passes (`alint list` and `alint check -c .alint.yml` may help); never
+            read the gates' source, install or run anything else, or look elsewhere on this
+            computer. Do not commit.
+
+  - id: result
+    depends_on: [gate]
+    # The architecture passes the gate and carries the architect's log as the workflow
+    # wrote it. What the last review still found, after the rounds ran out, stays as notes.
+    bash: |
+      set -e
+      f="docs/architecture/architecture.owner.md"
+      python3 $PACK_DIR/.shared/gates/architecture.py >&2
+      if [ -f "$ARTIFACTS_DIR/owner.md" ]; then cmp "$f" "$ARTIFACTS_DIR/owner.md" >&2; else [ ! -f "$f" ]; fi
+      [ ! -s "$ARTIFACTS_DIR/last-review.json" ] || cp "$ARTIFACTS_DIR/last-review.json" docs/architecture/interview/review-notes.json
+      python3 - <<'PY'
+      import glob, json, os, yaml
+      files = sorted(f for f in glob.glob("docs/architecture/*.yaml") if os.path.basename(f) != "app.yaml")
+      decisions = [d for f in files for d in (yaml.safe_load(open(f)) or {}).get("decisions") or []]
+      linked = sum(1 for d in decisions if "alint" in (d.get("verify") or {}))
+      notes = "docs/architecture/interview/review-notes.json"
+      left = len(json.load(open(notes))["findings"]) if os.path.exists(notes) else 0
+      print(json.dumps({"areas": [os.path.basename(f)[:-5] for f in files], "decisions": len(decisions),
+                        "alint": linked, "review": len(decisions) - linked, "notes": left}))
+      PY
+    output_format:
+      type: object
+      properties:
+        areas: { type: array, items: { type: string } }
+        decisions: { type: integer }
+        alint: { type: integer }
+        review: { type: integer }
+        notes: { type: integer }
+      required: [areas, decisions, alint, review, notes]

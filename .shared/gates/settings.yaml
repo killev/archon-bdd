@@ -1,0 +1,10 @@
+# The time budget of the UI tests, in seconds: the whole suite of a feature and any one
+# test, when neither the feature (its `budget`) nor docs/architecture/tests.yaml (its
+# `budget`) gives one.
+suite_seconds: 60
+test_seconds: 15
+# How long an app (or the reference) may take to answer once started.
+app_start_seconds: 180
+# The most one feature may hold and still fit one sprint (feasibility.py): its rules,
+# and its examples a browser checks.
+feature: {max_rules: 40, max_examples: 120}

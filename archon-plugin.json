@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "kind": "workflow-pack",
+  "name": "bdd",
+  "description": "From a GitHub issue with a brief to merged, tested code, sprint by sprint: requirements with the product owner and the architect, then UI tests that fail first, then code, each checked by scripts and by a reviewer of another provider.",
+  "compatibility": { "archon": ">=0.17.1 <0.18.0" },
+  "document": "README.md",
+  "entrypoints": {
+    "bdd-requirements": "bdd-requirements/bdd-requirements.yaml",
+    "bdd-requirements-feature": "bdd-requirements-feature/bdd-requirements-feature.yaml",
+    "bdd-split": "bdd-split/bdd-split.yaml",
+    "bdd-ship": "bdd-ship/bdd-ship.yaml",
+    "bdd-validate": "bdd-validate/bdd-validate.yaml"
+  }
+}

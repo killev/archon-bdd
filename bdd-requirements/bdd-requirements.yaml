@@ -1,0 +1,244 @@
+name: bdd-requirements
+description: |
+  The first stage of the bdd package: from the brief in a product issue to the
+  architecture and every feature's requirements, published back into that issue (the
+  product ticket). A script writes the issue's brief to docs/requirements/product.brief.md;
+  an agent learns what the brief points to; the agent proposes the features and the
+  product owner approves or edits them, round after round; the bdd-architecture block runs
+  the architecture interview with the architect; then one bdd-requirements-feature child run
+  per approved feature, one after another, runs its interview with the product owner. Each
+  feature keeps itself within a sprint and its time budget; a last script check refuses a
+  product whose files do not pass the gates. A script publishes every file the run wrote
+  as marked sections of the product ticket with a sha256 manifest, reads them back, and
+  sets the ticket's labels. Ends `ready`; a run-ended binding starts bdd-split.
+
+  Use when: the label `bdd-requirements` is added to an issue whose body is the brief.
+  NOT for: building anything (bdd-split and bdd-ship do).
+
+inputs:
+  number:
+    default: ""
+    description: The product issue's number, when the run is on no item `issue-<n>`.
+  repo_host:
+    default: ""
+    description: The forge host; empty reads it from the checkout's remote.
+  repo_path:
+    default: ""
+    description: The owner/name path; empty reads it from the checkout's remote.
+
+returns: { node: publish, outcome: outcome }
+
+model: '@bdd-writer'
+
+nodes:
+  - id: facts
+    script: facts
+    runtime: bun
+    output_format:
+      type: object
+      properties:
+        number: { type: integer }
+        url: { type: string }
+        title: { type: string }
+      required: [number, url, title]
+
+  - id: learn
+    depends_on: [facts]
+    prompt: |
+      Learn what this product is made of, before anyone is asked anything. Its brief, word
+      for word, is `docs/requirements/product.brief.md` (never change it). When the brief
+      points to something that exists (a site, an app, a repository, files, pictures),
+      look at it now and make it observable: its parts, what each does and shows, with
+      where each fact was found. Write `docs/requirements/product.parts.md`: the parts a
+      user meets and their facts, each with where it was found; when the brief points to
+      nothing, say so plainly and name the parts the brief itself describes. Decide
+      nothing the brief leaves open, and ask nothing. Do not commit.
+
+  - id: features
+    depends_on: [learn]
+    loop_group:
+      # The product owner approves the feature list, or says what to change; the next
+      # round applies the answer. Ends when the owner approves a list that passes the
+      # shape check. max_iterations is a fuse; an answer at the bound permits one more.
+      max_iterations: 10
+      on_exhausted: fail
+      until_bash: |
+        decision=$approve.output.decision
+        shape=$shape.output
+        [ "$decision" = approve ] && [ "$shape" = ok ]
+      nodes:
+        - id: propose
+          output_format:
+            type: object
+            required: [table]
+            properties:
+              table: { type: string }
+          prompt: |
+            Propose the features of this product, or revise them. Read
+            `docs/requirements/product.brief.md`, `docs/requirements/product.parts.md`,
+            and the product owner's last answer on your proposal (empty on the first
+            pass; `approve` with no text means it was approved as it stood):
+
+            Decision: $LOOP_PREV.approve.output.decision
+            Text: $LOOP_PREV.approve.output.text
+
+            and what the shape check said of your last list (empty on the first pass):
+
+            $LOOP_PREV.shape.output
+
+            A feature is a vertical slice a user can see work on its own: one or more
+            parts of product.parts.md, never a layer. Keep each small enough for one
+            sprint (`$PACK_DIR/.shared/gates/settings.yaml` caps the rules and examples of a
+            feature). Order them so a feature comes after those it depends on.
+
+            Write `docs/requirements/plan/features.yaml`:
+
+            ```yaml
+            features:
+              - id: counter            # lowercase words joined by hyphens, unique
+                title: "The counter page"
+                scope: "What it covers, in the owner's words where they gave them."
+                depends_on: []         # ids of features that must be delivered first
+                estimate: { examples: 30, seconds: 45 }
+            ```
+
+            Apply every change the owner asked for, word for word where they gave words.
+            Decide nothing else the brief leaves open. Do not commit. Reply with `table`:
+            the list as a Markdown table (id, title, scope, depends on, estimate) for the
+            owner to approve.
+
+        - id: shape
+          depends_on: [propose]
+          # The list's shape: ids, scopes, dependencies that exist and form no cycle.
+          bash: |
+            python3 - <<'PY'
+            import re, sys, yaml
+            try:
+                doc = yaml.safe_load(open("docs/requirements/plan/features.yaml")) or {}
+            except Exception as error:
+                print(f"docs/requirements/plan/features.yaml does not read: {error}"); sys.exit(0)
+            items = doc.get("features") if isinstance(doc, dict) else None
+            problems = []
+            if not isinstance(items, list) or not items:
+                problems.append("no `features` list")
+                items = []
+            ids = [f.get("id") for f in items if isinstance(f, dict)]
+            for f in items:
+                fid = f.get("id") if isinstance(f, dict) else None
+                if not isinstance(fid, str) or not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", fid) or fid == "product":
+                    problems.append(f"feature {fid!r}: id must be lowercase words joined by hyphens, not 'product'")
+                if not isinstance(f, dict) or not isinstance(f.get("scope"), str) or not f["scope"].strip():
+                    problems.append(f"feature {fid!r}: no scope")
+                for d in (f.get("depends_on") or []) if isinstance(f, dict) else []:
+                    if d not in ids:
+                        problems.append(f"feature {fid!r} depends on {d!r}, which is no feature")
+            if len(set(ids)) != len(ids):
+                problems.append("an id is used twice")
+            seen, order = set(), []
+            deps = {f.get("id"): list(f.get("depends_on") or []) for f in items if isinstance(f, dict)}
+            while len(order) < len(deps):
+                ready = [i for i in deps if i not in seen and all(d in seen for d in deps[i])]
+                if not ready:
+                    problems.append("the dependencies form a cycle"); break
+                seen.update(ready); order += ready
+            print("ok" if not problems else "\n".join(problems))
+            PY
+
+        - id: approve
+          depends_on: [shape]
+          wait:
+            form: approval
+            attention: |
+              The features proposed for this product. Approve the list, or reject it and
+              say what to change (split, merge, rename, reorder, change a scope).
+
+              $propose.output.table
+
+              Shape check: $shape.output
+
+  # The approved features: their ids in dependency order for the fan-out, and their
+  # scopes as text for the architecture block.
+  - id: feature_list
+    depends_on: [features]
+    bash: |
+      python3 - <<'PY'
+      import json, yaml
+      items = yaml.safe_load(open("docs/requirements/plan/features.yaml"))["features"]
+      deps = {f["id"]: list(f.get("depends_on") or []) for f in items}
+      seen, order = set(), []
+      while len(order) < len(deps):
+          ready = [i for i in deps if i not in seen and all(d in seen for d in deps[i])]
+          seen.update(ready); order += ready
+      by = {f["id"]: f for f in items}
+      print(json.dumps({
+          "ids": order,
+          "text": "\n".join(f"{i}: {by[i]['scope']}" for i in order),
+          "list": [{"id": i, "title": str(by[i].get("title", i)), "depends_on": deps[i]} for i in order],
+      }))
+      PY
+    output_format:
+      type: object
+      properties:
+        ids: { type: array, items: { type: string } }
+        text: { type: string }
+        list:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              title: { type: string }
+              depends_on: { type: array, items: { type: string } }
+            required: [id, title, depends_on]
+      required: [ids, text, list]
+
+  - id: architecture
+    depends_on: [feature_list]
+    include: bdd-architecture
+    with:
+      features: { from: "$feature_list.output.text" }
+
+  # One child run per feature, one after another, in this run's checkout. Each pauses
+  # for the product owner on its own run id.
+  - id: features_each
+    depends_on: [architecture]
+    workflow: bdd-requirements-feature
+    isolation: inherit
+    fan_out:
+      items: "$feature_list.output.ids"
+      as: feature
+      max_parallel: 1
+      join: all_success
+
+  # The last check, by script alone: every file passes its gate, and every feature fits a
+  # sprint and its budget. A feature keeps itself within budget in its own interview;
+  # this refuses the product when one still does not, naming it.
+  - id: final_check
+    depends_on: [features_each]
+    bash: |
+      set -e
+      python3 $PACK_DIR/.shared/gates/architecture.py
+      python3 $PACK_DIR/.shared/gates/requirements.py
+      python3 $PACK_DIR/.shared/gates/feasibility.py
+
+  - id: publish
+    depends_on: [final_check, feature_list]
+    script: publish
+    runtime: bun
+    with:
+      features: { from: "$feature_list.output.list" }
+    output_format:
+      type: object
+      properties:
+        outcome: { type: string, enum: [ready] }
+        number: { type: integer }
+        files: { type: integer }
+        features: { type: integer }
+      required: [outcome, number, files, features]
+
+  # The labels, from what the issue carries, however the run ended.
+  - id: labels
+    depends_on: [publish]
+    trigger_rule: all_done
+    script: labels
+    runtime: bun

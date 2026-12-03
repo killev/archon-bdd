@@ -1,0 +1,59 @@
+/**
+ * Publish everything this run wrote into the product issue: every file new or changed in
+ * the checkout (outside .archon/, the project's own Archon settings) as a `file` section, a binary one as `file64`,
+ * a summary comment with the features, and the manifest. Read back and compared by
+ * tickets.publish. The product ticket is the transport of what is not delivered yet;
+ * docs/ on the default branch stays the truth of what is.
+ */
+
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { emit, input, refuse } from 'archon:script';
+import { upsertComment } from '../../.shared/pr.ts';
+import { publish, type Section, thisIssue } from '../../.bdd/tickets.ts';
+
+const SUMMARY_MARKER = '<!-- bdd:summary -->';
+
+/** The files this run added or changed, as they are now (a file it deleted is not published). */
+function changedFiles(): string[] {
+  const out = execFileSync('git', ['ls-files', '-z', '--others', '--modified', '--exclude-standard'], { encoding: 'utf8' });
+  return [...new Set(out.split('\0'))]
+    .filter(path => path !== '' && existsSync(path))
+    .filter(path => !path.startsWith('.archon/'))
+    .sort();
+}
+
+function section(path: string): Section {
+  const bytes = new Uint8Array(readFileSync(path));
+  try {
+    return { path, kind: 'file', content: new TextDecoder('utf-8', { fatal: true }).decode(bytes) };
+  } catch {
+    return { path, kind: 'file64', content: bytes };
+  }
+}
+
+function main(): void {
+  const issue = thisIssue();
+  const features = JSON.parse(input('features')) as { id: string; title: string; depends_on: string[] }[];
+  const files = changedFiles();
+  if (!files.includes('docs/requirements/product.brief.md')) files.unshift('docs/requirements/product.brief.md');
+  const entries = publish(issue, files.map(section));
+  const rows = features.map(f => `| \`${f.id}\` | ${f.title} | ${f.depends_on.map(d => `\`${d}\``).join(', ') || '—'} |`);
+  upsertComment(
+    { kind: 'issue', ref: issue },
+    SUMMARY_MARKER,
+    [
+      SUMMARY_MARKER,
+      '## bdd: the requirements are ready',
+      `The architecture and the requirements of ${features.length} feature(s) are below, ${entries.length} file(s) in all. bdd-split files the next sprint from them.`,
+      '| Feature | What | Depends on |\n|---|---|---|\n' + rows.join('\n'),
+    ].join('\n\n')
+  );
+  emit({ outcome: 'ready', number: issue.number, files: entries.length, features: features.length });
+}
+
+try {
+  main();
+} catch (error) {
+  refuse(`bdd-requirements publish: ${error instanceof Error ? error.message : String(error)}`);
+}

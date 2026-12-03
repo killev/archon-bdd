@@ -1,0 +1,650 @@
+#!/usr/bin/env python3
+"""Gate 3: the UI tests against the requirements, checked by script alone.
+
+The gate starts what the tests meet itself (<pack>/.shared/gates/serve.py, as
+docs/architecture/app.yaml says), each on a free port, and gives the tests its address
+in BASE_URL; it stops everything after.
+
+  tests.py static     every test names the examples it checks (@R1.a in its title),
+                      every browser-checked example has a test, the tests meet the
+                      app only through its public interface, and they take their
+                      address from BASE_URL;
+  tests.py red        the new or changed tests fail on a check against the app as it
+                      is now (a blank page at every address while the app's folder
+                      is not there yet; an app that is there and does not start is
+                      a failure, not a blank): the tests of a change, before code;
+  tests.py reference  the tests of every example marked `on_reference` pass on the
+                      reference, the source the work copies: run before any code,
+                      so a test asking for what the source does not do is caught
+                      before anyone builds it;
+  tests.py final      every test passes, each feature within its own time budget;
+                      and every mutant is killed: a proxy adds it to every page of
+                      the app, and a test of the example it breaks fails on a check.
+                      A mutant that survives is probed: when it changes nothing on
+                      its page, it is reported as not firing;
+  tests.py history    the branch's history shows requirements and tests before any
+                      code, the new tests failing on a check at the last commit
+                      before code, and every test (by its full title), every other
+                      file under tests/ (by its path) and the requirements changed
+                      after that commit given a reason by a line tests/changes.md
+                      gained after it: "- `<title or path>`: <why>", and
+                      "requirements: <why>" for the requirements.
+                      What a changed path is: under docs/ (requirements and
+                      architecture), .alint.yml and the lint configuration that
+                      docs/architecture/code.yaml names (lint.config) are the
+                      requirements; under tests/ the tests; .archon/, *.md and
+                      .gitignore none of the three; everything else code.
+
+The features are docs/requirements/*.yaml but the question catalogues
+(*questions.yaml). Features whose file says `status: deferred` are not built yet: their
+examples and mutants wait. A feature without its own `budget` has the one
+docs/architecture/tests.yaml gives (else <pack>/.shared/gates/settings.yaml's). Before each run
+of the tests, the app's `reset` (docs/architecture/app.yaml) puts its data back.
+
+Usage: tests.py static|red|reference|final|history   (run from the repository root)
+Prints what fails, one line each, and exits 1 when anything does.
+"""
+import contextlib
+import glob
+import hashlib
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+import yaml
+
+sys.dont_write_bytecode = True  # no cache folder beside the gates: the pack is a frozen copy
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import serve  # noqa: E402
+
+ROOT = os.getcwd()
+HERE = os.path.dirname(os.path.abspath(__file__))
+SETTINGS = yaml.safe_load(open(os.path.join(HERE, "settings.yaml")))
+REQUIREMENTS = "docs/requirements"
+TESTS_YAML = "docs/architecture/tests.yaml"
+CODE_YAML = "docs/architecture/code.yaml"
+TAG = re.compile(r"@(R\d+\.[a-z0-9]+)(?![\w.-])")
+SOURCE = re.compile(r"\.[cm]?[jt]sx?$")
+# How a test may not meet the app: its source, its styles, ids or classes, code run
+# inside it, or a fixed wait. (pattern, why, whether strings are kept when matching.)
+FORBIDDEN = [
+    (re.compile(r"\.(evaluate|evaluateHandle|evaluateAll)\s*\("), "runs code in the page", False),
+    (re.compile(r"\$\$?eval\s*\("), "runs code in the page", False),
+    (re.compile(r"\b(addInitScript|addScriptTag|addStyleTag|exposeFunction|route)\s*\("), "changes the page", False),
+    (re.compile(r"\.content\s*\(\s*\)|\b(innerHTML|outerHTML)\b"), "reads the page's source", False),
+    (re.compile(r"\.locator\s*\(\s*(['\"`])(?!(body|html)\1)"), "finds an element by selector", True),
+    (re.compile(r"getAttribute\s*\(\s*['\"`](class|style|id)['\"`]"), "reads a class, style or id", True),
+    (re.compile(r"\bgetByTestId\b"), "finds an element by test id", False),
+    (re.compile(r"\bwaitForTimeout\s*\("), "waits a fixed time", False),
+    (re.compile(r"\b(readFile|readFileSync)\b|\bfs\.\w+\s*\("), "reads files", False),
+    (re.compile(r"\.send\s*\(\s*['\"`]((CSS|DOM|DOMSnapshot|Runtime|Debugger|Fetch|Tracing)\.|"
+                r"Page\.getResourceContent|Network\.getResponseBody)"),
+     "reads the page's styles, document or source, runs code in it, or intercepts its requests, "
+     "through the devtools protocol", True),
+]
+HARNESS = re.compile(r"net::ERR_|ECONNREFUSED|webServer|Process from config|browserType\.launch|"
+                     r"Target page, context or browser has been closed")
+CHECK = re.compile(r"expect\(|toHave|toBe|toEqual|toMatch|toContain|waiting for (getBy|locator)|"
+                   r"Expected|Received")
+LIMIT = 900  # seconds any one Playwright run may take before it is stopped
+LOAD_VISIBLE = {"initial-state", "layout", "style", "text", "accessibility", "health"}
+
+
+def yaml_of(path):
+    """A YAML file's mapping, or {} when it is not there or not a readable mapping."""
+    try:
+        doc = yaml.safe_load(open(path)) if os.path.isfile(path) else {}
+    except yaml.YAMLError:
+        return {}
+    return doc if isinstance(doc, dict) else {}
+
+
+def default_budget(root="."):
+    """The budget of a feature that gives none: docs/architecture/tests.yaml's, else
+    settings.yaml's (suite seconds, test seconds)."""
+    b = yaml_of(os.path.join(root, TESTS_YAML)).get("budget")
+    b = b if isinstance(b, dict) else {}
+    return b.get("suite_seconds", SETTINGS["suite_seconds"]), b.get("test_seconds", SETTINGS["test_seconds"])
+
+
+def requirements(root=".", deferred=None):
+    """The browser-checked examples, the mutants and the budgets of the features
+    being built (not those deferred, whose example ids go into `deferred`)."""
+    examples, mutants, budgets = {}, [], {}
+    suite, each = default_budget(root)
+    for f in sorted(glob.glob(os.path.join(root, REQUIREMENTS, "*.yaml"))):
+        if f.endswith("questions.yaml"):  # a question catalogue or the lenses' questions, not a feature
+            continue
+        doc = yaml.safe_load(open(f)) or {}
+        if doc.get("status") == "deferred":
+            if deferred is not None:
+                deferred.update(e["id"] for r in doc.get("rules") or [] for e in r.get("examples") or [])
+            continue
+        b = doc.get("budget") or {}
+        budgets[f] = (b.get("suite_seconds", suite), b.get("test_seconds", each))
+        for r in doc.get("rules") or []:
+            if r.get("verify") == "review":
+                continue
+            for e in r.get("examples") or []:
+                examples[e["id"]] = {"file": f, "on_reference": bool(e.get("on_reference"))}
+            for m in r.get("mutants") or []:
+                mutants.append({**m, "route": m.get("route", "/"), "file": f})
+    return examples, mutants, budgets
+
+
+def browser_examples(root):
+    """{id: the example as written} of every browser-checked example of the features being
+    built in `root` (not deferred, not of a rule checked by review)."""
+    out = {}
+    for f in sorted(glob.glob(os.path.join(root, REQUIREMENTS, "*.yaml"))):
+        if f.endswith("questions.yaml"):
+            continue
+        doc = yaml_of(f)
+        if doc.get("status") == "deferred":
+            continue
+        for r in doc.get("rules") or []:
+            if isinstance(r, dict) and r.get("verify") != "review":
+                for e in r.get("examples") or []:
+                    if isinstance(e, dict):
+                        out[str(e.get("id"))] = json.dumps(e, sort_keys=True, default=str)
+    return out
+
+
+def playwright(args, cwd=None, base_url=None):
+    """Run tests/run.sh with a JSON report against `base_url`: the report, the seconds."""
+    fd, out = tempfile.mkstemp(suffix=".json"); os.close(fd)
+    env = dict(os.environ, PLAYWRIGHT_JSON_OUTPUT_FILE=out, PLAYWRIGHT_JSON_OUTPUT_NAME=out)
+    if base_url:
+        env["BASE_URL"] = base_url
+    t = time.time()
+    try:
+        p = subprocess.run(["bash", "tests/run.sh", "--reporter=json", *args], cwd=cwd or os.getcwd(), env=env,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=LIMIT)
+        tail = p.stdout[-2000:]
+    except subprocess.TimeoutExpired:
+        tail = f"stopped after {LIMIT} s"
+    took = time.time() - t
+    try:
+        rep = json.load(open(out))
+    except (OSError, ValueError):
+        rep = {"errors": [{"message": tail}]}
+    os.remove(out)
+    return rep, took
+
+
+def errors(rep):
+    return " ".join(e.get("message", "")[:300] for e in rep.get("errors") or [])
+
+
+def tests_of(rep):
+    """Each test of a report: title, file, line, tags, status, seconds, error."""
+    out = []
+    def walk(s):
+        for sp in s.get("specs", []):
+            for te in sp.get("tests", []):
+                res = te.get("results") or [{}]
+                err = " ".join(e.get("message", "") for r in res for e in (r.get("errors") or []))
+                tags = set(TAG.findall(sp["title"])) | {t.lstrip("@") for t in sp.get("tags", [])
+                                                        if TAG.fullmatch(t if t.startswith("@") else "@" + t)}
+                out.append({"title": sp["title"], "file": sp.get("file", ""), "line": sp.get("line", 0),
+                            "tags": tags, "status": te.get("status"),
+                            "seconds": sum(r.get("duration", 0) for r in res) / 1000, "error": err})
+        for c in s.get("suites", []):
+            walk(c)
+    for s in rep.get("suites", []):
+        walk(s)
+    return out
+
+
+def on_check(t):
+    """A test failed on what it checks, not on the harness or its own code."""
+    return t["status"] in ("unexpected", "failed", "timedOut") and not HARNESS.search(t["error"]) \
+        and bool(CHECK.search(t["error"]))
+
+
+def test_sources(root="."):
+    return sorted(f for f in glob.glob(os.path.join(root, "tests/**/*"), recursive=True)
+                  if "node_modules" not in f and SOURCE.search(f) and os.path.isfile(f))
+
+
+def strip_strings(code):
+    return re.sub(r"'(\\.|[^'\\])*'|\"(\\.|[^\"\\])*\"|`(\\.|[^`\\])*`", "''", code)
+
+
+def grep_for(ids):
+    return "|".join("@" + re.escape(i).replace("\\.", "\\.") + "(?![\\w.-])" for i in sorted(ids))
+
+
+@contextlib.contextmanager
+def app_or_blank(root):
+    """The app as the tree at `root` starts it, or a blank page at every address
+    while the app is not there yet (no app in docs/architecture/app.yaml, or its folder
+    not in the tree). An app that is there and does not start raises: a broken app is
+    never taken for an absent one."""
+    entry = serve.spec("app", root)
+    if entry:
+        try:
+            a = serve.App(entry, root)
+            a.__enter__()
+        except FileNotFoundError:
+            entry = None
+        else:
+            try:
+                a.reset()
+                yield a.url, None
+            finally:
+                a.__exit__(None, None, None)
+            return
+    with serve.Blank() as b:
+        yield b.url, "the app is not there yet"
+
+
+def static(problems):
+    waiting = set()
+    examples, _, _ = requirements(deferred=waiting)
+    rep, _ = playwright(["--list"])
+    tests = tests_of(rep)
+    if not tests and examples:
+        problems.append("no tests listed: " + errors(rep))
+    named = set()
+    for t in tests:
+        if not t["tags"]:
+            problems.append(f"{t['file']}:{t['line']} '{t['title']}' names no example (@R<n>.<x>)")
+        for tag in t["tags"]:
+            if tag not in examples and tag not in waiting:
+                problems.append(f"{t['file']}:{t['line']} '{t['title']}' names {tag}, no such browser-checked example")
+            named.add(tag)
+    for ex in sorted(set(examples) - named):
+        problems.append(f"example {ex} ({examples[ex]['file']}) has no test")
+    for f in test_sources():
+        text = re.sub(r"//[^\n]*|/\*.*?\*/", "", open(f, encoding="utf-8", errors="replace").read(), flags=re.S)
+        if re.search(r"playwright\.config\.", f):
+            if re.search(r"\bwebServer\b", text):
+                problems.append(f"{f}: starts its own server (webServer); the gates start the app and give its address in BASE_URL")
+            if "BASE_URL" not in text:
+                problems.append(f"{f}: does not take the address from BASE_URL")
+            continue
+        bare = strip_strings(text)
+        for rx, why, strings in FORBIDDEN:
+            for m in rx.finditer(text if strings else bare):
+                n = (text if strings else bare)[:m.start()].count("\n") + 1
+                problems.append(f"{f}:{n} {why}")
+    if not os.path.isfile(serve.APP_YAML) or not serve.spec("app"):
+        problems.append(f"{serve.APP_YAML} does not say how to start the app (app: start, cwd, ready)")
+    return tests
+
+
+def red(problems, only, label="red", root="."):
+    """The tests titled in `only` (file, title) fail, each on a check."""
+    try:
+        with app_or_blank(root) as (url, blank):
+            rep, _ = playwright([], cwd=root, base_url=url)
+    except RuntimeError as e:
+        problems.append(f"{label}: the app is there and does not start: {e}"); return
+    tests = {(t["file"], t["title"]): t for t in tests_of(rep)}
+    if not tests:
+        problems.append(f"{label}: no test ran: " + errors(rep)); return
+    for key in sorted(only):
+        t = tests.get(key)
+        if t is None:
+            problems.append(f"{label}: '{key[1]}' did not run")
+        elif t["status"] == "expected":
+            problems.append(f"{label}: '{key[1]}' passes before the code")
+        elif t["status"] == "skipped":
+            problems.append(f"{label}: '{key[1]}' was skipped")
+        elif not on_check(t):
+            problems.append(f"{label}: '{key[1]}' fails on the harness or its own code, not a check: {t['error'][:160]}")
+
+
+def probe(url, out):
+    try:
+        p = subprocess.run(["node", os.path.join(HERE, "probe.mjs"), url, out], capture_output=True, text=True, timeout=120)
+        if p.returncode:
+            return None
+        return open(out + ".aria.txt", "rb").read() + open(out + ".png", "rb").read()
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+
+
+def reference(problems):
+    """The tests of every example marked on_reference pass on the reference."""
+    examples, _, _ = requirements()
+    ids = {x for x, e in examples.items() if e["on_reference"]}
+    if not ids:
+        print("reference: no example is marked on_reference"); return
+    ref = serve.spec("reference")
+    if not ref:
+        problems.append(f"reference: examples are marked on_reference, and {serve.APP_YAML} has no reference"); return
+    try:
+        with serve.App(ref) as r:
+            r.reset()
+            rep, _ = playwright(["--grep", grep_for(ids)], base_url=r.url)
+    except (RuntimeError, FileNotFoundError) as e:
+        problems.append(f"reference: the reference does not start: {e}"); return
+    tests = tests_of(rep)
+    if rep.get("errors"):
+        problems.append("reference: the run did not finish cleanly: " + errors(rep))
+    ran = set().union(*(t["tags"] for t in tests)) if tests else set()
+    for x in sorted(ids - ran):
+        problems.append(f"reference: no test of {x} ran on the reference")
+    for t in tests:
+        if t["status"] != "expected":
+            problems.append(f"reference: '{t['title']}' fails on the reference, so it asks for what the source "
+                            f"does not do: {t['error'][:200]}")
+    print(f"reference: {len(tests)} tests of {len(ids)} examples marked on_reference")
+
+
+def final(problems):
+    examples, mutants, budgets = requirements()
+    suite, each = default_budget()  # for a test that names no feature's example
+    entry = serve.spec("app")
+    if not entry:
+        problems.append(f"final: {serve.APP_YAML} has no app"); return
+    helpers = open(os.path.join(HERE, "mutant-helpers.html")).read()
+    work = tempfile.mkdtemp(prefix="gate-final-")
+    mutant_file = os.path.join(work, "mutant.html")
+    feature_of = lambda t: next((examples[x]["file"] for x in sorted(t["tags"]) if x in examples), None)  # noqa: E731
+    try:
+        with serve.App(entry, log=os.path.join(work, "app.log")) as app, serve.Proxy(app.url, mutant_file) as proxy:
+            app.reset()
+            rep, took = playwright([], base_url=proxy.url)
+            tests = tests_of(rep)
+            if not tests or rep.get("errors"):
+                problems.append("final: the suite did not run cleanly: " + errors(rep))
+                if not tests:
+                    return
+            spent = {}
+            for t in tests:
+                if t["status"] != "expected":
+                    problems.append(f"final: '{t['title']}' {t['status']}: {t['error'][:200]}")
+                f = feature_of(t)
+                cap = budgets[f][1] if f else each
+                if t["seconds"] > cap:
+                    problems.append(f"budget: '{t['title']}' took {t['seconds']:.1f} s, over its {cap} s")
+                spent[f] = spent.get(f, 0) + t["seconds"]
+            for f, sec in spent.items():
+                cap = budgets[f][0] if f else suite
+                if sec > cap:
+                    problems.append(f"budget: the tests of {f or 'no feature'} took {sec:.0f} s, over its {cap} s")
+            whole = sum(s for s, _ in budgets.values()) or suite
+            if took > whole:  # setup, hooks and start-up count too
+                problems.append(f"budget: the whole run took {took:.0f} s, over the features' {whole} s together")
+            print(f"suite: {len(tests)} tests, {took:.1f} s; by feature: "
+                  + ", ".join(f"{os.path.basename(f or '-')} {sec:.0f}/{budgets[f][0] if f else suite} s"
+                              for f, sec in spent.items()))
+            if problems:
+                return
+
+            started = time.time()
+            for m in mutants:
+                mine = [t for t in tests if m["breaks"] in t["tags"]]
+                if not mine:
+                    problems.append(f"mutant {m['id']}: no test of {m['breaks']}"); continue
+                cap = budgets[m["file"]][1]
+                app.reset()
+                with open(mutant_file, "w", encoding="utf-8") as f:
+                    f.write(helpers + m["inject"] + "\n")
+                try:
+                    r, _ = playwright(["--grep", grep_for({m["breaks"]}), f"--timeout={int(cap * 1000)}"], base_url=proxy.url)
+                finally:
+                    os.remove(mutant_file)
+                res = tests_of(r)
+                killed = [t["title"] for t in res if on_check(t)]
+                broken = [t["title"] for t in res if t["status"] != "expected" and not on_check(t)]
+                if not res:
+                    problems.append(f"mutant {m['id']}: its tests did not run: " + errors(r))
+                elif killed:
+                    print(f"mutant {m['id']}: killed by {len(killed)} of {len(res)}")
+                else:
+                    why = f"; {len(broken)} failed on the harness instead" if broken else ""
+                    fired = ""
+                    if m.get("class") in LOAD_VISIBLE:
+                        page = proxy.url + m["route"]
+                        before = probe(page, os.path.join(work, "plain"))
+                        with open(mutant_file, "w", encoding="utf-8") as f:
+                            f.write(helpers + m["inject"] + "\n")
+                        try:
+                            after = probe(page, os.path.join(work, "mutant"))
+                        finally:
+                            os.remove(mutant_file)
+                        if before is not None and before == after:
+                            fired = (f"; it changes nothing on {m['route']} once loaded, so the mutant itself may not "
+                                     "fire: fix the mutant, not the tests")
+                    problems.append(f"mutant {m['id']} survives ({m['sees']}): no test of {m['breaks']} fails on a check{why}{fired}")
+            print(f"mutants: {len(mutants)}, {time.time() - started:.0f} s")
+    except (RuntimeError, FileNotFoundError) as e:
+        problems.append(f"final: the app does not start: {e}")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def git(*a, cwd=None):
+    return subprocess.run(["git", *a], cwd=cwd or ROOT, capture_output=True, text=True, check=True).stdout
+
+
+def lint_config(root="."):
+    """The lint configuration files docs/architecture/code.yaml names (lint.config)."""
+    lint = yaml_of(os.path.join(root, CODE_YAML)).get("lint")
+    files = lint.get("config") if isinstance(lint, dict) else None
+    return {os.path.normpath(str(f)) for f in files} if isinstance(files, list) else set()
+
+
+def kind(path, lint=frozenset()):
+    """What a changed path is, for the order requirements, tests, code: the
+    requirements and the architecture (docs/, .alint.yml, the lint configuration in
+    `lint`) come first, then the tests (tests/); .archon/ (the project's own Archon
+    settings), *.md and .gitignore are none of them; everything else is code."""
+    if path.startswith("docs/") or path == ".alint.yml" or os.path.normpath(path) in lint:
+        return "requirements"
+    if path.startswith("tests/"):
+        return "tests"
+    if path.startswith(".archon/") or path.endswith(".md") or path in (".gitignore",):
+        return "other"
+    return "code"
+
+
+def bodies(tree):
+    """Each test's (file, title) and a hash of its source lines, plus each test
+    source file's hash of what is not a test (helpers, hooks, setup), in `tree`."""
+    rep, _ = playwright(["--list"], cwd=tree)
+    by_file = {}
+    for t in tests_of(rep):
+        by_file.setdefault(t["file"], []).append(t)
+    out, shared = {}, {}
+    for f, ts in by_file.items():
+        found = [os.path.join(tree, "tests", f), os.path.join(tree, f)] + \
+            glob.glob(os.path.join(tree, "tests", "**", f), recursive=True)
+        path = next((x for x in found if os.path.isfile(x)), None)
+        if path is None:
+            continue
+        lines = open(path, encoding="utf-8").read().splitlines()
+        ts.sort(key=lambda t: t["line"])
+        same = {}  # tests of one title in one file (in different describe blocks) hash together
+        for i, t in enumerate(ts):
+            end = ts[i + 1]["line"] - 1 if i + 1 < len(ts) else len(lines)
+            same.setdefault((f, t["title"]), []).append("\n".join(lines[t["line"] - 1:end]))
+        for key, parts in same.items():
+            out[key] = hashlib.sha256("\n\0\n".join(parts).encode()).hexdigest()
+        rel = os.path.relpath(path, tree)
+        shared[rel] = hashlib.sha256("\n".join(lines[:ts[0]["line"] - 1]).encode()).hexdigest()
+    for f in test_sources(tree):
+        rel = os.path.relpath(f, tree)
+        if rel not in shared:
+            shared[rel] = hashlib.sha256(open(f, "rb").read()).hexdigest()
+    return out, shared
+
+
+RUNNER_OUTPUT = ("tests/node_modules", "tests/test-results", "tests/playwright-report")
+# "- `<name>`: <why>"; a name holding a backtick is fenced by more of them, as in Markdown.
+NOTE = re.compile(r"^\s*[-*]\s+(`+)(.+?)\1\s*:\s*\S")
+
+
+def harness(tree):
+    """{path: digest} of every file under tests/ that git would keep and that is no
+    test source: the manifests, lock files, scripts and fixtures, each with whether it
+    may run and, for a link, where it points; not tests/changes.md, nor what the runner
+    installs or writes."""
+    out = {}
+    for rel in git("ls-files", "-co", "--exclude-standard", "--", "tests", cwd=tree).splitlines():
+        path = os.path.join(tree, rel)
+        if SOURCE.search(rel) or rel == "tests/changes.md" or rel in RUNNER_OUTPUT \
+                or rel.startswith(tuple(p + "/" for p in RUNNER_OUTPUT)):
+            continue
+        if os.path.islink(path):
+            out[rel] = "link:" + os.readlink(path)
+        elif os.path.isfile(path):
+            mode = "x" if os.access(path, os.X_OK) else "-"
+            out[rel] = mode + hashlib.sha256(open(path, "rb").read()).hexdigest()
+    return out
+
+
+def added_notes(rev):
+    """The lines tests/changes.md gained after `rev`: (the names a `- `<name>`: <why>`
+    line gives a reason for, whether a `requirements: <why>` line is among them)."""
+    try:
+        old = git("show", f"{rev}:tests/changes.md").splitlines()
+    except subprocess.CalledProcessError:
+        old = []
+    now = open("tests/changes.md", encoding="utf-8").read().splitlines() if os.path.isfile("tests/changes.md") else []
+    left, added = {}, []
+    for line in old:
+        left[line] = left.get(line, 0) + 1
+    for line in now:
+        if left.get(line):
+            left[line] -= 1
+        else:
+            added.append(line)
+    names = set()
+    for m in filter(None, map(NOTE.match, added)):
+        names |= {m.group(2), m.group(2).strip()}
+    return names, any(re.match(r"\s*requirements:\s*\S", line) for line in added)
+
+
+def checkout(rev, trees):
+    d = tempfile.mkdtemp(prefix="gate-")
+    trees.append(d)
+    git("worktree", "add", "-q", "--detach", d, rev)
+    nm, lock = os.path.join(ROOT, "tests", "node_modules"), os.path.join(ROOT, "tests", "package-lock.json")
+    theirs = os.path.join(d, "tests", "package-lock.json")
+    if os.path.isdir(nm) and os.path.isfile(lock) and os.path.isfile(theirs) \
+            and open(lock, "rb").read() == open(theirs, "rb").read():
+        os.symlink(nm, os.path.join(d, "tests", "node_modules"))
+    return d
+
+
+def drop(trees):
+    for d in trees:
+        subprocess.run(["git", "worktree", "remove", "--force", d], cwd=ROOT, capture_output=True)
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def base():
+    if os.environ.get("BASE"):
+        return os.environ["BASE"]
+    for ref in ("origin/main", "main"):
+        try:
+            return git("merge-base", "HEAD", ref).strip()
+        except subprocess.CalledProcessError:
+            continue
+    raise RuntimeError("no base: set BASE, or have origin/main or main")
+
+
+def history(problems):
+    b = base()
+    commits = git("rev-list", "--reverse", f"{b}..HEAD").split()
+    lint = lint_config()
+    kinds = [{kind(f, lint) for f in git("diff-tree", "--no-commit-id", "--name-only", "-r", c).split()} for c in commits]
+    first_code = next((i for i, k in enumerate(kinds) if "code" in k), None)
+    if first_code is None:
+        print("history: no code on the branch, nothing to check before it"); return
+    tested = any("tests" in k for k in kinds[:first_code])
+    before = commits[first_code - 1] if first_code else b
+    named, requirements_noted = added_notes(before)
+    trees = []
+    try:
+        tree_b, tree_0 = checkout(before, trees), checkout(b, trees)
+        # The browser-checked examples the branch adds or changes: those need tests before
+        # the code; a branch whose new promises are all checked by review needs none.
+        old = browser_examples(tree_0)
+        wanted = {x for x, e in browser_examples(tree_b).items() if old.get(x) != e}
+        if wanted and not tested:
+            problems.append(f"history: {commits[first_code][:8]} changes code before any test of the change")
+            return
+        p = subprocess.run([sys.executable, os.path.join(HERE, "requirements.py")], cwd=tree_b,
+                           capture_output=True, text=True)
+        if p.returncode:
+            problems.append(f"history: at {before[:8]}, the last commit before code, the requirements fail "
+                            "their gate:\n  " + p.stdout.strip().replace("\n", "\n  "))
+        (at_b, sh_b), (at_0, _) = bodies(tree_b), bodies(tree_0)
+        new = {t for t, h in at_b.items() if at_0.get(t) != h}
+        if not new and wanted:
+            problems.append(f"history: at {before[:8]}, the last commit before code, no test is new or changed")
+        if new:
+            red(problems, new, label=f"history: at {before[:8]}", root=tree_b)
+        at_h, sh_h = bodies(ROOT)
+        changed = sorted(t for t in set(at_b) | set(at_h) if at_b.get(t) != at_h.get(t))
+        for f, title in changed:
+            if title not in named:
+                problems.append(f"history: test '{title}' changed after {before[:8]} (the tests before code), "
+                                f"and no line tests/changes.md gained since gives why: - `{title}`: <why>")
+        for f in sorted(set(sh_b) | set(sh_h)):
+            if sh_b.get(f) != sh_h.get(f) and f not in named:
+                problems.append(f"history: the shared part of {f} (helpers, hooks, setup) changed after "
+                                f"{before[:8]}, and no line tests/changes.md gained since gives why: - `{f}`: <why>")
+        hb, hh = harness(tree_b), harness(ROOT)
+        for f in sorted(set(hb) | set(hh)):
+            if hb.get(f) != hh.get(f) and f not in named:
+                problems.append(f"history: {f} changed after {before[:8]} (the tests before code), "
+                                f"and no line tests/changes.md gained since gives why: - `{f}`: <why>")
+        late = [c for c, k in zip(commits[first_code:], kinds[first_code:]) if "requirements" in k]
+        if late and not requirements_noted:
+            problems.append(f"history: requirements or architecture (docs/, .alint.yml, the lint configuration) changed "
+                            f"after the code started ({', '.join(c[:8] for c in late)}), "
+                            "and tests/changes.md has no 'requirements:' line saying why")
+        print(f"history: requirements and tests before code at {before[:8]}; {len(new)} new or changed tests; "
+              f"{len(changed)} changed after it")
+    finally:
+        drop(trees)
+
+
+def main():
+    signal.signal(signal.SIGTERM, lambda *a: sys.exit(143))  # clean up every `with` on a SIGTERM too
+    step = sys.argv[1] if len(sys.argv) > 1 else ""
+    problems = []
+    if step == "static":
+        static(problems)
+    elif step == "red":
+        trees = []
+        try:
+            at_0, _ = bodies(checkout(base(), trees))
+        finally:
+            drop(trees)
+        at, _ = bodies(ROOT)
+        changed = {t for t, h in at.items() if at_0.get(t) != h}
+        if changed:
+            red(problems, changed)
+        else:
+            print("red: no test is new or changed")
+    elif step == "reference":
+        reference(problems)
+    elif step == "final":
+        final(problems)
+    elif step == "history":
+        history(problems)
+    else:
+        print(__doc__); return 2
+    for p in problems:
+        print(p)
+    if not problems:
+        print(f"tests {step}: pass")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

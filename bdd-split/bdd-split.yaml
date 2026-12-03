@@ -1,0 +1,106 @@
+name: bdd-split
+description: |
+  The bdd package's planner: files only the next sprint of a product, never all of them.
+  A script reads the product ticket and the default branch. While the default branch
+  lacks the quality files (the architecture, .alint.yml, the linter's configuration, how
+  the app starts), the next sprint is the foundation, with the first feature; after it,
+  the next one or two features whose dependencies are delivered and that fit one
+  feature's caps and budget together ($PACK_DIR/.shared/gates/sprint.py, by script alone). The
+  sprint issue carries only what changes on the default branch: new files whole, YAML
+  changes as deltas by id. It is linked as part of the product, and its run-ended binding
+  starts bdd-ship on it. With no feature left the product ticket is closed. A sprint
+  still open fails the run, saying why on the product ticket. Ends `filed` or `complete`.
+
+  Use when: bdd-requirements ends `ready`, or bdd-ship ends `merged` (run-ended bindings).
+  NOT for: running by hand on a product whose sprint is open.
+
+inputs:
+  number:
+    default: ""
+    description: The product issue's number, when the run is on no item `issue-<n>`.
+  repo_host:
+    default: ""
+    description: The forge host; empty reads it from the checkout's remote.
+  repo_path:
+    default: ""
+    description: The owner/name path; empty reads it from the checkout's remote.
+
+returns: { node: publish, outcome: outcome, ends: [complete] }
+
+nodes:
+  - id: facts
+    script: facts
+    runtime: bun
+    output_format:
+      type: object
+      properties:
+        number: { type: integer }
+        url: { type: string }
+        title: { type: string }
+        product: { type: string }
+        sprint: { type: string }
+      required: [number, url, title, product, sprint]
+
+  # Which sprint is next, read from the product ticket and the default branch as it is now
+  # on the remote (a sprint merged a moment ago is there; this run writes nothing here).
+  - id: choose
+    depends_on: [facts]
+    bash: |
+      set -e
+      product=$facts.output.product
+      dir=$facts.output.sprint
+      git fetch -q origin "$BASE_BRANCH"
+      git checkout -q --detach FETCH_HEAD
+      python3 $PACK_DIR/.shared/gates/sprint.py choose "$product" | tee "$dir.choice.json"
+    output_format:
+      type: object
+      properties:
+        path: { type: string, enum: [complete, foundation, slice] }
+        features: { type: array, items: { type: string } }
+        delivered: { type: array, items: { type: string } }
+        remaining: { type: array, items: { type: string } }
+        missing: { type: array, items: { type: string } }
+      required: [path, features, delivered, remaining, missing]
+
+  # The sprint's sections: what changes on the default branch, packed by sprint.py.
+  - id: pack
+    depends_on: [choose]
+    when: "$choose.output.path != 'complete'"
+    bash: |
+      set -e
+      product=$facts.output.product
+      dir=$facts.output.sprint
+      features=$(python3 -c 'import json, sys; print(" ".join(json.load(open(sys.argv[1]))["features"]))' "$dir.choice.json")
+      flag=$(python3 -c 'import json, sys; print("--foundation" if json.load(open(sys.argv[1]))["path"] == "foundation" else "")' "$dir.choice.json")
+      rm -rf "$dir"
+      python3 $PACK_DIR/.shared/gates/sprint.py sections "$product" "$dir" $flag $features
+    output_format:
+      type: object
+      properties:
+        sections: { type: integer }
+        paths: { type: array, items: { type: string } }
+      required: [sections, paths]
+
+  - id: publish
+    depends_on: [choose, pack]
+    trigger_rule: none_failed_min_one_success
+    script: publish
+    runtime: bun
+    with:
+      choice: { from: "$choose.output" }
+      out: "$facts.output.sprint"
+    output_format:
+      type: object
+      properties:
+        outcome: { type: string, enum: [filed, complete] }
+        number: { type: integer }
+        sprint: { type: [integer, "null"] }
+        start:
+          type: array
+          items:
+            type: object
+            properties:
+              key: { type: string }
+              number: { type: integer }
+            required: [key, number]
+      required: [outcome, number, sprint, start]
