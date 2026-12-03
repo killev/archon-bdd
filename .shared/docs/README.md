@@ -110,7 +110,7 @@ Run from the repository root.
 
 ## Roles and models
 
-Model aliases are set on the install (`archon ai alias set`), all six of them:
+Model aliases are set on the install (`archon ai alias set`), all of them (the delivery's below):
 
 | Alias | Model | Fallback tier | Writes or checks |
 |---|---|---|---|
@@ -129,10 +129,19 @@ aliases are defined, and a misspelt alias falls back silently.
 The delivery in `bdd-ship` (Archon's SDLC blocks) names its own aliases: `@implementer`,
 `@planner`, `@investigator`, `@triage`, `@reviewer`, `@review-code`, `@review-route`,
 `@review-seams`, `@review-errors`, `@review-docs`, `@review-ux`, `@review-simplify`,
-`@settle-threads`, `@ci`, `@pr-prepare`, `@update-pr-body`. Undefined, each falls back to its tier:
-on a server whose tiers are Claude, the code is written and reviewed by Claude, and only the tests
-lens is Codex. Define `@reviewer` (and `@review-code`) on another provider to have the code checked
-by one.
+`@settle-threads`, `@ci`, `@pr-prepare`, `@update-pr-body`. Undefined, each falls back to its tier,
+so on a server whose tiers are Claude the code would be written and reviewed by Claude. Set:
+
+| Alias | Model | Serves |
+|---|---|---|
+| `@implementer` | Claude Opus | writes the code (pinned, not left to the `large` tier) |
+| `@reviewer` | Codex, effort high | the review's scope, the code and ux lenses, the synthesis, the three verifiers; `simplify` and the other lenses when their own alias is missing |
+| `@review-seams`, `@review-errors`, `@review-docs`, `@review-simplify` | Codex, effort medium | the lenses the review rates `medium` |
+| `@review-route` | Codex, effort low | picks the lenses |
+
+`@review-tests` (above) is the tests lens. The rest (`@planner`, `@investigator`, `@triage`,
+`@settle-threads`, `@ci`, `@pr-prepare`, `@update-pr-body`) write or route, not check, and stay on
+their tiers. A run keeps the aliases it started with; the server reads them when it starts.
 
 The product owner answers behaviour questions and the architect architecture questions;
 each question names its role. Scripts own every write to GitHub and every gate.
