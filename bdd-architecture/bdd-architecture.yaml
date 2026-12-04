@@ -1,9 +1,13 @@
 name: bdd-architecture
 description: |
-  bdd-requirements' architecture block, included once per product after the features are
-  approved and before their requirements are written. A router picks which architecture
-  lenses the product needs (code and tests always), each picked lens proposes the open
-  decisions of its area with a standard answer naming its public standard, one node groups
+  bdd-sprint-requirements' architecture block, included once per sprint before its features'
+  requirements are written: the foundation sprint writes the architecture, a later sprint
+  only what its features need and the default branch does not decide yet. A router picks which architecture
+  lenses the sprint's features need (code and tests always), each picked lens proposes at
+  most four open decisions of its area about how those features' code is built, with a
+  standard answer naming its public standard (what the platform decides by default, how
+  numbers are checked, how the product is operated, and what the pack's standards
+  `.shared/docs/architecture-standards.md` give are never asked), one node groups
   the questions that ask the same decision, and a script numbers them into the
   architecture's catalogue, every question not grouped as its lens asked it. Then every question is settled from
   the brief, by the architect in batches, or by its standard answer once the architect
@@ -71,37 +75,32 @@ nodes:
     model: ['@bdd-fast', medium]
     output_format:
       type: object
-      required: [system, data, security, operations, integration, performance, delivery, parity, reason]
+      required: [system, data, security, performance, reason]
       properties:
         system: { type: boolean }
         data: { type: boolean }
         security: { type: boolean }
-        operations: { type: boolean }
-        integration: { type: boolean }
         performance: { type: boolean }
-        delivery: { type: boolean }
-        parity: { type: boolean }
         reason: { type: string }
     prompt: |
-      Pick the architecture lenses this product needs. Read
+      Pick the architecture lenses this sprint needs. Read
       `docs/requirements/product.brief.md`, `docs/requirements/product.parts.md` (what was
-      learnt of everything the brief points to) and the approved features:
+      learnt of everything the brief points to) and the features this sprint builds:
 
       $INPUTS.features
 
-      The code and tests lenses always run. For each other lens say true when the product
-      has something in its area that changes how it is built, run or checked, and in
+      The code and tests lenses always run. For each other lens say true when these
+      features have something in its area that changes how their code is built, and in
       `reason` one line per lens why. When unsure, say true: a lens that finds nothing
       costs one short pass, and a lens left out loses its whole area.
-      - system: the parts the work is made of, their boundaries and responsibilities, where each runs, the stores, and who and what is outside it.
-      - data: what it keeps, the shape and identity of each kind of data, how long it lives, how it is created, seeded, carried over or migrated, and personal data.
+      - system: the parts the work is made of, where each runs, the stores, and the outside services and embeds it talks to.
+      - data: the shape and identity of each kind of data it keeps, how it is created, carried over or seeded, how a schema change reaches each database, and personal data.
       - security: secrets and where they live, who may do what, input that could do harm, what is exposed to whom, and what outside code is trusted.
-      - operations: how it starts, stops and is configured, how it says it is up, what it logs, what a failure shows to the person running it, and how it recovers.
-      - integration: what it talks to outside itself, through which interface, and what happens when that is slow, wrong or gone.
-      - performance: how it processes and serves, what it caches, and the limits of time, size and load it must hold.
-      - delivery: the versions of what it runs on, what may be installed and how, the build, what is documented, the repository's layout and what else in it may change.
-      - parity: when the brief points to something that exists: how the old maps onto the new, and how the gates start the old to compare.
+      - performance: how it produces and serves its pages or responses (ahead of time or on request), what it caches, and how a change reaches what is cached.
 
+  # Every lens asks only how the code of this sprint's features is built; at most four
+  # questions, none a valid answer. What the pack's standards give
+  # (.shared/docs/architecture-standards.md) is written without asking.
   - id: lens_system
     depends_on: [route]
     when: "$route.output.system == 'true'"
@@ -121,18 +120,29 @@ nodes:
               default: { type: [string, "null"] }
               standard: { type: [string, "null"] }
     prompt: |
-      You are the system lens of an architecture interview: the parts the work is made of, their boundaries and responsibilities, where each runs, the stores, and who and what is outside it.
-      Your standards: the C4 model (system context and containers), arc42 sections 3, 5 and 7 (context, building blocks, deployment), ISO/IEC/IEEE 42010 (concerns and views).
-      Read `docs/requirements/product.brief.md`, `docs/requirements/product.parts.md`, the
-      approved features below, and what `docs/architecture/` already decides (when it holds
-      anything). List the decisions of your area that these leave open and that change how
-      the work is built, run or checked: two reasonable architectures that both fit the
-      brief would differ. One decision per question, at most eight, most important first;
-      nothing already decided, nothing outside your area, nothing about what a user sees or
-      does (the features' requirements hold that). For each: `ask`, `why` it matters (what
-      differs in the build, the run, the tests or the risk), and `default`, the answer your
-      standards give, with the practice named in `standard`; both null when only the
-      architect can decide (the work itself). Change no file.
+      You are the system lens of an architecture interview: the parts the work is made of, their boundaries and responsibilities, where each runs, the stores, and the outside services and embeds it talks to, with what happens when one is slow or gone.
+      Your standards: the C4 model (system context and containers), arc42 sections 3, 5 and 7 (context, building blocks, deployment), and a timeout with a defined fallback on every outside call.
+      Read `docs/requirements/product.brief.md` and `docs/requirements/product.parts.md` for
+      what the product is, the features below for what this sprint builds, and what
+      `docs/architecture/` already decides (when it holds anything). List the decisions of
+      your area that these features need and that are still open: two reasonable
+      architectures for them would build their code differently. Ask none of these:
+      - what the platform or framework the work is built on decides by default (take its
+        default);
+      - how a feature or one of the brief's numbers is checked, measured or accepted (the
+        features' requirements and the pack's standards hold that);
+      - how the product is run outside its code: backups, monitoring, domains, hosted CI,
+        who does what by hand;
+      - a convention with one standard answer, or anything
+        `$PACK_DIR/.shared/docs/architecture-standards.md` already gives;
+      - what only a later feature needs (its own sprint asks it), unless deciding it
+        later would force reworking what this sprint builds;
+      - what a user sees or does (the features' requirements hold that).
+      One decision per question, at most four, most important first; none is a valid
+      answer. For each: `ask`, `why` it matters (what differs in the code, the run or the
+      risk), and `default`, the answer your standards give in one or two sentences, with
+      the practice named in `standard`; both null when only the architect can decide (the
+      work itself). Change no file.
 
       The approved features:
 
@@ -143,18 +153,30 @@ nodes:
     model: ['@bdd-lens', large]
     output_format: *lens_output
     prompt: |
-      You are the code lens of an architecture interview: the language and framework the work is written in when the brief leaves them open, the modules and layers of the code and the rules for which may depend on which, the folder and naming conventions, generated code, the language's linter and its configuration, and which of these a rule of `.alint.yml` can hold (file layout, required or forbidden files, imports between folders, values in configuration files, forbidden content).
-      Your standards: arc42 sections 5 and 8 (building blocks, cross-cutting concepts), the language's official style guide, and its standard linter with that linter's recommended configuration. Always ask which linter checks the code and with which configuration, unless it is already decided.
-      Read `docs/requirements/product.brief.md`, `docs/requirements/product.parts.md`, the
-      approved features below, and what `docs/architecture/` already decides (when it holds
-      anything). List the decisions of your area that these leave open and that change how
-      the work is built, run or checked: two reasonable architectures that both fit the
-      brief would differ. One decision per question, at most eight, most important first;
-      nothing already decided, nothing outside your area, nothing about what a user sees or
-      does (the features' requirements hold that). For each: `ask`, `why` it matters (what
-      differs in the build, the run, the tests or the risk), and `default`, the answer your
-      standards give, with the practice named in `standard`; both null when only the
-      architect can decide (the work itself). Change no file.
+      You are the code lens of an architecture interview: the language and framework the work is written in (and their versions) when the brief leaves them open, the modules and layers of the code and which may depend on which, and for a user interface how its styles and motion are built (carried over from a source or written anew, with which libraries).
+      Your standards: arc42 sections 5 and 8 (building blocks, cross-cutting concepts), and the language's and framework's official guidance.
+      Read `docs/requirements/product.brief.md` and `docs/requirements/product.parts.md` for
+      what the product is, the features below for what this sprint builds, and what
+      `docs/architecture/` already decides (when it holds anything). List the decisions of
+      your area that these features need and that are still open: two reasonable
+      architectures for them would build their code differently. Ask none of these:
+      - what the platform or framework the work is built on decides by default (take its
+        default);
+      - how a feature or one of the brief's numbers is checked, measured or accepted (the
+        features' requirements and the pack's standards hold that);
+      - how the product is run outside its code: backups, monitoring, domains, hosted CI,
+        who does what by hand;
+      - a convention with one standard answer (the linter and its rules, formatting, names,
+        the package manager), or anything `$PACK_DIR/.shared/docs/architecture-standards.md`
+        already gives;
+      - what only a later feature needs (its own sprint asks it), unless deciding it
+        later would force reworking what this sprint builds;
+      - what a user sees or does (the features' requirements hold that).
+      One decision per question, at most four, most important first; none is a valid
+      answer. For each: `ask`, `why` it matters (what differs in the code, the run or the
+      risk), and `default`, the answer your standards give in one or two sentences, with
+      the practice named in `standard`; both null when only the architect can decide (the
+      work itself). Change no file.
 
       The approved features:
 
@@ -165,18 +187,28 @@ nodes:
     model: ['@bdd-lens', large]
     output_format: *lens_output
     prompt: |
-      You are the tests lens of an architecture interview: how the UI tests meet the work. The one environment every example runs in (the work started once from `docs/architecture/app.yaml`, with its seeded data and no secret), how data is put back between examples, the default time budget of a feature's suite and of one test, the estimated seconds of an example by kind, and which decisions only a review can check.
-      Your standards: ISO/IEC/IEEE 29119 (test environment and test data), and the practice that every example starts from a known state and never depends on another.
-      Read `docs/requirements/product.brief.md`, `docs/requirements/product.parts.md`, the
-      approved features below, and what `docs/architecture/` already decides (when it holds
-      anything). List the decisions of your area that these leave open and that change how
-      the work is built, run or checked: two reasonable architectures that both fit the
-      brief would differ. One decision per question, at most eight, most important first;
-      nothing already decided, nothing outside your area, nothing about what a user sees or
-      does (the features' requirements hold that). For each: `ask`, `why` it matters (what
-      differs in the build, the run, the tests or the risk), and `default`, the answer your
-      standards give, with the practice named in `standard`; both null when only the
-      architect can decide (the work itself). Change no file.
+      You are the tests lens of an architecture interview: how the gates start the work for the UI tests, as `docs/architecture/app.yaml` says it: what is started (a production build or a development server), what stands in for each outside service and store, and with what data; and, when the work copies something that runs and a plain `reference: {url: <the original>}` (the pack's standard T8) is not enough (several hosts, an original that refuses the gates), what `reference` starts instead. The rest of the tests' environment (state between examples, sign-in, browsers, budgets, costs, what only a review checks) is the pack's standard: never ask it.
+      Your standards: ISO/IEC/IEEE 29119 (test environment and test data), and `$PACK_DIR/.shared/docs/architecture-standards.md`.
+      Read `docs/requirements/product.brief.md` and `docs/requirements/product.parts.md` for
+      what the product is, the features below for what this sprint builds, and what
+      `docs/architecture/` already decides (when it holds anything). List the decisions of
+      your area that these features need and that are still open: two reasonable
+      architectures for them would build their code differently. Ask none of these:
+      - what the platform or framework the work is built on decides by default (take its
+        default);
+      - how a feature or one of the brief's numbers is checked, measured or accepted (the
+        features' requirements and the pack's standards hold that);
+      - how the product is run outside its code: backups, monitoring, domains, hosted CI,
+        who does what by hand;
+      - anything `$PACK_DIR/.shared/docs/architecture-standards.md` already gives;
+      - what only a later feature needs (its own sprint asks it), unless deciding it
+        later would force reworking what this sprint builds;
+      - what a user sees or does (the features' requirements hold that).
+      One decision per question, at most four, most important first; none is a valid
+      answer. For each: `ask`, `why` it matters (what differs in the code, the run or the
+      risk), and `default`, the answer your standards give in one or two sentences, with
+      the practice named in `standard`; both null when only the architect can decide (the
+      work itself). Change no file.
 
       The approved features:
 
@@ -188,18 +220,29 @@ nodes:
     model: ['@bdd-lens', large]
     output_format: *lens_output
     prompt: |
-      You are the data lens of an architecture interview: what the work keeps, the shape and identity of each kind of data, how long it lives, how it is created, seeded, carried over or migrated, and personal data.
+      You are the data lens of an architecture interview: the shape and identity of each kind of data the work keeps, how it is created, carried over from an existing source or seeded, how a schema change reaches each database, and personal data.
       Your standards: ISO/IEC 25012 (data quality), and data minimisation (keep only what the work needs, GDPR article 5(1)(c)).
-      Read `docs/requirements/product.brief.md`, `docs/requirements/product.parts.md`, the
-      approved features below, and what `docs/architecture/` already decides (when it holds
-      anything). List the decisions of your area that these leave open and that change how
-      the work is built, run or checked: two reasonable architectures that both fit the
-      brief would differ. One decision per question, at most eight, most important first;
-      nothing already decided, nothing outside your area, nothing about what a user sees or
-      does (the features' requirements hold that). For each: `ask`, `why` it matters (what
-      differs in the build, the run, the tests or the risk), and `default`, the answer your
-      standards give, with the practice named in `standard`; both null when only the
-      architect can decide (the work itself). Change no file.
+      Read `docs/requirements/product.brief.md` and `docs/requirements/product.parts.md` for
+      what the product is, the features below for what this sprint builds, and what
+      `docs/architecture/` already decides (when it holds anything). List the decisions of
+      your area that these features need and that are still open: two reasonable
+      architectures for them would build their code differently. Ask none of these:
+      - what the platform or framework the work is built on decides by default (take its
+        default);
+      - how a feature or one of the brief's numbers is checked, measured or accepted (the
+        features' requirements and the pack's standards hold that);
+      - how the product is run outside its code: backups, monitoring, domains, hosted CI,
+        who does what by hand;
+      - a convention with one standard answer, or anything
+        `$PACK_DIR/.shared/docs/architecture-standards.md` already gives;
+      - what only a later feature needs (its own sprint asks it), unless deciding it
+        later would force reworking what this sprint builds;
+      - what a user sees or does (the features' requirements hold that).
+      One decision per question, at most six, most important first; none is a valid
+      answer. For each: `ask`, `why` it matters (what differs in the code, the run or the
+      risk), and `default`, the answer your standards give in one or two sentences, with
+      the practice named in `standard`; both null when only the architect can decide (the
+      work itself). Change no file.
 
       The approved features:
 
@@ -213,62 +256,27 @@ nodes:
     prompt: |
       You are the security lens of an architecture interview: secrets and where they live, who may do what, input that could do harm, what is exposed to whom, and what outside code is trusted.
       Your standards: for a web product, OWASP ASVS level 1 and the OWASP Top 10; otherwise the security requirements of ISO/IEC 25010 (confidentiality, integrity, authenticity) and the platform's own security guidance.
-      Read `docs/requirements/product.brief.md`, `docs/requirements/product.parts.md`, the
-      approved features below, and what `docs/architecture/` already decides (when it holds
-      anything). List the decisions of your area that these leave open and that change how
-      the work is built, run or checked: two reasonable architectures that both fit the
-      brief would differ. One decision per question, at most eight, most important first;
-      nothing already decided, nothing outside your area, nothing about what a user sees or
-      does (the features' requirements hold that). For each: `ask`, `why` it matters (what
-      differs in the build, the run, the tests or the risk), and `default`, the answer your
-      standards give, with the practice named in `standard`; both null when only the
-      architect can decide (the work itself). Change no file.
-
-      The approved features:
-
-      $INPUTS.features
-
-  - id: lens_operations
-    depends_on: [route]
-    when: "$route.output.operations == 'true'"
-    model: ['@bdd-lens', large]
-    output_format: *lens_output
-    prompt: |
-      You are the operations lens of an architecture interview: how the work starts, stops and is configured, how it says it is up, what it logs, what a failure shows to the person running it, and how it recovers: what is backed up, how it is restored, and what loss of data or time is acceptable.
-      Your standards: ISO/IEC 25010 reliability (availability, recoverability), and for a service the Twelve-Factor App (config, processes, port binding, disposability, logs).
-      Read `docs/requirements/product.brief.md`, `docs/requirements/product.parts.md`, the
-      approved features below, and what `docs/architecture/` already decides (when it holds
-      anything). List the decisions of your area that these leave open and that change how
-      the work is built, run or checked: two reasonable architectures that both fit the
-      brief would differ. One decision per question, at most eight, most important first;
-      nothing already decided, nothing outside your area, nothing about what a user sees or
-      does (the features' requirements hold that). For each: `ask`, `why` it matters (what
-      differs in the build, the run, the tests or the risk), and `default`, the answer your
-      standards give, with the practice named in `standard`; both null when only the
-      architect can decide (the work itself). Change no file.
-
-      The approved features:
-
-      $INPUTS.features
-
-  - id: lens_integration
-    depends_on: [route]
-    when: "$route.output.integration == 'true'"
-    model: ['@bdd-lens', large]
-    output_format: *lens_output
-    prompt: |
-      You are the integration lens of an architecture interview: what the work talks to outside itself, through which interface, and what happens when that is slow, wrong or gone.
-      Your standards: ISO/IEC 25010 compatibility (interoperability) and reliability (fault tolerance), and the practice of a timeout and a defined fallback on every outside call.
-      Read `docs/requirements/product.brief.md`, `docs/requirements/product.parts.md`, the
-      approved features below, and what `docs/architecture/` already decides (when it holds
-      anything). List the decisions of your area that these leave open and that change how
-      the work is built, run or checked: two reasonable architectures that both fit the
-      brief would differ. One decision per question, at most eight, most important first;
-      nothing already decided, nothing outside your area, nothing about what a user sees or
-      does (the features' requirements hold that). For each: `ask`, `why` it matters (what
-      differs in the build, the run, the tests or the risk), and `default`, the answer your
-      standards give, with the practice named in `standard`; both null when only the
-      architect can decide (the work itself). Change no file.
+      Read `docs/requirements/product.brief.md` and `docs/requirements/product.parts.md` for
+      what the product is, the features below for what this sprint builds, and what
+      `docs/architecture/` already decides (when it holds anything). List the decisions of
+      your area that these features need and that are still open: two reasonable
+      architectures for them would build their code differently. Ask none of these:
+      - what the platform or framework the work is built on decides by default (take its
+        default);
+      - how a feature or one of the brief's numbers is checked, measured or accepted (the
+        features' requirements and the pack's standards hold that);
+      - how the product is run outside its code: backups, monitoring, domains, hosted CI,
+        who does what by hand;
+      - a convention with one standard answer, or anything
+        `$PACK_DIR/.shared/docs/architecture-standards.md` already gives;
+      - what only a later feature needs (its own sprint asks it), unless deciding it
+        later would force reworking what this sprint builds;
+      - what a user sees or does (the features' requirements hold that).
+      One decision per question, at most four, most important first; none is a valid
+      answer. For each: `ask`, `why` it matters (what differs in the code, the run or the
+      risk), and `default`, the answer your standards give in one or two sentences, with
+      the practice named in `standard`; both null when only the architect can decide (the
+      work itself). Change no file.
 
       The approved features:
 
@@ -280,71 +288,36 @@ nodes:
     model: ['@bdd-lens', large]
     output_format: *lens_output
     prompt: |
-      You are the performance lens of an architecture interview: how the work processes and serves, what it caches, and the limits of time, size and load it must hold.
-      Your standards: ISO/IEC 25010 performance efficiency (time behaviour, resource use, capacity).
-      Read `docs/requirements/product.brief.md`, `docs/requirements/product.parts.md`, the
-      approved features below, and what `docs/architecture/` already decides (when it holds
-      anything). List the decisions of your area that these leave open and that change how
-      the work is built, run or checked: two reasonable architectures that both fit the
-      brief would differ. One decision per question, at most eight, most important first;
-      nothing already decided, nothing outside your area, nothing about what a user sees or
-      does (the features' requirements hold that). For each: `ask`, `why` it matters (what
-      differs in the build, the run, the tests or the risk), and `default`, the answer your
-      standards give, with the practice named in `standard`; both null when only the
-      architect can decide (the work itself). Change no file.
-
-      The approved features:
-
-      $INPUTS.features
-
-  - id: lens_delivery
-    depends_on: [route]
-    when: "$route.output.delivery == 'true'"
-    model: ['@bdd-lens', large]
-    output_format: *lens_output
-    prompt: |
-      You are the delivery lens of an architecture interview: the versions of what the work runs on, what may be installed and how, the build, what is documented and where, the repository's layout and what else in it may change.
-      Your standards: Semantic Versioning 2.0.0, the Twelve-Factor App (dependencies; build, release, run), and installs pinned by a lock file.
-      Read `docs/requirements/product.brief.md`, `docs/requirements/product.parts.md`, the
-      approved features below, and what `docs/architecture/` already decides (when it holds
-      anything). List the decisions of your area that these leave open and that change how
-      the work is built, run or checked: two reasonable architectures that both fit the
-      brief would differ. One decision per question, at most eight, most important first;
-      nothing already decided, nothing outside your area, nothing about what a user sees or
-      does (the features' requirements hold that). For each: `ask`, `why` it matters (what
-      differs in the build, the run, the tests or the risk), and `default`, the answer your
-      standards give, with the practice named in `standard`; both null when only the
-      architect can decide (the work itself). Change no file.
-
-      The approved features:
-
-      $INPUTS.features
-
-  - id: lens_parity
-    depends_on: [route]
-    when: "$route.output.parity == 'true'"
-    model: ['@bdd-lens', large]
-    output_format: *lens_output
-    prompt: |
-      You are the parity lens of an architecture interview: when the brief points to something that exists, how the old maps onto the new (its parts, addresses, data and behaviour), and how the gates start the old (`reference` in `docs/architecture/app.yaml`) to compare.
-      Your standard: the source itself. Your default answer is always to keep it as the source has it, with `standard` naming where in the source.
-      Read `docs/requirements/product.brief.md`, `docs/requirements/product.parts.md`, the
-      approved features below, and what `docs/architecture/` already decides (when it holds
-      anything). List the decisions of your area that these leave open and that change how
-      the work is built, run or checked: two reasonable architectures that both fit the
-      brief would differ. One decision per question, at most eight, most important first;
-      nothing already decided, nothing outside your area, nothing about what a user sees or
-      does (the features' requirements hold that). For each: `ask`, `why` it matters (what
-      differs in the build, the run, the tests or the risk), and `default`, the answer your
-      standards give, with the practice named in `standard`; both null when only the
-      architect can decide (the work itself). Change no file.
+      You are the performance lens of an architecture interview: how the work produces and serves its pages or responses (ahead of time or on request), what it caches, and how a change reaches what is cached. Not the figures: the brief's numbers are the features' to meet and check.
+      Your standards: ISO/IEC 25010 performance efficiency (time behaviour, resource use), and the platform's own rendering and caching guidance.
+      Read `docs/requirements/product.brief.md` and `docs/requirements/product.parts.md` for
+      what the product is, the features below for what this sprint builds, and what
+      `docs/architecture/` already decides (when it holds anything). List the decisions of
+      your area that these features need and that are still open: two reasonable
+      architectures for them would build their code differently. Ask none of these:
+      - what the platform or framework the work is built on decides by default (take its
+        default);
+      - how a feature or one of the brief's numbers is checked, measured or accepted (the
+        features' requirements and the pack's standards hold that);
+      - how the product is run outside its code: backups, monitoring, domains, hosted CI,
+        who does what by hand;
+      - a convention with one standard answer, or anything
+        `$PACK_DIR/.shared/docs/architecture-standards.md` already gives;
+      - what only a later feature needs (its own sprint asks it), unless deciding it
+        later would force reworking what this sprint builds;
+      - what a user sees or does (the features' requirements hold that).
+      One decision per question, at most four, most important first; none is a valid
+      answer. For each: `ask`, `why` it matters (what differs in the code, the run or the
+      risk), and `default`, the answer your standards give in one or two sentences, with
+      the practice named in `standard`; both null when only the architect can decide (the
+      work itself). Change no file.
 
       The approved features:
 
       $INPUTS.features
 
   - id: merge
-    depends_on: [route, lens_system, lens_code, lens_tests, lens_data, lens_security, lens_operations, lens_integration, lens_performance, lens_delivery, lens_parity]
+    depends_on: [route, lens_system, lens_code, lens_tests, lens_data, lens_security, lens_performance]
     trigger_rule: none_failed_min_one_success
     # Every lens question, numbered L1, L2, ... in lens order, for the grouping.
     bash: |
@@ -354,15 +327,11 @@ nodes:
       v=$lens_tests.output; export L_tests="$v"
       v=$lens_data.output; export L_data="$v"
       v=$lens_security.output; export L_security="$v"
-      v=$lens_operations.output; export L_operations="$v"
-      v=$lens_integration.output; export L_integration="$v"
       v=$lens_performance.output; export L_performance="$v"
-      v=$lens_delivery.output; export L_delivery="$v"
-      v=$lens_parity.output; export L_parity="$v"
       python3 - "docs/architecture/interview/lens-questions.yaml" <<'PY'
       import json, os, sys, yaml
       out, n = [], 0
-      for lens in ['system', 'code', 'tests', 'data', 'security', 'operations', 'integration', 'performance', 'delivery', 'parity']:
+      for lens in ['system', 'code', 'tests', 'data', 'security', 'performance']:
           raw = os.environ.get("L_" + lens, "").strip()
           if not raw:
               continue
@@ -477,6 +446,9 @@ nodes:
       export SPRINT="$INPUTS.number"
       n=$(python3 -c 'import os, yaml; f="docs/architecture/interview/questions.yaml"; print(sum(1 for q in ((yaml.safe_load(open(f)) or []) if os.path.exists(f) else []) if isinstance(q, dict) and str(q.get("sprint", "")) == os.environ["SPRINT"]))')
       if [ "$n" = 0 ] && ! git ls-files docs/architecture | grep -q '\.yaml$'; then n=1; fi
+      # The run's own copy of the catalogue as the lenses (or the ticket) gave it: no agent
+      # changes it, and any change is put back (keep_catalogue, gate).
+      [ ! -f docs/architecture/interview/questions.yaml ] || cp docs/architecture/interview/questions.yaml "$ARTIFACTS_DIR/questions.yaml"
       echo "$n"
 
   - id: interview
@@ -606,19 +578,38 @@ nodes:
                none of it is settled by a decision saying so ("no outside service is
                called"). Only a question that truly needs no decision goes in
                `docs/architecture/interview/no-decision.yaml` (`Qn: <why>`).
-            2. Ask also, at most five at a time, about a contradiction or an ambiguity in
-               the brief that changes the architecture (an extra question X<n>, quoting
-               the brief; it has no default). Never ask what the brief or the architect
-               already answered. Never decide what a user sees or does: the features'
-               requirements hold that.
-            3. Write each decision as one thing a reader can check, with an id continuing
-               from the last A<n> in `docs/architecture/`. Hold it by a rule of
-               `.alint.yml` (`verify: {alint: <rule id>}`) whenever such a rule can hold
-               it, and write that rule; otherwise say how a reviewer checks it
-               (`verify: {review: ...}`). A rule that would pass whatever the code does
-               holds nothing: then use review. The rule kinds, each with an example, are
-               in the format; `alint list -c .alint.yml` shows whether yours load, and
-               `alint check -c .alint.yml` runs them on the files there are now.
+            2. Ask also, at most two at a time, about a contradiction or an ambiguity in
+               the brief that changes how the code of these features is built (an extra
+               question X<n>, quoting the brief; it has no default): never about how one
+               of the brief's numbers is measured or accepted, or how the product is
+               operated. Never ask what the brief or the architect already answered.
+               Never decide what a user sees or does: the features' requirements hold
+               that.
+            3. Write one decision per question: its answer in plain words, as short as
+               the answer allows (usually one to three sentences), keeping every part of
+               it a reader can check, with an id continuing from the last A<n> in
+               `docs/architecture/`. Split an answer into two decisions only when its
+               parts are held by different checks; never split it to be smaller. Hold a
+               decision by a rule of `.alint.yml` (`verify: {alint: <rule id>}`) only
+               when the rule guards what the code could break unnoticed (imports between
+               folders, a forbidden file such as a secret or a dump, a required value in
+               a configuration file) and fails when the decision is broken; otherwise
+               say how a reviewer checks it (`verify: {review: ...}`). Never write a
+               decision only so that a rule can hold it. The rule kinds, each with an
+               example, are in the format; `alint list -c .alint.yml` shows whether yours
+               load, and `alint check -c .alint.yml` runs them on the files there are now.
+               What the pack's standards give
+               (`$PACK_DIR/.shared/docs/architecture-standards.md`) and this product
+               needs, write without asking, each as one short decision `by: standard`
+               naming its item (`bdd pack: .shared/docs/architecture-standards.md, T1`) in the area it
+               names, with no `settles`; the brief or the architect saying otherwise
+               wins. A question of the catalogue that goes beyond how the code is
+               built (what the platform decides by default, how a feature or a number is
+               checked or accepted, how the product is operated outside its code) is
+               settled in `docs/architecture/interview/no-decision.yaml` as
+               `Qn: not architecture: <why>`, unless the architect answered it: what the
+               architect answered is always written as a decision. Never change
+               `docs/architecture/interview/questions.yaml`: the workflow puts it back.
             4. `code.yaml` names the language's linter (its `lint` block): write the
                configuration files it names, at the paths it names. `tests.yaml` holds
                the environment, the budget and the costs. `docs/architecture/app.yaml`
@@ -635,8 +626,22 @@ nodes:
             <the question's default, or "none">`, and `ask: true`; or an empty
             `questions` and `ask: false` when nothing is left to ask.
 
-        - id: review
+        # The catalogue is the lenses': a question the writer would drop goes to
+        # no-decision.yaml, never out of the catalogue, so a change to it is put back
+        # before the review reads the round and the round is saved.
+        - id: keep_catalogue
           depends_on: [write]
+          bash: |
+            q="docs/architecture/interview/questions.yaml"
+            c="$ARTIFACTS_DIR/questions.yaml"
+            if [ -f "$c" ] && ! cmp -s "$q" "$c"; then
+              echo "the catalogue was changed in the round; putting it back"; cp "$c" "$q"
+            else
+              echo "the catalogue is as the lenses made it"
+            fi
+
+        - id: review
+          depends_on: [write, keep_catalogue]
           model: ['@bdd-checker', medium]
           output_format:
             type: object
@@ -657,7 +662,9 @@ nodes:
             `architecture.owner.md`, absent before the first answer), `.alint.yml`, the
             linter's configuration files `docs/architecture/code.yaml` names, the brief
             `docs/requirements/product.brief.md`, `docs/requirements/product.parts.md`
-            and `$PACK_DIR/.shared/docs/architecture-format.md`. Change no file.
+            `$PACK_DIR/.shared/docs/architecture-format.md`,
+            `$PACK_DIR/.shared/docs/architecture-standards.md` and
+            `docs/requirements/plan/features.yaml`. Change no file.
             `$PACK_DIR/.shared/gates/architecture.py` already checks the form and that each quote
             stands in its source; do not check those again.
 
@@ -668,23 +675,34 @@ nodes:
             2. Does a decision contradict the brief, the architect or another decision?
             3. Does each decision settle the questions its `settles` lists (for a
                question with `lens_asks`, every one of them), and does each entry of
-               `interview/no-decision.yaml` truly need no decision? (The gate checks
+               `interview/no-decision.yaml` truly need no decision (an entry `not
+               architecture: <why>` that criterion 8 would remove does)? (The gate checks
                that every question is listed somewhere.)
-            4. Is each decision one thing a reader can check, and is it held the right
-               way: by a rule of `.alint.yml` when one can hold it, and does that rule
-               fail when the decision is broken (not a rule that passes whatever the code
-               does)?
-            5. Does each `by: standard` name a practice that gives that answer?
+            4. Is each decision something a reader can check, held the right way: by a
+               rule of `.alint.yml` only when the rule guards what the code could break
+               unnoticed and fails when the decision is broken (not a rule that passes
+               whatever the code does), otherwise by review?
+            5. Does each `by: standard` name a practice, or an item of
+               `$PACK_DIR/.shared/docs/architecture-standards.md`, that gives that answer?
             6. Can the gates start the work from `docs/architecture/app.yaml` as written,
                and do the environment, budget and costs of `tests.yaml` fit the brief?
             7. Does a decision decide what a user sees or does (that belongs to the
                features' requirements), or a question to the architect ask what the brief
                or the architect already answered?
+            8. Does a decision or a question of this sprint (`sprint: $INPUTS.number`)
+               go beyond how the code of these features is built: what the platform
+               already decides by default, how a feature or one of the brief's numbers is
+               checked or accepted, how the product is operated outside its code, or what
+               only a later feature needs and deciding later would not rework? It belongs
+               in `no-decision.yaml` as `not architecture`, unless the architect answered
+               it or the pack's standards give it. How the gates start the work
+               (`app.yaml`: what is started, the stand-ins, the data) is architecture; an
+               earlier sprint's decision is never a finding here.
 
-            Nothing else is a finding: not wording, not more precision, not a detail no
-            one building or checking the work would notice. `fix_by` is `architect` only
-            when no one but the architect can settle it; otherwise `writer`. No findings
-            is a valid result.
+            Nothing else is a finding: not wording, not more precision, not splitting a
+            decision into smaller ones, not a detail no one building or checking the work
+            would notice. `fix_by` is `architect` only when no one but the architect can
+            settle it; otherwise `writer`. No findings is a valid result.
 
         # The round's drafts, saved once the review has read them.
         - id: save_round
@@ -756,6 +774,7 @@ nodes:
       max_iterations: 3
       until_bash: |
         f="docs/architecture/architecture.owner.md"
+        [ ! -f "$ARTIFACTS_DIR/questions.yaml" ] || cp "$ARTIFACTS_DIR/questions.yaml" docs/architecture/interview/questions.yaml
         python3 $PACK_DIR/.shared/gates/architecture.py >/dev/null &&
           { { [ ! -f "$ARTIFACTS_DIR/owner.md" ] && [ ! -f "$f" ]; } || cmp -s "$f" "$ARTIFACTS_DIR/owner.md"; }
       nodes:
@@ -763,6 +782,7 @@ nodes:
           bash: |
             f="docs/architecture/architecture.owner.md"
             if [ -f "$ARTIFACTS_DIR/owner.md" ]; then cp "$ARTIFACTS_DIR/owner.md" "$f"; else rm -f "$f"; fi
+            [ ! -f "$ARTIFACTS_DIR/questions.yaml" ] || cp "$ARTIFACTS_DIR/questions.yaml" docs/architecture/interview/questions.yaml
             if out=$(python3 $PACK_DIR/.shared/gates/architecture.py 2>&1); then echo pass; else printf '%s\n' "$out"; fi
         - id: fix
           depends_on: [check]

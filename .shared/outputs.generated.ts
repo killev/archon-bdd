@@ -331,15 +331,16 @@ export interface WorkflowOutputs {
     };
   };
   'bdd-architecture': {
+    baseline: {
+      readonly rounds: number;
+      readonly catalogue: boolean;
+      readonly interviewed: boolean;
+    };
     route: {
       readonly system: boolean;
       readonly data: boolean;
       readonly security: boolean;
-      readonly operations: boolean;
-      readonly integration: boolean;
       readonly performance: boolean;
-      readonly delivery: boolean;
-      readonly parity: boolean;
       readonly reason: string;
     };
     lens_system: {
@@ -382,39 +383,7 @@ export interface WorkflowOutputs {
         readonly standard: string | null;
       }>;
     };
-    lens_operations: {
-      readonly questions: ReadonlyArray<{
-        readonly ask: string;
-        readonly why: string;
-        readonly default: string | null;
-        readonly standard: string | null;
-      }>;
-    };
-    lens_integration: {
-      readonly questions: ReadonlyArray<{
-        readonly ask: string;
-        readonly why: string;
-        readonly default: string | null;
-        readonly standard: string | null;
-      }>;
-    };
     lens_performance: {
-      readonly questions: ReadonlyArray<{
-        readonly ask: string;
-        readonly why: string;
-        readonly default: string | null;
-        readonly standard: string | null;
-      }>;
-    };
-    lens_delivery: {
-      readonly questions: ReadonlyArray<{
-        readonly ask: string;
-        readonly why: string;
-        readonly default: string | null;
-        readonly standard: string | null;
-      }>;
-    };
-    lens_parity: {
       readonly questions: ReadonlyArray<{
         readonly ask: string;
         readonly why: string;
@@ -456,6 +425,15 @@ export interface WorkflowOutputs {
       readonly url: string;
       readonly title: string;
     };
+    restore: {
+      readonly restored: boolean;
+      readonly why: string;
+      readonly files: number;
+      readonly learnt: boolean;
+      readonly features: boolean;
+      readonly architecture: boolean;
+      readonly done: ReadonlyArray<string>;
+    };
     propose: {
       readonly table: string;
     };
@@ -476,6 +454,12 @@ export interface WorkflowOutputs {
     };
   };
   'bdd-requirements-feature': {
+    baseline: {
+      readonly rounds: number;
+      readonly briefed: boolean;
+      readonly catalogue: boolean;
+      readonly interviewed: boolean;
+    };
     route: {
       readonly behaviour: boolean;
       readonly content: boolean;
@@ -715,6 +699,36 @@ export interface WorkflowOutputs {
       }>;
     };
   };
+  'bdd-sprint-requirements': {
+    facts: {
+      readonly number: number;
+      readonly product: number;
+      readonly features: ReadonlyArray<string>;
+      readonly foundation: boolean;
+    };
+    restore: {
+      readonly restored: boolean;
+      readonly why: string;
+      readonly files: number;
+      readonly learnt: boolean;
+      readonly features: boolean;
+      readonly architecture: boolean;
+      readonly done: ReadonlyArray<string>;
+    };
+    scopes: {
+      readonly ids: ReadonlyArray<string>;
+      readonly text: string;
+    };
+    publish: {
+      readonly outcome: 'ready';
+      readonly number: number;
+      readonly sections: number;
+      readonly features: number;
+    };
+    labels: {
+      readonly published: boolean;
+    };
+  };
 }
 
 /** One node's output, for example `NodeOutput<'archon-build', 'continues'>`. */
@@ -851,6 +865,11 @@ export const OUTPUT_ENUMS = {
     },
     publish: {
       outcome: ['filed', 'complete'],
+    },
+  },
+  'bdd-sprint-requirements': {
+    publish: {
+      outcome: ['ready'],
     },
   },
 } as const;

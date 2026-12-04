@@ -46,6 +46,7 @@ docs/requirements/<feature>.owner.md      the owner's answers, word for word, wr
 docs/requirements/<feature>.questions.yaml the feature's question catalogue
 docs/requirements/<feature>.parts.md      what was learnt of an existing source, if any
 docs/architecture/<area>.yaml             decisions, one file per area (architecture-format.md)
+                                          (the pack's own answers: architecture-standards.md)
 docs/architecture/architecture.owner.md   the architect's answers, word for word
 docs/architecture/interview/              the architecture's question catalogue (questions.yaml),
                                           the lens questions, no-decision.yaml, review-notes.json

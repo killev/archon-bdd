@@ -21,12 +21,19 @@ decisions:
       # review: "the code review checks that every outside call has a timeout"
 ```
 
-- A decision is one thing a reader can check, in plain words; it names no tool unless
-  the decision is the choice of that tool.
-- `verify.alint` names a rule `alint list` reports for `.alint.yml`. Prefer it whenever a
-  rule can hold the decision: file layout, forbidden or required files, imports between
-  folders (`import_gate`), values in
-  configuration files, forbidden content.
+- A decision answers one question in plain words, one to three sentences a reader can
+  check; it names no tool unless the decision is the choice of that tool. It is split into
+  two only when its parts are held by different checks, never to be smaller.
+- `verify.alint` names a rule `alint list` reports for `.alint.yml`. Use it only where a
+  rule guards what the code could break unnoticed and fails when the decision is broken:
+  imports between folders (`import_gate`), forbidden files (secrets, dumps), a required
+  value in a configuration file. No decision is written only so that a rule can hold it.
+- What the pack's standards give (`architecture-standards.md`) is written without asking,
+  as `by: standard` decisions naming their item
+  (`bdd pack: .shared/docs/architecture-standards.md, T1`), with no `settles`.
+- A question of the catalogue that is not architecture (what the platform decides by
+  default, how a number is checked, how the product is operated) goes to
+  `no-decision.yaml` as `Qn: not architecture: <why>`, unless the architect answered it.
 - `verify.review` says how a reviewer checks it; the delivery's review reports each such
   decision a change touches as met or not met.
 - `settles` lists the questions of the architecture's catalogue
@@ -37,20 +44,19 @@ decisions:
 
 ## Areas
 
-The architecture lenses decide which areas the work needs; these are the usual ones.
+The architecture lenses (system, code, tests, data, security, performance) decide which areas the work needs.
 
 | File | Holds |
 |---|---|
-| `system.yaml` | components, their boundaries and responsibilities, where it runs, data stores |
-| `code.yaml` | modules, layers and dependency rules, conventions, generated code, and the **lint** block below |
-| `data.yaml` | schemas, identities, how existing content is carried over and seeded |
-| `tests.yaml` | how the tests meet the app, the **environment** and **budget** blocks below |
+| `system.yaml` | components, their boundaries and responsibilities, where it runs, data stores, outside services and embeds and what happens when one fails |
+| `code.yaml` | language, framework and versions, modules, layers and dependency rules, how styles and motion are built, generated code, packages, and the **lint** block below |
+| `data.yaml` | schemas, identities, how existing content is carried over and seeded, how schema changes reach each database |
+| `tests.yaml` | how the gates start the work and with what, the **environment**, **budget** and **costs** blocks below |
 | `security.yaml` | secrets, access, what is exposed to whom |
-| `operations.yaml` | start, stop, logs, what a failure shows |
-| `integration.yaml` | external services and embeds, and what happens when they fail |
-| `performance.yaml` | rendering strategy, caching, load budgets |
-| `delivery.yaml` | versions, package manager, build, repository layout |
-| `parity.yaml` | when the work copies something that exists: how the old maps onto the new |
+| `performance.yaml` | how pages or responses are produced and served, caching and how a change reaches it |
+
+Architectures written before these six lenses may hold other areas (`operations.yaml`,
+`integration.yaml`, `delivery.yaml`, `parity.yaml`); they stay valid.
 
 ### `code.yaml`: the language linter
 
@@ -68,11 +74,12 @@ The package knows no language: it runs `lint.command` and freezes `lint.config`.
 ```yaml
 environment: "The app starts once from docs/architecture/app.yaml with the seeded data and no
   secret; every example runs against that one instance."
-budget: { suite_seconds: 900, test_seconds: 30 }   # the default per feature
-costs:                              # estimated seconds per example, by kind
-  default: 2
-  page-load: 3
-  motion: 4
+budget: { suite_seconds: 110, test_seconds: 30 }   # the default per feature (standards T5)
+costs:                              # estimated seconds per example, by kind (standards T6)
+  default: 1.5
+  interaction: 3
+  layout-sweep: 8
+  write: 10
 ```
 
 `feasibility.py` holds every feature to these: its examples × their cost within its

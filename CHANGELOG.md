@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- The architecture asks about architecture only. On a real product (a Payload + Next.js
+  site's foundation) the block asked 58 questions (10 lenses x 8 = 80, grouped) and wrote 279
+  decisions, 114 alint rules and 163 review checks; about 23 of the questions were
+  architecture, the rest how to check, operations, tooling trivia, platform defaults and later
+  features. Now: six lenses (system, code, tests, data, security, performance; operations,
+  integration, delivery and parity folded in or left out), each asking at most four questions
+  (data six), only about how the code of the sprint's features is built, and never what the
+  platform decides by default, how a number is checked, how the product is operated, a
+  convention, or what only a later feature needs (unless deciding it later would rework this
+  sprint). The test policy, linter, types, generated code, packages and secrets come from the
+  pack's standards (`.shared/docs/architecture-standards.md`), written without asking. The
+  writer writes one decision per question and holds by alint only what a rule really guards;
+  the review no longer pushes for atomic decisions and moves what is not architecture to
+  `no-decision.yaml`. The catalogue is the workflow's own: a change an agent makes to it is put
+  back. Same product, all answers "standard": 20 lens questions, 14-16 asked, 38 decisions,
+  10 alint rules, 30 KB, 27 min (the old block: 80, 58, still writing after 45 min).
+
 - Two levels of requirements and a router. `bdd-requirements` is level 1, once per product and
   short: it learns what the brief points to and splits the product into features by the split
   principles (chosen by a blind comparison of four ways to split), with the rules every
