@@ -3,9 +3,11 @@ description: |
   One feature's requirements, gathered with the product owner: a building block of
   bdd-requirements, started once per approved feature (a `workflow:` fan-out child in the
   parent's checkout). It narrows the product's learnt parts to this feature, a router
-  picks which of 13 general lenses apply (ISO/IEC 25010 and WCAG 2.2 areas), each picked
-  lens proposes the open decisions of its area with a standard answer naming its public
-  standard, one node groups the questions that ask the same decision, and a script numbers
+  picks which of five lenses apply (behaviour always; content, look, accessibility,
+  editing), each picked lens proposes at most four open decisions a user would notice,
+  never what the source the work copies shows, what the product's rules or the
+  architecture settle, or how the feature is tested, with the source's answer (or a
+  public standard's) as the default, one node groups the questions that ask the same decision, and a script numbers
   them into this feature's catalogue, every question not grouped as its lens asked it.
   Then every question is answered from the brief, from an answer the owner or the
   architect already gave (any log in docs/), by the owner in batches, or by its standard
@@ -100,48 +102,32 @@ nodes:
     model: ['@bdd-fast', medium]
     output_format:
       type: object
-      required: [behaviour, content, accessibility, look, editing, data, integration, reliability, security, performance, compatibility, delivery, parity, reason]
+      required: [content, look, accessibility, editing, reason]
       properties:
-        behaviour: { type: boolean }
         content: { type: boolean }
-        accessibility: { type: boolean }
         look: { type: boolean }
+        accessibility: { type: boolean }
         editing: { type: boolean }
-        data: { type: boolean }
-        integration: { type: boolean }
-        reliability: { type: boolean }
-        security: { type: boolean }
-        performance: { type: boolean }
-        compatibility: { type: boolean }
-        delivery: { type: boolean }
-        parity: { type: boolean }
         reason: { type: string }
     prompt: |
       Pick the lenses this work needs. Read `docs/requirements/$INPUTS.feature.brief.md`
-      and `docs/requirements/$INPUTS.feature.parts.md`. A lens is needed when the work
-      has something in its area that a user would notice; say true or false for
-      each, and in `reason` one line per lens why. When unsure, say true: a lens
-      that finds nothing costs one short pass, and a lens left out loses its
-      whole area.
-      - behaviour: what each part does: its states, every input and action, the results, limits and edge cases, input it must refuse, and the errors a user can meet.
+      and `docs/requirements/$INPUTS.feature.parts.md`. The behaviour lens always runs. A
+      lens is needed when the work has something in its area that a user would notice;
+      say true or false for each, and in `reason` one line per lens why. When unsure, say
+      true: a lens that finds nothing costs one short pass, and a lens left out loses its
+      whole area. What the product's rules (`docs/requirements/plan/rules.md`) and the
+      architecture (`docs/architecture/`) settle needs no lens.
       - content: what a user reads, sees and hears: every text and its language and wording, the media, and the order and structure of the information.
+      - look: how it looks and moves: whether there is a design, a picture, a sample or an existing page the result must match, and how closely; layout, sizes and spacing, colours and fonts, states such as hover, focus, pressed and disabled, and its motion.
       - accessibility: how people with disabilities perceive, operate and understand it: names and roles, the keyboard, focus, announcements, contrast and motion (WCAG 2.2).
-      - look: how it looks: first, whether there is a design, a picture, a sample or an existing page the result must match, and how closely; then layout, sizes and spacing, colours and fonts, states such as hover, focus, pressed and disabled, and themes.
-      - editing: how its content is changed and by whom: what can be edited, roles and permissions, drafts and publishing, media and uploads, and which content and media are carried over from an existing source and how.
-      - data: what it keeps and for how long: what survives a reload or a new session, what tabs or users share, and any personal data.
-      - integration: what it talks to: network requests, external services and embeds, and what happens when they fail.
-      - reliability: what happens when something goes wrong or runs long: errors a user sees and what the browser's console or the logs show, the network going off, the server stopping, and long or repeated use.
-      - security: who may do what: access, input that could do harm, and what is exposed to whom.
-      - performance: how fast and how much: load and response times, rapid or heavy use, and size limits.
-      - compatibility: where it must work: browsers, devices, window sizes and zoom, and what it lives beside.
-      - delivery: how it is built, started, deployed and documented, what it may or may not be built with, and what else in the project may change.
-      - parity: when the brief points to something that exists (a site, an app, a page): what of it must stay the same, what changes, and how the old and the new are compared. Your default answer is always to keep it as the source has it, with `standard` naming where in the source.
+      - editing: how its content is changed and by whom: what can be edited, roles and permissions, drafts and publishing, media and uploads, and which content and media are carried over from an existing source.
 
+  # Every lens asks only what a user would notice and the source, the product's rules and
+  # the architecture leave open; at most four questions, none a valid answer.
   - id: lens_behaviour
     depends_on: [route]
-    when: "$route.output.behaviour == 'true'"
     model: ['@bdd-lens', large]
-    output_format:
+    output_format: &lens_output
       type: object
       required: [questions]
       properties:
@@ -156,413 +142,175 @@ nodes:
               default: { type: [string, "null"] }
               standard: { type: [string, "null"] }
     prompt: |
-      You are the behaviour lens of a requirements interview: what each part does: its states, every input and action, the results, limits and edge cases, input it must refuse, and the errors a user can meet.
-      Read `docs/requirements/$INPUTS.feature.brief.md` and
-      `docs/requirements/$INPUTS.feature.parts.md`. List the decisions of your area that
-      the brief and what it points to leave open and that a user would notice: two
-      reasonable results that both fit the brief would differ. One decision per
-      question, at most eight, most important first; nothing the brief or the
-      material already decides, nothing outside your area. For each: `ask`, `why`
-      a user would notice, and `default`, the answer the public standard gives,
-      with that standard named in `standard` (a WCAG success criterion, an HTML or
-      ARIA rule, the platform's own default, ISO/IEC 25010); both null when only
-      the owner can decide (the work itself). Change no file.
+      You are the behaviour lens of a requirements interview: what each part does: its states, every input and action, the results, limits and edge cases, input it must refuse, and the errors a user can meet; what survives a reload or a new session and what tabs or users share; and, where neither the brief nor the product's rules give them, where it must work (browsers, devices, sizes) and how fast.
+      Read `docs/requirements/$INPUTS.feature.brief.md`,
+      `docs/requirements/$INPUTS.feature.parts.md` (what was learnt of the source the work
+      copies, when there is one), `docs/requirements/plan/rules.md` (the rules every feature
+      holds, when it exists) and what `docs/architecture/` decides. List the decisions of
+      your area that these leave open and that a user would notice: two reasonable results
+      that both fit the brief would differ. Ask none of these:
+      - what the parts show of the source the work copies: its behaviour, texts, look and
+        motion are the answer; ask only where the parts leave it unclear, where two sources
+        (such as a dump and the live site) differ, or where the source has a fault the
+        rules say to fix;
+      - what `rules.md` or the architecture states (a value it gives, how the work is
+        built, stored, secured and run); what they leave open is still asked;
+      - how the feature is tested, measured or reviewed;
+      - what another feature owns;
+      - anything outside your area.
+      One decision per question, at most six, most important first; none is a valid
+      answer. For each: `ask`, `why` a user would notice, and `default`: when the work
+      copies a source, what the source does, with `standard` naming where in the parts,
+      or, for a fault of the source that the product's rules say to fix, the fixed
+      behaviour, with `standard` naming that rule; otherwise the answer the public
+      standard gives, with that standard named in `standard` (a WCAG success criterion,
+      an HTML or ARIA rule, the platform's own default, ISO/IEC 25010). Both null where
+      two sources differ or the parts leave it unclear, and where only the owner can
+      decide (the work itself). Change no file.
 
   - id: lens_content
     depends_on: [route]
     when: "$route.output.content == 'true'"
     model: ['@bdd-lens', large]
-    output_format:
-      type: object
-      required: [questions]
-      properties:
-        questions:
-          type: array
-          items:
-            type: object
-            required: [ask, why, default, standard]
-            properties:
-              ask: { type: string }
-              why: { type: string }
-              default: { type: [string, "null"] }
-              standard: { type: [string, "null"] }
+    output_format: *lens_output
     prompt: |
       You are the content lens of a requirements interview: what a user reads, sees and hears: every text and its language and wording, the media, and the order and structure of the information.
-      Read `docs/requirements/$INPUTS.feature.brief.md` and
-      `docs/requirements/$INPUTS.feature.parts.md`. List the decisions of your area that
-      the brief and what it points to leave open and that a user would notice: two
-      reasonable results that both fit the brief would differ. One decision per
-      question, at most eight, most important first; nothing the brief or the
-      material already decides, nothing outside your area. For each: `ask`, `why`
-      a user would notice, and `default`, the answer the public standard gives,
-      with that standard named in `standard` (a WCAG success criterion, an HTML or
-      ARIA rule, the platform's own default, ISO/IEC 25010); both null when only
-      the owner can decide (the work itself). Change no file.
-
-  - id: lens_accessibility
-    depends_on: [route]
-    when: "$route.output.accessibility == 'true'"
-    model: ['@bdd-lens', large]
-    output_format:
-      type: object
-      required: [questions]
-      properties:
-        questions:
-          type: array
-          items:
-            type: object
-            required: [ask, why, default, standard]
-            properties:
-              ask: { type: string }
-              why: { type: string }
-              default: { type: [string, "null"] }
-              standard: { type: [string, "null"] }
-    prompt: |
-      You are the accessibility lens of a requirements interview: how people with disabilities perceive, operate and understand it: names and roles, the keyboard, focus, announcements, contrast and motion (WCAG 2.2).
-      Read `docs/requirements/$INPUTS.feature.brief.md` and
-      `docs/requirements/$INPUTS.feature.parts.md`. List the decisions of your area that
-      the brief and what it points to leave open and that a user would notice: two
-      reasonable results that both fit the brief would differ. One decision per
-      question, at most eight, most important first; nothing the brief or the
-      material already decides, nothing outside your area. For each: `ask`, `why`
-      a user would notice, and `default`, the answer the public standard gives,
-      with that standard named in `standard` (a WCAG success criterion, an HTML or
-      ARIA rule, the platform's own default, ISO/IEC 25010); both null when only
-      the owner can decide (the work itself). Change no file.
+      Read `docs/requirements/$INPUTS.feature.brief.md`,
+      `docs/requirements/$INPUTS.feature.parts.md` (what was learnt of the source the work
+      copies, when there is one), `docs/requirements/plan/rules.md` (the rules every feature
+      holds, when it exists) and what `docs/architecture/` decides. List the decisions of
+      your area that these leave open and that a user would notice: two reasonable results
+      that both fit the brief would differ. Ask none of these:
+      - what the parts show of the source the work copies: its behaviour, texts, look and
+        motion are the answer; ask only where the parts leave it unclear, where two sources
+        (such as a dump and the live site) differ, or where the source has a fault the
+        rules say to fix;
+      - what `rules.md` or the architecture states (a value it gives, how the work is
+        built, stored, secured and run); what they leave open is still asked;
+      - how the feature is tested, measured or reviewed;
+      - what another feature owns;
+      - anything outside your area.
+      One decision per question, at most four, most important first; none is a valid
+      answer. For each: `ask`, `why` a user would notice, and `default`: when the work
+      copies a source, what the source does, with `standard` naming where in the parts,
+      or, for a fault of the source that the product's rules say to fix, the fixed
+      behaviour, with `standard` naming that rule; otherwise the answer the public
+      standard gives, with that standard named in `standard` (a WCAG success criterion,
+      an HTML or ARIA rule, the platform's own default, ISO/IEC 25010). Both null where
+      two sources differ or the parts leave it unclear, and where only the owner can
+      decide (the work itself). Change no file.
 
   - id: lens_look
     depends_on: [route]
     when: "$route.output.look == 'true'"
     model: ['@bdd-lens', large]
-    output_format:
-      type: object
-      required: [questions]
-      properties:
-        questions:
-          type: array
-          items:
-            type: object
-            required: [ask, why, default, standard]
-            properties:
-              ask: { type: string }
-              why: { type: string }
-              default: { type: [string, "null"] }
-              standard: { type: [string, "null"] }
+    output_format: *lens_output
     prompt: |
-      You are the look lens of a requirements interview: how it looks: first, whether there is a design, a picture, a sample or an existing page the result must match, and how closely; then layout, sizes and spacing, colours and fonts, states such as hover, focus, pressed and disabled, and themes.
-      Read `docs/requirements/$INPUTS.feature.brief.md` and
-      `docs/requirements/$INPUTS.feature.parts.md`. List the decisions of your area that
-      the brief and what it points to leave open and that a user would notice: two
-      reasonable results that both fit the brief would differ. One decision per
-      question, at most eight, most important first; nothing the brief or the
-      material already decides, nothing outside your area. For each: `ask`, `why`
-      a user would notice, and `default`, the answer the public standard gives,
-      with that standard named in `standard` (a WCAG success criterion, an HTML or
-      ARIA rule, the platform's own default, ISO/IEC 25010); both null when only
-      the owner can decide (the work itself). Change no file.
+      You are the look lens of a requirements interview: how it looks and moves: whether there is a design, a picture, a sample or an existing page the result must match, and how closely; layout, sizes and spacing, colours and fonts, states such as hover, focus, pressed and disabled, and its motion.
+      Read `docs/requirements/$INPUTS.feature.brief.md`,
+      `docs/requirements/$INPUTS.feature.parts.md` (what was learnt of the source the work
+      copies, when there is one), `docs/requirements/plan/rules.md` (the rules every feature
+      holds, when it exists) and what `docs/architecture/` decides. List the decisions of
+      your area that these leave open and that a user would notice: two reasonable results
+      that both fit the brief would differ. Ask none of these:
+      - what the parts show of the source the work copies: its behaviour, texts, look and
+        motion are the answer; ask only where the parts leave it unclear, where two sources
+        (such as a dump and the live site) differ, or where the source has a fault the
+        rules say to fix;
+      - what `rules.md` or the architecture states (a value it gives, how the work is
+        built, stored, secured and run); what they leave open is still asked;
+      - how the feature is tested, measured or reviewed;
+      - what another feature owns;
+      - anything outside your area.
+      One decision per question, at most four, most important first; none is a valid
+      answer. For each: `ask`, `why` a user would notice, and `default`: when the work
+      copies a source, what the source does, with `standard` naming where in the parts,
+      or, for a fault of the source that the product's rules say to fix, the fixed
+      behaviour, with `standard` naming that rule; otherwise the answer the public
+      standard gives, with that standard named in `standard` (a WCAG success criterion,
+      an HTML or ARIA rule, the platform's own default, ISO/IEC 25010). Both null where
+      two sources differ or the parts leave it unclear, and where only the owner can
+      decide (the work itself). Change no file.
+
+  - id: lens_accessibility
+    depends_on: [route]
+    when: "$route.output.accessibility == 'true'"
+    model: ['@bdd-lens', large]
+    output_format: *lens_output
+    prompt: |
+      You are the accessibility lens of a requirements interview: how people with disabilities perceive, operate and understand it: names and roles, the keyboard, focus, announcements, contrast and motion (WCAG 2.2).
+      Read `docs/requirements/$INPUTS.feature.brief.md`,
+      `docs/requirements/$INPUTS.feature.parts.md` (what was learnt of the source the work
+      copies, when there is one), `docs/requirements/plan/rules.md` (the rules every feature
+      holds, when it exists) and what `docs/architecture/` decides. List the decisions of
+      your area that these leave open and that a user would notice: two reasonable results
+      that both fit the brief would differ. Ask none of these:
+      - what the parts show of the source the work copies: its behaviour, texts, look and
+        motion are the answer; ask only where the parts leave it unclear, where two sources
+        (such as a dump and the live site) differ, or where the source has a fault the
+        rules say to fix;
+      - what `rules.md` or the architecture states (a value it gives, how the work is
+        built, stored, secured and run); what they leave open is still asked;
+      - how the feature is tested, measured or reviewed;
+      - what another feature owns;
+      - anything outside your area.
+      One decision per question, at most four, most important first; none is a valid
+      answer. For each: `ask`, `why` a user would notice, and `default`: when the work
+      copies a source, what the source does, with `standard` naming where in the parts,
+      or, for a fault of the source that the product's rules say to fix, the fixed
+      behaviour, with `standard` naming that rule; otherwise the answer the public
+      standard gives, with that standard named in `standard` (a WCAG success criterion,
+      an HTML or ARIA rule, the platform's own default, ISO/IEC 25010). Both null where
+      two sources differ or the parts leave it unclear, and where only the owner can
+      decide (the work itself). Change no file.
 
   - id: lens_editing
     depends_on: [route]
     when: "$route.output.editing == 'true'"
     model: ['@bdd-lens', large]
-    output_format:
-      type: object
-      required: [questions]
-      properties:
-        questions:
-          type: array
-          items:
-            type: object
-            required: [ask, why, default, standard]
-            properties:
-              ask: { type: string }
-              why: { type: string }
-              default: { type: [string, "null"] }
-              standard: { type: [string, "null"] }
+    output_format: *lens_output
     prompt: |
-      You are the editing lens of a requirements interview: how its content is changed and by whom: what can be edited, roles and permissions, drafts and publishing, media and uploads, and which content and media are carried over from an existing source and how.
-      Read `docs/requirements/$INPUTS.feature.brief.md` and
-      `docs/requirements/$INPUTS.feature.parts.md`. List the decisions of your area that
-      the brief and what it points to leave open and that a user would notice: two
-      reasonable results that both fit the brief would differ. One decision per
-      question, at most eight, most important first; nothing the brief or the
-      material already decides, nothing outside your area. For each: `ask`, `why`
-      a user would notice, and `default`, the answer the public standard gives,
-      with that standard named in `standard` (a WCAG success criterion, an HTML or
-      ARIA rule, the platform's own default, ISO/IEC 25010); both null when only
-      the owner can decide (the work itself). Change no file.
-
-  - id: lens_data
-    depends_on: [route]
-    when: "$route.output.data == 'true'"
-    model: ['@bdd-lens', large]
-    output_format:
-      type: object
-      required: [questions]
-      properties:
-        questions:
-          type: array
-          items:
-            type: object
-            required: [ask, why, default, standard]
-            properties:
-              ask: { type: string }
-              why: { type: string }
-              default: { type: [string, "null"] }
-              standard: { type: [string, "null"] }
-    prompt: |
-      You are the data lens of a requirements interview: what it keeps and for how long: what survives a reload or a new session, what tabs or users share, and any personal data.
-      Read `docs/requirements/$INPUTS.feature.brief.md` and
-      `docs/requirements/$INPUTS.feature.parts.md`. List the decisions of your area that
-      the brief and what it points to leave open and that a user would notice: two
-      reasonable results that both fit the brief would differ. One decision per
-      question, at most eight, most important first; nothing the brief or the
-      material already decides, nothing outside your area. For each: `ask`, `why`
-      a user would notice, and `default`, the answer the public standard gives,
-      with that standard named in `standard` (a WCAG success criterion, an HTML or
-      ARIA rule, the platform's own default, ISO/IEC 25010); both null when only
-      the owner can decide (the work itself). Change no file.
-
-  - id: lens_integration
-    depends_on: [route]
-    when: "$route.output.integration == 'true'"
-    model: ['@bdd-lens', large]
-    output_format:
-      type: object
-      required: [questions]
-      properties:
-        questions:
-          type: array
-          items:
-            type: object
-            required: [ask, why, default, standard]
-            properties:
-              ask: { type: string }
-              why: { type: string }
-              default: { type: [string, "null"] }
-              standard: { type: [string, "null"] }
-    prompt: |
-      You are the integration lens of a requirements interview: what it talks to: network requests, external services and embeds, and what happens when they fail.
-      Read `docs/requirements/$INPUTS.feature.brief.md` and
-      `docs/requirements/$INPUTS.feature.parts.md`. List the decisions of your area that
-      the brief and what it points to leave open and that a user would notice: two
-      reasonable results that both fit the brief would differ. One decision per
-      question, at most eight, most important first; nothing the brief or the
-      material already decides, nothing outside your area. For each: `ask`, `why`
-      a user would notice, and `default`, the answer the public standard gives,
-      with that standard named in `standard` (a WCAG success criterion, an HTML or
-      ARIA rule, the platform's own default, ISO/IEC 25010); both null when only
-      the owner can decide (the work itself). Change no file.
-
-  - id: lens_reliability
-    depends_on: [route]
-    when: "$route.output.reliability == 'true'"
-    model: ['@bdd-lens', large]
-    output_format:
-      type: object
-      required: [questions]
-      properties:
-        questions:
-          type: array
-          items:
-            type: object
-            required: [ask, why, default, standard]
-            properties:
-              ask: { type: string }
-              why: { type: string }
-              default: { type: [string, "null"] }
-              standard: { type: [string, "null"] }
-    prompt: |
-      You are the reliability lens of a requirements interview: what happens when something goes wrong or runs long: errors a user sees and what the browser's console or the logs show, the network going off, the server stopping, and long or repeated use.
-      Read `docs/requirements/$INPUTS.feature.brief.md` and
-      `docs/requirements/$INPUTS.feature.parts.md`. List the decisions of your area that
-      the brief and what it points to leave open and that a user would notice: two
-      reasonable results that both fit the brief would differ. One decision per
-      question, at most eight, most important first; nothing the brief or the
-      material already decides, nothing outside your area. For each: `ask`, `why`
-      a user would notice, and `default`, the answer the public standard gives,
-      with that standard named in `standard` (a WCAG success criterion, an HTML or
-      ARIA rule, the platform's own default, ISO/IEC 25010); both null when only
-      the owner can decide (the work itself). Change no file.
-
-  - id: lens_security
-    depends_on: [route]
-    when: "$route.output.security == 'true'"
-    model: ['@bdd-lens', large]
-    output_format:
-      type: object
-      required: [questions]
-      properties:
-        questions:
-          type: array
-          items:
-            type: object
-            required: [ask, why, default, standard]
-            properties:
-              ask: { type: string }
-              why: { type: string }
-              default: { type: [string, "null"] }
-              standard: { type: [string, "null"] }
-    prompt: |
-      You are the security lens of a requirements interview: who may do what: access, input that could do harm, and what is exposed to whom.
-      Read `docs/requirements/$INPUTS.feature.brief.md` and
-      `docs/requirements/$INPUTS.feature.parts.md`. List the decisions of your area that
-      the brief and what it points to leave open and that a user would notice: two
-      reasonable results that both fit the brief would differ. One decision per
-      question, at most eight, most important first; nothing the brief or the
-      material already decides, nothing outside your area. For each: `ask`, `why`
-      a user would notice, and `default`, the answer the public standard gives,
-      with that standard named in `standard` (a WCAG success criterion, an HTML or
-      ARIA rule, the platform's own default, ISO/IEC 25010); both null when only
-      the owner can decide (the work itself). Change no file.
-
-  - id: lens_performance
-    depends_on: [route]
-    when: "$route.output.performance == 'true'"
-    model: ['@bdd-lens', large]
-    output_format:
-      type: object
-      required: [questions]
-      properties:
-        questions:
-          type: array
-          items:
-            type: object
-            required: [ask, why, default, standard]
-            properties:
-              ask: { type: string }
-              why: { type: string }
-              default: { type: [string, "null"] }
-              standard: { type: [string, "null"] }
-    prompt: |
-      You are the performance lens of a requirements interview: how fast and how much: load and response times, rapid or heavy use, and size limits.
-      Read `docs/requirements/$INPUTS.feature.brief.md` and
-      `docs/requirements/$INPUTS.feature.parts.md`. List the decisions of your area that
-      the brief and what it points to leave open and that a user would notice: two
-      reasonable results that both fit the brief would differ. One decision per
-      question, at most eight, most important first; nothing the brief or the
-      material already decides, nothing outside your area. For each: `ask`, `why`
-      a user would notice, and `default`, the answer the public standard gives,
-      with that standard named in `standard` (a WCAG success criterion, an HTML or
-      ARIA rule, the platform's own default, ISO/IEC 25010); both null when only
-      the owner can decide (the work itself). Change no file.
-
-  - id: lens_compatibility
-    depends_on: [route]
-    when: "$route.output.compatibility == 'true'"
-    model: ['@bdd-lens', large]
-    output_format:
-      type: object
-      required: [questions]
-      properties:
-        questions:
-          type: array
-          items:
-            type: object
-            required: [ask, why, default, standard]
-            properties:
-              ask: { type: string }
-              why: { type: string }
-              default: { type: [string, "null"] }
-              standard: { type: [string, "null"] }
-    prompt: |
-      You are the compatibility lens of a requirements interview: where it must work: browsers, devices, window sizes and zoom, and what it lives beside.
-      Read `docs/requirements/$INPUTS.feature.brief.md` and
-      `docs/requirements/$INPUTS.feature.parts.md`. List the decisions of your area that
-      the brief and what it points to leave open and that a user would notice: two
-      reasonable results that both fit the brief would differ. One decision per
-      question, at most eight, most important first; nothing the brief or the
-      material already decides, nothing outside your area. For each: `ask`, `why`
-      a user would notice, and `default`, the answer the public standard gives,
-      with that standard named in `standard` (a WCAG success criterion, an HTML or
-      ARIA rule, the platform's own default, ISO/IEC 25010); both null when only
-      the owner can decide (the work itself). Change no file.
-
-  - id: lens_delivery
-    depends_on: [route]
-    when: "$route.output.delivery == 'true'"
-    model: ['@bdd-lens', large]
-    output_format:
-      type: object
-      required: [questions]
-      properties:
-        questions:
-          type: array
-          items:
-            type: object
-            required: [ask, why, default, standard]
-            properties:
-              ask: { type: string }
-              why: { type: string }
-              default: { type: [string, "null"] }
-              standard: { type: [string, "null"] }
-    prompt: |
-      You are the delivery lens of a requirements interview: how it is built, started, deployed and documented, what it may or may not be built with, and what else in the project may change.
-      Read `docs/requirements/$INPUTS.feature.brief.md` and
-      `docs/requirements/$INPUTS.feature.parts.md`. List the decisions of your area that
-      the brief and what it points to leave open and that a user would notice: two
-      reasonable results that both fit the brief would differ. One decision per
-      question, at most eight, most important first; nothing the brief or the
-      material already decides, nothing outside your area. For each: `ask`, `why`
-      a user would notice, and `default`, the answer the public standard gives,
-      with that standard named in `standard` (a WCAG success criterion, an HTML or
-      ARIA rule, the platform's own default, ISO/IEC 25010); both null when only
-      the owner can decide (the work itself). Change no file.
-
-  - id: lens_parity
-    depends_on: [route]
-    when: "$route.output.parity == 'true'"
-    model: ['@bdd-lens', large]
-    output_format:
-      type: object
-      required: [questions]
-      properties:
-        questions:
-          type: array
-          items:
-            type: object
-            required: [ask, why, default, standard]
-            properties:
-              ask: { type: string }
-              why: { type: string }
-              default: { type: [string, "null"] }
-              standard: { type: [string, "null"] }
-    prompt: |
-      You are the parity lens of a requirements interview: when the brief points to something that exists (a site, an app, a page): what of it must stay the same, what changes, and how the old and the new are compared. Your default answer is always to keep it as the source has it, with `standard` naming where in the source.
-      Read `docs/requirements/$INPUTS.feature.brief.md` and
-      `docs/requirements/$INPUTS.feature.parts.md`. List the decisions of your area that
-      the brief and what it points to leave open and that a user would notice: two
-      reasonable results that both fit the brief would differ. One decision per
-      question, at most eight, most important first; nothing the brief or the
-      material already decides, nothing outside your area. For each: `ask`, `why`
-      a user would notice, and `default`, the answer the public standard gives,
-      with that standard named in `standard` (a WCAG success criterion, an HTML or
-      ARIA rule, the platform's own default, ISO/IEC 25010); both null when only
-      the owner can decide (the work itself). Change no file.
+      You are the editing lens of a requirements interview: how its content is changed and by whom: what can be edited, roles and permissions, drafts and publishing, media and uploads, and which content and media are carried over from an existing source.
+      Read `docs/requirements/$INPUTS.feature.brief.md`,
+      `docs/requirements/$INPUTS.feature.parts.md` (what was learnt of the source the work
+      copies, when there is one), `docs/requirements/plan/rules.md` (the rules every feature
+      holds, when it exists) and what `docs/architecture/` decides. List the decisions of
+      your area that these leave open and that a user would notice: two reasonable results
+      that both fit the brief would differ. Ask none of these:
+      - what the parts show of the source the work copies: its behaviour, texts, look and
+        motion are the answer; ask only where the parts leave it unclear, where two sources
+        (such as a dump and the live site) differ, or where the source has a fault the
+        rules say to fix;
+      - what `rules.md` or the architecture states (a value it gives, how the work is
+        built, stored, secured and run); what they leave open is still asked;
+      - how the feature is tested, measured or reviewed;
+      - what another feature owns;
+      - anything outside your area.
+      One decision per question, at most four, most important first; none is a valid
+      answer. For each: `ask`, `why` a user would notice, and `default`: when the work
+      copies a source, what the source does, with `standard` naming where in the parts,
+      or, for a fault of the source that the product's rules say to fix, the fixed
+      behaviour, with `standard` naming that rule; otherwise the answer the public
+      standard gives, with that standard named in `standard` (a WCAG success criterion,
+      an HTML or ARIA rule, the platform's own default, ISO/IEC 25010). Both null where
+      two sources differ or the parts leave it unclear, and where only the owner can
+      decide (the work itself). Change no file.
 
   - id: merge
-    depends_on: [route, lens_behaviour, lens_content, lens_accessibility, lens_look, lens_editing, lens_data, lens_integration, lens_reliability, lens_security, lens_performance, lens_compatibility, lens_delivery, lens_parity]
+    depends_on: [route, lens_behaviour, lens_content, lens_look, lens_accessibility, lens_editing]
     trigger_rule: none_failed_min_one_success
     # Every lens question, numbered L1, L2, ... in lens order, for the grouping.
     bash: |
       set -e
       v=$lens_behaviour.output; export L_behaviour="$v"
       v=$lens_content.output; export L_content="$v"
-      v=$lens_accessibility.output; export L_accessibility="$v"
       v=$lens_look.output; export L_look="$v"
+      v=$lens_accessibility.output; export L_accessibility="$v"
       v=$lens_editing.output; export L_editing="$v"
-      v=$lens_data.output; export L_data="$v"
-      v=$lens_integration.output; export L_integration="$v"
-      v=$lens_reliability.output; export L_reliability="$v"
-      v=$lens_security.output; export L_security="$v"
-      v=$lens_performance.output; export L_performance="$v"
-      v=$lens_compatibility.output; export L_compatibility="$v"
-      v=$lens_delivery.output; export L_delivery="$v"
-      v=$lens_parity.output; export L_parity="$v"
       python3 - "docs/requirements/${INPUTS_FEATURE}.lens-questions.yaml" <<'PY'
       import json, os, sys, yaml
       out, n = [], 0
-      for lens in ['behaviour', 'content', 'accessibility', 'look', 'editing', 'data', 'integration', 'reliability', 'security', 'performance', 'compatibility', 'delivery', 'parity']:
+      for lens in ['behaviour', 'content', 'look', 'accessibility', 'editing']:
           raw = os.environ.get("L_" + lens, "").strip()
           if not raw:
               continue
@@ -644,7 +392,22 @@ nodes:
                               "default": None if open_ else g["default"],
                               "standard": None if open_ else g["standard"],
                               "lens_asks": [by[i]["ask"] for i in g["from"]]})
-      out = [{"id": f"Q{n}", **e} for n, e in enumerate(entries, 1)]
+      # Two questions every such work is asked first, by this script: they authorise the rules
+      # that keep what the parts show of a copied source and that hold the product's rules,
+      # which no lens asks.
+      feature = os.path.basename(base)
+      fixed = []
+      if os.path.isfile(base + ".parts.md") and os.path.getsize(base + ".parts.md"):
+          fixed.append({"from": [], "ask": f"Does everything docs/requirements/{feature}.parts.md records of the source this work copies (its parts, texts, look, motion and behaviour) stay as the source has it, except where another answer of this file says otherwise?",
+                        "why": "It is what a visitor who knows the source sees; every rule that keeps the source's behaviour rests on this answer.",
+                        "default": f"Yes: every part, text, look, motion and behaviour that docs/requirements/{feature}.parts.md records of the source stays as the source has it, except where another answer of this file says otherwise, and a fault of the source that the product's rules say to fix is fixed.",
+                        "standard": f"the source, as docs/requirements/{feature}.parts.md records it"})
+      if os.path.isfile("docs/requirements/plan/rules.md"):
+          fixed.append({"from": [], "ask": "Does this work hold every rule of docs/requirements/plan/rules.md that applies to what it covers, as rules.md states it?",
+                        "why": "The product's rules are the qualities every feature keeps; each one that applies becomes a rule of this file.",
+                        "default": "Yes: every rule of docs/requirements/plan/rules.md that applies to what this work covers holds, as rules.md states it.",
+                        "standard": "the product's rules, docs/requirements/plan/rules.md, approved by the owner with the feature list"})
+      out = [{"id": f"Q{n}", **e} for n, e in enumerate(fixed + entries, 1)]
       yaml.safe_dump(out, open(base + ".questions.yaml", "w"), allow_unicode=True, sort_keys=False, width=100)
       print(f"{len(asked)} lens questions in {len(out)} questions")
       PY
@@ -779,10 +542,12 @@ nodes:
                question without one), so the owner can take it in one word. A
                question with `lens_asks` joins several lenses' questions: its answer
                answers every one of them.
-            2. Ask also, at most five at a time, about a contradiction or an ambiguity
-               in the brief itself (an extra question X<n>, quoting the brief; it has
-               no default). Never ask what the brief or the owner already answered,
-               nor what no user would notice.
+            2. Ask also, at most two at a time, about a contradiction or an ambiguity
+               in the brief itself that a user would notice (an extra question X<n>,
+               quoting the brief; it has no default). Never ask what the brief or the
+               owner already answered, what the parts show of the source the work
+               copies, what the product's rules or the architecture settle, nor what
+               no user would notice.
             3. Turn every answer into rules, examples and mutants, as
                `$PACK_DIR/.shared/docs/requirements-format.md` says. Split every answer into the promises
                it makes (`promises`: each `says` one checkable thing and names the
@@ -837,8 +602,9 @@ nodes:
             `docs/requirements/$INPUTS.feature.owner.md` (absent before the first answer),
             `docs/requirements/$INPUTS.feature.questions.yaml` (this work's questions),
             `$PACK_DIR/.shared/docs/requirements-format.md`, `$PACK_DIR/.shared/docs/tests-format.md` (what a UI
-            test can do) and `docs/architecture/tests.yaml` (the one environment every
-            example runs in). Change no file.
+            test can do), `docs/architecture/tests.yaml` (the one environment every
+            example runs in), the product's rules `docs/requirements/plan/rules.md` (when
+            it exists) and the decisions in `docs/architecture/`. Change no file.
             `$PACK_DIR/.shared/gates/requirements.py` already checks the form; do not check it again.
 
             Answer exactly these, each finding naming the answer, rule, example or
@@ -851,12 +617,15 @@ nodes:
                boundaries it states?
             4. Is each mutant a realistic mistake a user would notice, breaking the
                example it names?
-            5. Is a question to the owner one the brief or the owner already answered?
+            5. Is a question to the owner one the brief or the owner already answered, or
+               an extra question X<n> that the parts (what the source the work copies
+               shows), `docs/requirements/plan/rules.md` or `docs/architecture/` already
+               answer? (A question of the catalogue is answered or asked, never dropped.)
             6. Does each rule promise only what the answers naming it say: no limit,
                key, text, state or behaviour that no answer gives?
             7. When `docs/requirements/$INPUTS.feature.parts.md` lists what an existing
-               source has (pages, components, behaviours, animations), does every part
-               the answers keep as the source has it reach a promise?
+               source has (pages, components, texts, behaviours, animations), does every
+               part of it this feature owns reach a promise, unless an answer changes it?
             8. Does the answer to a question with `lens_asks` answer every one of them?
             9. Can a UI test that meets the page only as `$PACK_DIR/.shared/docs/tests-format.md`
                allows, in the environment of `docs/architecture/tests.yaml`, set up each

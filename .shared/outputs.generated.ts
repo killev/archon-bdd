@@ -461,19 +461,10 @@ export interface WorkflowOutputs {
       readonly interviewed: boolean;
     };
     route: {
-      readonly behaviour: boolean;
       readonly content: boolean;
-      readonly accessibility: boolean;
       readonly look: boolean;
+      readonly accessibility: boolean;
       readonly editing: boolean;
-      readonly data: boolean;
-      readonly integration: boolean;
-      readonly reliability: boolean;
-      readonly security: boolean;
-      readonly performance: boolean;
-      readonly compatibility: boolean;
-      readonly delivery: boolean;
-      readonly parity: boolean;
       readonly reason: string;
     };
     lens_behaviour: {
@@ -492,14 +483,6 @@ export interface WorkflowOutputs {
         readonly standard: string | null;
       }>;
     };
-    lens_accessibility: {
-      readonly questions: ReadonlyArray<{
-        readonly ask: string;
-        readonly why: string;
-        readonly default: string | null;
-        readonly standard: string | null;
-      }>;
-    };
     lens_look: {
       readonly questions: ReadonlyArray<{
         readonly ask: string;
@@ -508,71 +491,15 @@ export interface WorkflowOutputs {
         readonly standard: string | null;
       }>;
     };
+    lens_accessibility: {
+      readonly questions: ReadonlyArray<{
+        readonly ask: string;
+        readonly why: string;
+        readonly default: string | null;
+        readonly standard: string | null;
+      }>;
+    };
     lens_editing: {
-      readonly questions: ReadonlyArray<{
-        readonly ask: string;
-        readonly why: string;
-        readonly default: string | null;
-        readonly standard: string | null;
-      }>;
-    };
-    lens_data: {
-      readonly questions: ReadonlyArray<{
-        readonly ask: string;
-        readonly why: string;
-        readonly default: string | null;
-        readonly standard: string | null;
-      }>;
-    };
-    lens_integration: {
-      readonly questions: ReadonlyArray<{
-        readonly ask: string;
-        readonly why: string;
-        readonly default: string | null;
-        readonly standard: string | null;
-      }>;
-    };
-    lens_reliability: {
-      readonly questions: ReadonlyArray<{
-        readonly ask: string;
-        readonly why: string;
-        readonly default: string | null;
-        readonly standard: string | null;
-      }>;
-    };
-    lens_security: {
-      readonly questions: ReadonlyArray<{
-        readonly ask: string;
-        readonly why: string;
-        readonly default: string | null;
-        readonly standard: string | null;
-      }>;
-    };
-    lens_performance: {
-      readonly questions: ReadonlyArray<{
-        readonly ask: string;
-        readonly why: string;
-        readonly default: string | null;
-        readonly standard: string | null;
-      }>;
-    };
-    lens_compatibility: {
-      readonly questions: ReadonlyArray<{
-        readonly ask: string;
-        readonly why: string;
-        readonly default: string | null;
-        readonly standard: string | null;
-      }>;
-    };
-    lens_delivery: {
-      readonly questions: ReadonlyArray<{
-        readonly ask: string;
-        readonly why: string;
-        readonly default: string | null;
-        readonly standard: string | null;
-      }>;
-    };
-    lens_parity: {
       readonly questions: ReadonlyArray<{
         readonly ask: string;
         readonly why: string;

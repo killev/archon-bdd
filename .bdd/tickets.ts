@@ -63,6 +63,9 @@ export interface PublishOptions {
   readonly progress?: readonly string[];
   /** Cumulative: paths to take out of the manifest (files the run deleted). */
   readonly remove?: readonly string[];
+  /** Cumulative: paths whose saved-as-it-went entries (those with a slot) leave the manifest,
+   * while an entry filed whole at the same path (a sprint ticket's delta) stays: a reset. */
+  readonly removeSaved?: readonly string[];
 }
 
 export interface Section {
@@ -196,8 +199,14 @@ export function publish(issue: QualifiedPr, sections: readonly Section[], option
   }
   const given = new Set(entries.map(entry => `${entry.kind} ${entry.path}`));
   const removed = new Set(options.remove ?? []);
+  const removedSaved = new Set(options.removeSaved ?? []);
   const all = [
-    ...(before?.entries ?? []).filter(entry => !given.has(`${entry.kind} ${entry.path}`) && !removed.has(entry.path)),
+    ...(before?.entries ?? []).filter(
+      entry =>
+        !given.has(`${entry.kind} ${entry.path}`) &&
+        !removed.has(entry.path) &&
+        !(removedSaved.has(entry.path) && entry.slot !== undefined)
+    ),
     ...entries,
   ];
   const body = retriedRead(() => viewIssue(issue).body);

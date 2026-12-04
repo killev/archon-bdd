@@ -57,7 +57,11 @@ questions: []
   answering `Qn: standard`, or `rest: standard` / `all: standard`. Until then the
   question is asked: it stands under `questions` with `q`, `ask`, why a visitor would
   notice, and the standard answer (`default`, `standard`) the owner can take in one
-  word. Every answer names its `rules`, or says in `no_rule` why none is needed.
+  word. Every answer names its `rules`, or says in `no_rule` why none is needed. The
+  catalogue opens with up to two questions every such work is asked: whether what
+  `<feature>.parts.md` records of a copied source stays as the source has it, and whether
+  the product's rules (`plan/rules.md`) that apply hold; their answers authorise those
+  rules, and a value they promise may come from the parts or `plan/rules.md`.
 - **Every answer splits into its promises.** Each promise `says` one checkable thing and
   names the examples (or the rules checked by review) that check it. Every example
   checks at least one promise: a promise nobody checks is lost, and an example no

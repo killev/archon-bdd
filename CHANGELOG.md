@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- A feature's requirements ask what a user would notice and nothing else settles. The 13
+  lenses (up to 8 each) asked 102 questions, 67 after grouping, on a clone's foundation
+  feature, many settled by the architecture, the product's rules or the live site the clone
+  copies. Now five lenses (behaviour, six questions, always; content, look, accessibility,
+  editing, four each): never what the parts show of a copied source, what `plan/rules.md` or
+  the architecture states, how the feature is tested, or what another feature owns; the
+  default is the source's behaviour (the fixed one for a fault the rules say to fix; none
+  where two sources differ). The catalogue opens, by script, with two questions that
+  authorise the rules no lens asks: the copied source kept as the parts record it, and the
+  product's rules held; the requirements gate takes `plan/rules.md` as a source of values.
+  Same input: 19 lens questions, 12 asked. The review never drops a catalogue question.
+- A reset of a sprint ticket keeps what `bdd-split` filed: it set aside the feature list's
+  delta with the saved drafts of the same path (`publish` removed by path). Reset now uses
+  `removeSaved` (only entries saved as the work went) and puts a tracked path back to the
+  default branch's file. Proven by `fakes/router/run.py` step 3r.
 - The architecture asks about architecture only. On a real product (a Payload + Next.js
   site's foundation) the block asked 58 questions (10 lenses x 8 = 80, grouped) and wrote 279
   decisions, 114 alint rules and 163 review checks; about 23 of the questions were

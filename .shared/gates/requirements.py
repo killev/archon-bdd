@@ -344,7 +344,9 @@ def check(path, catalog, seen, problems, questions):
     parts = open(parts_path).read() if os.path.isfile(parts_path) else ""
     if re.search(r"https?://\S*(github|gitlab|bitbucket)\S*|\.git\b", parts) and not re.search(r"\b[0-9a-f]{7,40}\b", parts):
         p(f"{doc['feature']}.parts.md names a source repository but not the revision it was read at (a commit id)")
-    known = vnorm("\n".join([brief or "", said, parts] + elsewhere + [str(q.get("default") or "") for q in catalog.values()]
+    rules_path = os.path.join(here, "plan", "rules.md")  # the product's rules, approved with the feature list
+    product_rules = open(rules_path).read() if os.path.isfile(rules_path) else ""
+    known = vnorm("\n".join([brief or "", said, parts, product_rules] + elsewhere + [str(q.get("default") or "") for q in catalog.values()]
                              + [str(a.get("answer", "")) for a in doc.get("answers") or [] if a.get("by") == "standard"]))
     known += " " + " ".join(f"{w} px {h} px" for w, h in re.findall(r"(\d+)x(\d+)", known))
     for r in rules:

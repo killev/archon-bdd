@@ -16,7 +16,7 @@
  * says on the ticket how to go on (put the saved brief back to continue, or start over).
  */
 
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, normalize } from 'node:path';
@@ -76,12 +76,21 @@ function main(): void {
     // before (a sprint ticket's product files, as bdd-split filed them) stays. Old files a
     // reused checkout may still hold go too, so nothing of the old work is taken as done.
     const saved = manifest.entries.filter(entry => entry.slot !== undefined && entry.path !== BRIEF).map(entry => entry.path);
-    for (const path of saved) if (existsSync(safe(path))) rmSync(safe(path), { force: true });
+    // A path the default branch tracks goes back to its file there (a delta filed whole for it
+    // is applied onto that below); any other is removed.
+    for (const path of saved) {
+      const p = safe(path);
+      if (spawnSync('git', ['ls-files', '--error-unmatch', '--', p], { stdio: 'ignore' }).status === 0) {
+        execFileSync('git', ['checkout', 'HEAD', '--', p], { stdio: 'ignore' });
+      } else if (existsSync(p)) {
+        rmSync(p, { force: true });
+      }
+    }
     publish(issue, brief === null ? [] : [{ path: BRIEF, kind: 'file', content: brief }], {
       cumulative: true,
       complete: false,
       progress: [],
-      remove: saved,
+      removeSaved: saved,
     });
     manifest = manifestFull(retriedRead(() => viewIssue(issue).body));
     if (manifest === null) return fresh('reset: the saved work is set aside and the ticket starts over');
