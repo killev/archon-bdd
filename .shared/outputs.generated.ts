@@ -546,6 +546,11 @@ export interface WorkflowOutputs {
       readonly deltas: ReadonlyArray<string>;
       readonly files: ReadonlyArray<string>;
     };
+    push_on_commit: {
+      readonly installed: boolean;
+      readonly why: string;
+      readonly pushed?: boolean;
+    };
     pack: {
       readonly engineering: string;
       readonly tests_format: string;
@@ -554,6 +559,11 @@ export interface WorkflowOutputs {
     fit: {
       readonly fits: boolean;
       readonly route: 'deliver';
+    };
+    open_pr: {
+      readonly number: number;
+      readonly url: string;
+      readonly opened: boolean;
     };
     write_tests: {
       readonly replies: ReadonlyArray<{
@@ -578,6 +588,11 @@ export interface WorkflowOutputs {
       readonly ask: boolean;
       readonly asked: string;
       readonly features: string;
+    };
+    push_tests: {
+      readonly number: number;
+      readonly url: string;
+      readonly opened: boolean;
     };
     decide: {
       readonly done: boolean;

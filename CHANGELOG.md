@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Everything bdd-ship commits is on GitHub at once, and the sprint's pull request opens at
+  its first commit (the owner's rule). `push_on_commit` gives the run's checkout (never a
+  repository's own checkout, nor one whose shared config sets `core.bare`/`core.worktree`) a
+  worktree-level hook that runs the repository's own hook of each name first, then pushes the
+  branch to the sprint's repository (found by URL) after every commit and merge, whoever makes
+  it; `unhook` takes it away when the run ends. `open_pr` opens a draft pull request after the
+  requirements commit (the delivery continues it: publish-pr reuses an open pull request with
+  the same head), `push_tests` proves the tests' commit landed; the delivery is told never to
+  amend, rebase or reset. Proven by `fakes/router/run.py` (each ship: branch on GitHub, one
+  pull request).
+
 - A feature's requirements ask what a user would notice and nothing else settles. The 13
   lenses (up to 8 each) asked 102 questions, 67 after grouping, on a clone's foundation
   feature, many settled by the architecture, the product's rules or the live site the clone

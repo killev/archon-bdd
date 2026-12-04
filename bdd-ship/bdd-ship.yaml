@@ -49,6 +49,21 @@ nodes:
         files: { type: array, items: { type: string } }
       required: [number, url, title, product, features, foundation, deltas, files]
 
+  # Everything this run commits is on GitHub at once (the owner's rule): a hook of this
+  # checkout only pushes the branch after every commit and merge, whoever makes it
+  # (scripts/push-on-commit.ts); `unhook` takes it away when the run ends.
+  - id: push_on_commit
+    depends_on: [claim]
+    script: push-on-commit
+    runtime: bun
+    output_format:
+      type: object
+      properties:
+        installed: { type: boolean }
+        why: { type: string }
+        pushed: { type: boolean }
+      required: [installed, why]
+
   # The bdd pack's files as absolute paths of this run, for the text that goes through an
   # include's `with:` (where $PACK_DIR may not stand: it would name the included block's pack).
   - id: pack
@@ -162,7 +177,7 @@ nodes:
       bash $PACK_DIR/.shared/gates/validate.sh requirements
 
   - id: commit_requirements
-    depends_on: [forms]
+    depends_on: [forms, push_on_commit]
     bash: |
       set -e
       git add -A -- .
@@ -180,8 +195,24 @@ nodes:
   # check as written) goes to the product owner at once; from the third round on, every
   # open finding does. The answer is logged and, where it changes an example, applied to
   # the requirements at the start of the next round; each answer permits one more round.
-  - id: tests
+  # The sprint's pull request, opened as a draft at its first commit; the delivery continues it.
+  - id: open_pr
     depends_on: [commit_requirements]
+    script: open-pr
+    runtime: bun
+    with:
+      title: $claim.output.title
+      create: "true"
+    output_format:
+      type: object
+      properties:
+        number: { type: integer }
+        url: { type: string }
+        opened: { type: boolean }
+      required: [number, url, opened]
+
+  - id: tests
+    depends_on: [commit_requirements, open_pr]
     loop_group:
       max_iterations: 3
       on_exhausted: fail
@@ -501,8 +532,25 @@ nodes:
   # The code: the pack's delivery, round after round. When it is stuck, one question goes
   # to the product owner or the architect; the answer is applied at the start of the next
   # round. Technical failures stop the run; they are not questions for people.
-  - id: build_loop
+  # The tests' commit is on GitHub (the hook pushed it; this proves it) and the pull request is
+  # still open, before the code starts.
+  - id: push_tests
     depends_on: [commit_tests]
+    script: open-pr
+    runtime: bun
+    with:
+      title: $claim.output.title
+      create: "false"
+    output_format:
+      type: object
+      properties:
+        number: { type: integer }
+        url: { type: string }
+        opened: { type: boolean }
+      required: [number, url, opened]
+
+  - id: build_loop
+    depends_on: [push_tests]
     loop_group:
       max_iterations: 5
       on_exhausted: fail
@@ -597,7 +645,8 @@ nodes:
               with its reason in tests/changes.md, as $pack.output.engineering and
               $pack.output.tests_format say; never to get green while its example still
               asks for what failed. Meet every rule of docs/requirements/ held by `verify:
-              review` as its `how` says. $pack.output.engineering says how, and what done is:
+              review` as its `how` says. Never amend, rebase or reset a commit: every commit
+              is on GitHub as soon as it is made. $pack.output.engineering says how, and what done is:
               `bash $pack.output.validate` passing at the head. When a requirement or a
               decision cannot be met as written, stop and say which and why.
             pull_request: "$LOOP_PREV.decide.output.pr"
@@ -693,3 +742,12 @@ nodes:
     trigger_rule: all_done
     script: labels
     runtime: bun
+
+  # The hook of push_on_commit leaves with the run, however it ended: the checkout may
+  # outlive the run's artifacts, where the hooks are.
+  - id: unhook
+    depends_on: [labels]
+    trigger_rule: all_done
+    bash: |
+      git config --worktree --unset core.hooksPath 2>/dev/null || true
+      echo "the run's push-on-commit hook is taken away"
