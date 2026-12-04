@@ -739,7 +739,11 @@ nodes:
             `$PACK_DIR/.shared/docs/requirements-format.md`. The questions this work's requirements answer:
             `docs/requirements/$INPUTS.feature.questions.yaml`, made for it by the lenses.
             What was learnt about the brief's material:
-            `docs/requirements/$INPUTS.feature.parts.md`. The architecture, which no rule
+            `docs/requirements/$INPUTS.feature.parts.md`. The product's rules,
+            `docs/requirements/plan/rules.md` when it exists: this feature holds those that
+            apply to what it covers, each as a rule of this file (an example where a browser
+            can check it, `verify: review` where it cannot), and leaves the others alone. The
+            architecture, which no rule
             may contradict and whose `tests.yaml` fixes the one environment every example
             runs in and the feature's budget: `docs/architecture/`.
 

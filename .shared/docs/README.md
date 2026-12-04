@@ -6,18 +6,34 @@ They are technology-neutral: nothing here names a language, framework or product
 
 | Workflow | Started by | Does | Ends with (outcome) |
 |---|---|---|---|
-| `bdd-requirements` | the label `bdd-requirements` on an issue holding the brief | gathers the architecture and every feature's requirements with the product owner and the architect; writes them into that issue (the product ticket) | `ready` |
-| `bdd-split` | `bdd-requirements` ending `ready`, or a `bdd-ship` it filed ending `merged` | files **only the next** sprint ticket: the foundation first while the repository lacks the quality files, then one or two features; fails, saying why on the product ticket, when a sprint is already open | `filed`, `complete` |
-| `bdd-ship` | the `bdd-split` run that filed its ticket | triage, apply the ticket's deltas to `docs/`, tests, code, simplify, review, merge | `merged`, `blocked` |
+| `bdd-requirements` | the label `bdd-requirements` on an issue holding the brief | level 1, once per product and short: learns what the brief points to (product.parts.md) and splits the product into features by the split principles below, with the rules every feature holds (plan/rules.md), the product owner approving the list; writes them into that issue (the product ticket). No architecture, no feature's requirements | `ready` |
+| `bdd-split` | `bdd-requirements` ending `ready`, or a `bdd-ship` it filed ending `merged` | the router: files **only the next** sprint ticket: the foundation with the first feature while the repository lacks the quality files, then up to three features in the list's order whose dependencies are delivered or earlier in the sprint; fails, saying why on the product ticket, when a sprint is already open | `filed`, `complete` |
+| `bdd-sprint-requirements` | the `bdd-split` run that filed its ticket | level 2, just before the sprint is built: the architecture the sprint needs with the architect (the whole foundation for the first sprint; later only what `docs/architecture/` on the default branch does not decide, no interview when nothing is open), then each feature's requirements with the product owner; publishes what it changed against the default branch into the sprint ticket | `ready` |
+| `bdd-ship` | the `bdd-sprint-requirements` run of its ticket | triage, apply the ticket's deltas to `docs/`, tests, code, simplify, review, merge | `merged`, `blocked` |
 
 Internal blocks, never started by hand: `bdd-architecture` (included by
-`bdd-requirements`) and `bdd-requirements-feature` (one child run per feature).
+`bdd-sprint-requirements`) and `bdd-requirements-feature` (one child run per feature).
 
 The chain closes through Archon's run-ended bindings on linked items: a sprint ticket's
-item is `part_of` the product ticket's item; `bdd-split` ending `filed` starts `bdd-ship`
-on the sprint item; `bdd-ship` ending `merged` starts `bdd-split` on the product item.
+item is `part_of` the product ticket's item; `bdd-split` ending `filed` starts
+`bdd-sprint-requirements` on the sprint item; that ending `ready` starts `bdd-ship` on the
+same item; `bdd-ship` ending `merged` starts `bdd-split` on the product item. Sprints go one
+after another: the next sprint's requirements are gathered after the previous one merged.
 The chain stops when `bdd-split` ends `complete` (no feature left) or a sprint does not
 merge.
+
+### Splitting into features (bdd-requirements)
+
+A feature is a vertical slice a user can see working on its own, never a layer. The first is
+the foundation: one complete page, deployed, with its edit-publish-render loop and the frame
+every page shares. Then the brief's priorities, after real dependencies only (a preferred
+order is no dependency). Each feature can be shown alone: its main links lead to working
+pages. Every behaviour has one owning feature; qualities every page needs (speed, search
+engines and AI crawlers, accessibility, screen sizes, fidelity to a source, fixing a source's
+faults) are rules in `plan/rules.md` that every feature's requirements hold from the first on,
+not features; only a quality with its own deliverable (a sitemap, an API or MCP endpoint) is
+one. Sizes similar, within a feature's caps. No product decision is made while splitting.
+(Chosen by a blind comparison of four ways to split, two runs each, on 4 Dec 2026.)
 
 ## The target repository
 
@@ -50,10 +66,14 @@ but are not frozen: the code may correct a wrong test, with its reason in
 `tests/changes.md` (`<pack>/.shared/docs/tests-format.md`, "After the code"), which the history
 gate holds it to and the review judges.
 
-**Requirements grow by sprint.** The product ticket carries every feature's requirements.
-A sprint ticket carries only its own features' requirements; after it merges they are in
-`docs/requirements/`. `docs/` is the truth for everything delivered; the product ticket is
-the transport for what is not delivered yet.
+**Requirements grow by sprint.** The product ticket carries only the product's split (the
+feature list, its rules, the brief and what was learnt). A sprint ticket carries what its
+requirements stage settled: its features' requirements and the architecture it added or
+changed (all of it for the foundation), with the product's files the default branch lacks;
+after it merges they are in `docs/`. `docs/` is the truth for everything delivered; a ticket
+is the transport for what is not delivered yet. The architecture's catalogue grows sprint by
+sprint: each sprint's questions are numbered after the earlier ones and carry its number. A
+sprint ticket cannot remove a file: a requirements run that deleted one stops at publish.
 
 ## Tickets
 
@@ -79,10 +99,11 @@ changed (`<pack>/.shared/gates/delta.py <base> <delta> <result>`).
 
 ### Saving as it goes
 
-`bdd-requirements` saves its work into the product ticket as soon as each piece exists, so
-a run stopped anywhere (cancelled, crashed, the server restarted, the checkout lost) is
-continued by the next run instead of starting over (`<pack>/.shared/scripts/checkpoint.ts`,
-`bdd-requirements/scripts/restore.ts`).
+`bdd-requirements` (into the product ticket) and `bdd-sprint-requirements` (into the sprint
+ticket) save their work as soon as each piece exists, so a run stopped anywhere (cancelled or
+abandoned, crashed, the server restarted, the checkout lost) is continued by the next run
+instead of starting over (`<pack>/.shared/scripts/checkpoint.ts` and `restore.ts`). A run
+paused at a question is stopped with `archon workflow abandon`, not `cancel`.
 
 - **What is saved, when:** the learnt parts; the approved feature list; the architecture's
   catalogue, each architect's answer as soon as it is recorded, the drafts after each review,

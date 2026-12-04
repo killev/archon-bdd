@@ -5,7 +5,8 @@
  * the next one instead of starting over. With `stage`, that stage is added to the manifest's
  * progress: the next run skips it. The product brief always goes with it, so the next run can
  * tell whether the brief changed. A file the manifest lists that is gone from the checkout was
- * deleted by the run and leaves the manifest. Refuses a ticket already published in full.
+ * deleted by the run and leaves the manifest. A ticket published before (a sprint's, as
+ * bdd-split filed it) reads `complete: false` while the run saves into it, until it publishes.
  *
  * A save without a stage never fails the run: a forge error is reported and the next save
  * carries the same files. A save with a stage fails the run when it cannot be written, so a
@@ -42,9 +43,6 @@ function section(path: string): Section {
 function main(): void {
   const issue = thisIssue();
   const before = manifestFull(retriedRead(() => viewIssue(issue).body));
-  if (before !== null && before.complete) {
-    throw new Error(`issue ${issue.number} is published in full already; nothing is saved into it`);
-  }
   const given = input('paths').trim();
   const files = (given === '' ? changedFiles() : given.split(/\s+/).filter(path => existsSync(path))).filter(
     path => !path.startsWith('.archon/')

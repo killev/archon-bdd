@@ -1,0 +1,179 @@
+name: bdd-sprint-requirements
+description: |
+  The requirements of one sprint, gathered just before it is built, on the sprint ticket
+  bdd-split filed (its marker names the product and the sprint's one to three features).
+  First the architecture this sprint needs, with the architect (the bdd-architecture block):
+  the foundation sprint settles the foundation; a later sprint only what
+  docs/architecture/ on the default branch does not decide yet, and asks nothing when it
+  decides everything. Then one bdd-requirements-feature child run per feature of the sprint,
+  with the product owner, each holding the product's rules (docs/requirements/plan/rules.md).
+  The run saves into the sprint ticket as it goes and continues what an earlier run saved. A
+  last script check refuses files that do not pass the gates; a script publishes what the run
+  changed against the default branch into the sprint ticket, in the form bdd-ship takes. Ends
+  `ready`; a run-ended binding starts bdd-ship on the sprint.
+
+  Use when: bdd-split ends `filed` (run-ended binding, on the sprint's item).
+  NOT for: the product's split into features (bdd-requirements), or building (bdd-ship).
+
+inputs:
+  number:
+    default: ""
+    description: The sprint issue's number, when the run is on no item `issue-<n>`.
+  repo_host:
+    default: ""
+    description: The forge host; empty reads it from the checkout's remote.
+  repo_path:
+    default: ""
+    description: The owner/name path; empty reads it from the checkout's remote.
+  redo:
+    default: ""
+    description: Stages to do again although the ticket saves them as done (architecture, or feature ids; spaces or commas).
+  reset:
+    default: ""
+    description: "`true` sets the work saved in the sprint ticket aside and starts the sprint's requirements over."
+
+returns: { node: publish, outcome: outcome }
+
+model: ['@bdd-writer', large]
+
+nodes:
+  - id: facts
+    script: facts
+    runtime: bun
+    output_format:
+      type: object
+      properties:
+        number: { type: integer }
+        product: { type: integer }
+        features: { type: array, items: { type: string } }
+        foundation: { type: boolean }
+      required: [number, product, features, foundation]
+
+  # What an earlier run saved into the sprint ticket (and, for the foundation, the product's
+  # files bdd-split packed into it), written back into the checkout.
+  - id: restore
+    depends_on: [facts]
+    script: restore
+    runtime: bun
+    output_format:
+      type: object
+      properties:
+        restored: { type: boolean }
+        why: { type: string }
+        files: { type: integer }
+        learnt: { type: boolean }
+        features: { type: boolean }
+        architecture: { type: boolean }
+        done: { type: array, items: { type: string } }
+      required: [restored, why, files, learnt, features, architecture, done]
+
+  # The sprint's features with their scopes, from the product's feature list.
+  - id: scopes
+    depends_on: [restore]
+    bash: |
+      v=$facts.output.features; export SPRINT="$v"
+      python3 - <<'PY'
+      import json, os, sys, yaml
+      items = (yaml.safe_load(open("docs/requirements/plan/features.yaml")) or {}).get("features") or []
+      by = {f["id"]: f for f in items}
+      ids = json.loads(os.environ["SPRINT"])
+      missing = [i for i in ids if i not in by]
+      if missing:
+          sys.exit(f"the feature list has no {', '.join(missing)}")
+      print(json.dumps({"ids": ids, "text": "\n".join(f"{i}: {by[i]['scope']}" for i in ids)}))
+      PY
+    output_format:
+      type: object
+      properties:
+        ids: { type: array, items: { type: string } }
+        text: { type: string }
+      required: [ids, text]
+
+  # The architecture this sprint needs, with the architect.
+  - id: architecture
+    depends_on: [scopes]
+    when: "$restore.output.architecture != 'true'"
+    include: bdd-architecture
+    with:
+      features: { from: "$scopes.output.text" }
+      number: { from: "$facts.output.number" }
+
+  - id: save_architecture
+    depends_on: [architecture]
+    script: checkpoint
+    runtime: bun
+    with:
+      stage: architecture
+      paths: ""
+      number: { from: "$facts.output.number" }
+
+  # The sprint's features whose requirements are not done yet. A feature saved as done whose
+  # files no longer pass its gates is done again (its run continues from its files).
+  - id: todo
+    depends_on: [restore, scopes]
+    bash: |
+      v=$scopes.output.ids; export IDS="$v"
+      v=$restore.output.done; export DONE="$v"
+      python3 - <<'PY'
+      import json, os, subprocess
+      gates = os.path.join(os.environ["PACK_DIR"], ".shared/gates")
+      def passes(f):
+          y = f"docs/requirements/{f}.yaml"
+          return os.path.exists(y) and all(
+              subprocess.run(["python3", f"{gates}/{g}", y], capture_output=True).returncode == 0
+              for g in ("requirements.py", "feasibility.py"))
+      done = {f for f in json.loads(os.environ.get("DONE") or "[]") if passes(f)}
+      print(json.dumps([i for i in json.loads(os.environ["IDS"]) if i not in done]))
+      PY
+
+  # One child run per feature of the sprint, one after another, in this run's checkout. Each
+  # pauses for the product owner on its own run id and saves into the sprint ticket.
+  - id: features_each
+    depends_on: [restore, todo, save_architecture]
+    trigger_rule: none_failed_min_one_success
+    workflow: bdd-requirements-feature
+    isolation: inherit
+    with:
+      number: { from: "$facts.output.number" }
+    fan_out:
+      items: "$todo.output"
+      as: feature
+      max_parallel: 1
+      join: all_success
+
+  # The last check, by script alone: the architecture and every feature pass their gates and
+  # every feature fits a sprint and its budget.
+  - id: final_check
+    depends_on: [features_each]
+    bash: |
+      set -e
+      python3 $PACK_DIR/.shared/gates/architecture.py
+      python3 $PACK_DIR/.shared/gates/requirements.py
+      python3 $PACK_DIR/.shared/gates/feasibility.py
+
+  - id: publish
+    depends_on: [final_check]
+    script: publish
+    runtime: bun
+    with:
+      features: { from: "$scopes.output.ids" }
+    output_format:
+      type: object
+      properties:
+        outcome: { type: string, enum: [ready] }
+        number: { type: integer }
+        sections: { type: integer }
+        features: { type: integer }
+      required: [outcome, number, sections, features]
+
+  # The sprint ticket's labels and, when the run stopped, a comment for people.
+  - id: labels
+    depends_on: [publish]
+    trigger_rule: all_done
+    script: labels
+    runtime: bun
+    output_format:
+      type: object
+      properties:
+        published: { type: boolean }
+      required: [published]

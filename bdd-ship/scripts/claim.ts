@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path';
 import { artifactsDir, emit, refuse } from 'archon:script';
 import { viewIssue } from '../../.shared/issue.ts';
 import { ensureLabels, setLabels } from '../../.bdd/labels.ts';
-import { read, thisIssue } from '../../.bdd/tickets.ts';
+import { manifestFull, read, thisIssue } from '../../.bdd/tickets.ts';
 
 function put(path: string, content: string | Uint8Array): void {
   mkdirSync(dirname(path), { recursive: true });
@@ -26,6 +26,13 @@ function main(): void {
   if (view.state !== 'open') throw new Error(`sprint issue ${sprint.number} is closed`);
   const marker = /^<!-- bdd:sprint (\d+) (\S+) -->/.exec(view.body);
   if (marker === null) throw new Error(`issue ${sprint.number} is no sprint: its body does not begin with a bdd:sprint marker`);
+  // Its requirements must be published (bdd-sprint-requirements: progress `requirements`); a
+  // sprint ticket from before that stage (no progress at all) carried them when it was filed.
+  const manifest = manifestFull(view.body);
+  const legacy = manifest?.complete === true && manifest.progress.length === 0;
+  if (!legacy && !(manifest?.complete === true && manifest.progress.includes('requirements'))) {
+    throw new Error(`sprint ${sprint.number} carries no published requirements yet (bdd-sprint-requirements gathers them)`);
+  }
   const sections = read(sprint);
   if (sections.length === 0) throw new Error(`sprint ${sprint.number} carries nothing`);
   const art = artifactsDir();

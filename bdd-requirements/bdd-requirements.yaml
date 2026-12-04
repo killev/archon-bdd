@@ -1,19 +1,18 @@
 name: bdd-requirements
 description: |
-  The first stage of the bdd package: from the brief in a product issue to the
-  architecture and every feature's requirements, published back into that issue (the
-  product ticket). A script writes the issue's brief to docs/requirements/product.brief.md;
-  an agent learns what the brief points to; the agent proposes the features and the
-  product owner approves or edits them, round after round; the bdd-architecture block runs
-  the architecture interview with the architect; then one bdd-requirements-feature child run
-  per approved feature, one after another, runs its interview with the product owner. Each
-  feature keeps itself within a sprint and its time budget; a last script check refuses a
-  product whose files do not pass the gates. A script publishes every file the run wrote
-  as marked sections of the product ticket with a sha256 manifest, reads them back, and
-  sets the ticket's labels. Ends `ready`; a run-ended binding starts bdd-split.
+  The first stage of the bdd package, once per product and short: from the brief in a product
+  issue to the product split into features, published back into that issue (the product
+  ticket). A script writes the issue's brief to docs/requirements/product.brief.md; an agent
+  learns what the brief points to (product.parts.md); the agent splits the product into
+  features by the pack's principles and writes the rules every feature holds (plan/rules.md),
+  and the product owner approves or edits the list, round after round. No architecture and no
+  feature's requirements here: each sprint gathers its own (bdd-sprint-requirements). The run
+  saves into the ticket as it goes and continues what an earlier run saved. A script publishes
+  the files as marked sections of the product ticket with a sha256 manifest and sets its
+  labels. Ends `ready`; a run-ended binding starts bdd-split, the router.
 
   Use when: the label `bdd-requirements` is added to an issue whose body is the brief.
-  NOT for: building anything (bdd-split and bdd-ship do).
+  NOT for: building anything, or gathering a feature's requirements (bdd-sprint-requirements).
 
 inputs:
   number:
@@ -49,7 +48,7 @@ nodes:
       required: [number, url, title]
 
   # What an earlier run saved into the ticket, written back into the checkout: the stages it
-  # finished are skipped below, and a feature saved part way is continued by its own run.
+  # finished are skipped below.
   - id: restore
     depends_on: [facts]
     script: restore
@@ -122,10 +121,39 @@ nodes:
 
             $LOOP_PREV.shape.output
 
-            A feature is a vertical slice a user can see work on its own: one or more
-            parts of product.parts.md, never a layer. Keep each small enough for one
-            sprint (`$PACK_DIR/.shared/gates/settings.yaml` caps the rules and examples of a
-            feature). Order them so a feature comes after those it depends on.
+            The features are specified, built and shipped one sprint after another, one to
+            three features a sprint; the first sprint is the foundation. Split by these
+            principles:
+
+            1. A feature is a vertical slice a user (a visitor, an editor, another system)
+               can see working on its own: one or more parts of product.parts.md, never a
+               layer or a technical task.
+            2. The first feature is the foundation: one complete page, deployed, with its
+               edit-publish-render loop and the frame every page shares; the content model
+               and any import only as far as that page needs. No more.
+            3. Then what the brief says matters most, in its order, always after the
+               features a feature really depends on. A preferred order is not a dependency:
+               keep `depends_on` to what cannot work without the other.
+            4. Each feature can be shown working alone: its main links lead to pages that
+               work (a list of cards comes with, or after, the pages the cards open).
+            5. Every behaviour has exactly one owning feature. Qualities every page must have
+               (speed, search engines and AI crawlers, accessibility, the screen sizes,
+               fidelity of look and motion to a source, fixing faults of a source) are not
+               features: write them once in `docs/requirements/plan/rules.md`, one sentence
+               each, as acceptance conditions every feature's requirements hold from the
+               first feature on. Only a quality with its own visible deliverable (a
+               sitemap.xml, a robots.txt, an API or MCP endpoint, an address list kept
+               working) is a feature, and then a small one.
+            6. Find out early what spans the whole product (the addresses that must keep
+               answering, where sources disagree) and check the whole product again at the
+               end.
+            7. Sizes are similar and each fits one sprint (`$PACK_DIR/.shared/gates/settings.yaml`
+               caps the rules and examples of a feature): split a big interaction bundle;
+               do not make a feature of a tiny control.
+            8. Every part of product.parts.md belongs to exactly one feature or to the rules;
+               name the parts each feature covers (`parts`).
+            9. Decide nothing the brief leaves open: no product decision is made while
+               splitting; an open question stays open for the feature's requirements.
 
             Write `docs/requirements/plan/features.yaml`:
 
@@ -134,14 +162,15 @@ nodes:
               - id: counter            # lowercase words joined by hyphens, unique
                 title: "The counter page"
                 scope: "What it covers, in the owner's words where they gave them."
+                parts: ["§4.1"]        # the parts of product.parts.md it covers
                 depends_on: []         # ids of features that must be delivered first
                 estimate: { examples: 30, seconds: 45 }
             ```
 
-            Apply every change the owner asked for, word for word where they gave words.
-            Decide nothing else the brief leaves open. Do not commit. Reply with `table`:
-            the list as a Markdown table (id, title, scope, depends on, estimate) for the
-            owner to approve.
+            and `docs/requirements/plan/rules.md`. Apply every change the owner asked for,
+            word for word where they gave words. Do not commit. Reply with `table`: the list
+            as a Markdown table (id, title, scope, depends on, estimate) for the owner to
+            approve, then the rules as a short list.
 
         - id: shape
           depends_on: [propose]
@@ -170,6 +199,9 @@ nodes:
                         problems.append(f"feature {fid!r} depends on {d!r}, which is no feature")
             if len(set(ids)) != len(ids):
                 problems.append("an id is used twice")
+            import os
+            if not os.path.isfile("docs/requirements/plan/rules.md"):
+                problems.append("no docs/requirements/plan/rules.md: the rules every feature holds")
             seen, order = set(), []
             deps = {f.get("id"): list(f.get("depends_on") or []) for f in items if isinstance(f, dict)}
             while len(order) < len(deps):
@@ -192,8 +224,7 @@ nodes:
 
               Shape check: $shape.output
 
-  # The approved features: their ids in dependency order for the fan-out, and their
-  # scopes as text for the architecture block.
+  # The approved features, in dependency order, for the summary.
   - id: feature_list
     depends_on: [restore, features]
     trigger_rule: none_failed_min_one_success
@@ -237,69 +268,8 @@ nodes:
       stage: features
       paths: ""
 
-  - id: architecture
-    depends_on: [save_features]
-    when: "$restore.output.architecture != 'true'"
-    include: bdd-architecture
-    with:
-      features: { from: "$feature_list.output.text" }
-      number: { from: "$facts.output.number" }
-
-  - id: save_architecture
-    depends_on: [architecture]
-    script: checkpoint
-    runtime: bun
-    with:
-      stage: architecture
-      paths: ""
-
-  # The features whose requirements are not done yet, in dependency order. A feature saved as
-  # done whose files no longer pass its gates is done again (its run continues from its files).
-  - id: todo
-    depends_on: [restore, feature_list]
-    bash: |
-      v=$feature_list.output.ids; export IDS="$v"
-      v=$restore.output.done; export DONE="$v"
-      python3 - <<'PY'
-      import json, os, subprocess
-      gates = os.path.join(os.environ["PACK_DIR"], ".shared/gates")
-      def passes(f):
-          y = f"docs/requirements/{f}.yaml"
-          return os.path.exists(y) and all(
-              subprocess.run(["python3", f"{gates}/{g}", y], capture_output=True).returncode == 0
-              for g in ("requirements.py", "feasibility.py"))
-      done = {f for f in json.loads(os.environ.get("DONE") or "[]") if passes(f)}
-      print(json.dumps([i for i in json.loads(os.environ["IDS"]) if i not in done]))
-      PY
-
-  # One child run per feature, one after another, in this run's checkout. Each pauses
-  # for the product owner on its own run id.
-  - id: features_each
-    depends_on: [restore, todo, save_features, save_architecture]
-    trigger_rule: none_failed_min_one_success
-    workflow: bdd-requirements-feature
-    isolation: inherit
-    with:
-      number: { from: "$facts.output.number" }
-    fan_out:
-      items: "$todo.output"
-      as: feature
-      max_parallel: 1
-      join: all_success
-
-  # The last check, by script alone: every file passes its gate, and every feature fits a
-  # sprint and its budget. A feature keeps itself within budget in its own interview;
-  # this refuses the product when one still does not, naming it.
-  - id: final_check
-    depends_on: [features_each]
-    bash: |
-      set -e
-      python3 $PACK_DIR/.shared/gates/architecture.py
-      python3 $PACK_DIR/.shared/gates/requirements.py
-      python3 $PACK_DIR/.shared/gates/feasibility.py
-
   - id: publish
-    depends_on: [final_check, feature_list]
+    depends_on: [save_features, feature_list]
     script: publish
     runtime: bun
     with:

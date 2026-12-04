@@ -67,7 +67,7 @@ bindings:
         - field: subject.kind
           in: [issue]
     item: { field: subject.number, prefix: issue- }
-  # The product's requirements are ready: file its next sprint.
+  # The product is split into features: the router files its first sprint.
   bdd-split-after-requirements:
     workflow: bdd-split
     resource: bdd-split
@@ -75,16 +75,25 @@ bindings:
     run_ended:
       workflow: bdd-requirements
       outcome: ready
-  # A sprint was filed: ship it, on the sprint's own item. `items` keeps it to the sprint
-  # this run filed: the part_of links of earlier sprints never end.
-  bdd-ship-after-split:
-    workflow: bdd-ship
-    resource: bdd-ship
+  # A sprint was filed: gather its requirements (the architecture it needs and its features'),
+  # on the sprint's own item. `items` keeps it to the sprint this run filed: the part_of links
+  # of earlier sprints never end.
+  bdd-sprint-requirements-after-split:
+    workflow: bdd-sprint-requirements
+    resource: bdd-sprint-requirements
     overlap: queue
     run_ended:
       workflow: bdd-split
       outcome: filed
       linked: { kind: part_of, holder: from, items: /start }
+  # A sprint's requirements are ready: ship it, on the same sprint item.
+  bdd-ship-after-sprint-requirements:
+    workflow: bdd-ship
+    resource: bdd-ship
+    overlap: queue
+    run_ended:
+      workflow: bdd-sprint-requirements
+      outcome: ready
   # A sprint merged: file the next one, on the product it is part of.
   bdd-split-after-ship:
     workflow: bdd-split

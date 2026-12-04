@@ -16,17 +16,19 @@ product ticket carries, at their repository paths.
 - path `complete` when no feature is left; otherwise the first feature, in the order of
   docs/requirements/plan/features.yaml, whose dependencies are all delivered. Before the
   foundation the sprint is the `foundation`: that one feature and every other file of the
-  product ticket. After it (`slice`) the next ready feature joins it when the two together
-  stay within one feature's caps (<pack>/.shared/gates/settings.yaml) and its time budget.
+  product ticket. After it (`slice`) up to two more join it, the next features in that order
+  whose dependencies are delivered or in this sprint before them (up to three in all; each
+  feature keeps its own caps, checked when its requirements are written).
 It exits 1, saying why, when features are left and none of them is ready.
 
 `sections` writes <out_dir>/sections.json, a list of {path, kind, file}, and the files:
-- for each feature, every product file of it (docs/requirements/<feature>.* and
+- for each feature (one to three), every product file of it (docs/requirements/<feature>.* and
   docs/requirements/<feature>.design/);
-- with --foundation, every other file of the product ticket that is no feature's (the
-  architecture, .alint.yml, the linter's files, the product's own documents). After the
-  foundation the default branch is the truth of those: a later sprint carries only its
-  features' files, so nothing delivery changed is undone;
+- with --foundation, every other file of <product_dir> that is no feature's (the product's
+  own documents; the architecture, .alint.yml and the linter's files a sprint's
+  requirements added or changed). bdd-split passes it for every sprint with the product
+  ticket's files, and bdd-sprint-requirements with only what its run changed, so a file the
+  default branch has as it is never goes;
 - a file the default branch has as it is is left out, and so is YAML that differs only
   in formatting. A YAML file is a `delta`: its whole
   content when the default branch lacks it, otherwise only what is added or changed (the
@@ -78,31 +80,6 @@ def lint_files(product):
     return list(((load_yaml(path) or {}).get("lint") or {}).get("config") or [])
 
 
-def caps():
-    settings = load_yaml(os.path.join(HERE, "settings.yaml")) or {}
-    feature = settings.get("feature") or {}
-    return int(feature.get("max_rules", 40)), int(feature.get("max_examples", 120))
-
-
-def suite_budget(product):
-    tests = os.path.join(product, "docs/architecture/tests.yaml")
-    doc = load_yaml(tests) if os.path.isfile(tests) else {}
-    budget = (doc or {}).get("budget") or {}
-    costs = (doc or {}).get("costs") or {}
-    return float(budget.get("suite_seconds", 900)), costs
-
-
-def size(product, feature):
-    """Rules, examples and estimated seconds of a feature's requirements in the product ticket."""
-    path = os.path.join(product, f"docs/requirements/{feature}.yaml")
-    doc = load_yaml(path) if os.path.isfile(path) else {}
-    rules = (doc or {}).get("rules") or []
-    examples = [e for r in rules for e in (r.get("examples") or [])]
-    _, costs = suite_budget(product)
-    seconds = sum(float(costs.get(e.get("kind", "default"), costs.get("default", 1))) for e in examples)
-    return len(rules), len(examples), seconds
-
-
 def choose(product):
     features = product_features(product)
     ids = [f["id"] for f in features]
@@ -121,12 +98,11 @@ def choose(product):
     if not os.path.isfile("docs/frozen.json"):
         return {**out, "path": "foundation", "features": [ready[0]]}
     chosen = [ready[0]]
-    if len(ready) > 1:
-        max_rules, max_examples = caps()
-        budget, _ = suite_budget(product)
-        a, b = size(product, ready[0]), size(product, ready[1])
-        if a[0] + b[0] <= max_rules and a[1] + b[1] <= max_examples and a[2] + b[2] <= budget:
-            chosen.append(ready[1])
+    for i in remaining:
+        if len(chosen) == 3:
+            break
+        if i not in chosen and all(d in delivered or d in chosen for d in deps[i]):
+            chosen.append(i)
     return {**out, "path": "slice", "features": chosen}
 
 
@@ -249,8 +225,8 @@ def main():
         product, out_dir, rest = args[1], args[2], args[3:]
         foundation = "--foundation" in rest
         features = [a for a in rest if a != "--foundation"]
-        if not 1 <= len(features) <= 2:
-            print("a sprint carries one or two features", file=sys.stderr)
+        if not 1 <= len(features) <= 3:
+            print("a sprint carries one to three features", file=sys.stderr)
             return 2
         got = sections(product, out_dir, features, foundation)
         print(json.dumps({"sections": len(got), "paths": [s["path"] for s in got]}))

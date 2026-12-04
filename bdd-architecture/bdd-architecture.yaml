@@ -50,9 +50,12 @@ nodes:
       echo "${n:-0}" > "$ARTIFACTS_DIR/rounds-before"
       echo "the architect's log has ${n:-0} rounds" >&2
       mkdir -p docs/architecture/interview
-      c=false; [ -s docs/architecture/interview/questions.yaml ] && c=true
-      # The interview ended in an earlier run when its review notes were saved.
-      i=false; [ -f docs/architecture/interview/review-notes.json ] && i=true
+      # This sprint's own work only, by its number: the catalogue holds this sprint's questions
+      # (an earlier run of this sprint saved it, and restore wrote it back), and the review
+      # notes saved at the end of this sprint's interview carry its number.
+      export SPRINT="$INPUTS.number"
+      c=$(python3 -c 'import os, yaml; f="docs/architecture/interview/questions.yaml"; print(str(os.path.exists(f) and any(isinstance(q, dict) and str(q.get("sprint", "")) == os.environ["SPRINT"] for q in (yaml.safe_load(open(f)) or []))).lower())')
+      i=$(python3 -c 'import json, os; f="docs/architecture/interview/review-notes.json"; print(str(os.path.exists(f) and str(json.load(open(f)).get("sprint", "")) == os.environ["SPRINT"]).lower())')
       echo "{\"rounds\": ${n:-0}, \"catalogue\": $c, \"interviewed\": $i}"
     output_format:
       type: object
@@ -402,15 +405,18 @@ nodes:
 
   - id: catalogue
     depends_on: [group]
-    # The lens questions as the architecture's own catalogue, Q1, Q2, ..., in the order
-    # they were asked: a group where its first question stood, carrying its questions
-    # word for word, and every other question as its lens asked it, so none is lost;
-    # refused when a group names a question in another group or one that was not asked.
-    # A group with a question only the architect can decide has no default.
+    # The lens questions as the architecture's own catalogue, in the order they were asked:
+    # a group where its first question stood, carrying its questions word for word, and every
+    # other question as its lens asked it, so none is lost; refused when a group names a
+    # question in another group or one that was not asked. A group with a question only the
+    # architect can decide has no default. The catalogue grows sprint by sprint: earlier
+    # sprints' questions stay (their decisions settle them), and this sprint's are numbered
+    # after the highest of them and carry the sprint's number (`sprint`).
     bash: |
       set -e
       grouped=$group.output
       export GROUPED="$grouped"
+      export SPRINT="$INPUTS.number"
       python3 - "docs/architecture/interview" <<'PY'
       import json, os, sys, yaml
       base = sys.argv[1]
@@ -441,10 +447,15 @@ nodes:
                               "default": None if open_ else g["default"],
                               "standard": None if open_ else g["standard"],
                               "lens_asks": [by[i]["ask"] for i in g["from"]]})
-      out = [{"id": f"Q{n}", "from": e["from"], "lenses": sorted({by[i]["lens"] for i in e["from"]}),
+      sprint = os.environ.get("SPRINT", "")
+      path = base + "/questions.yaml"
+      earlier = [q for q in ((yaml.safe_load(open(path)) or []) if os.path.exists(path) else [])
+                 if isinstance(q, dict) and str(q.get("sprint", "")) != sprint]
+      top = max([int(str(q["id"])[1:]) for q in earlier if str(q.get("id", "")).startswith("Q") and str(q["id"])[1:].isdigit()] or [0])
+      new = [{"id": f"Q{top + n}", "sprint": sprint, "from": e["from"], "lenses": sorted({by[i]["lens"] for i in e["from"]}),
               **{k: v for k, v in e.items() if k != "from"}} for n, e in enumerate(entries, 1)]
-      yaml.safe_dump(out, open(base + "/questions.yaml", "w"), allow_unicode=True, sort_keys=False, width=100)
-      print(f"{len(asked)} lens questions in {len(out)} questions")
+      yaml.safe_dump(earlier + new, open(path, "w"), allow_unicode=True, sort_keys=False, width=100)
+      print(f"{len(asked)} lens questions in {len(new)} questions, after {len(earlier)} of earlier sprints")
       PY
 
   - id: save_catalogue
@@ -456,10 +467,22 @@ nodes:
       paths: ""
       number: $INPUTS.number
 
-  - id: interview
+  # How many questions the catalogue holds: a later sprint whose architecture is already decided
+  # (the default branch has it) asks nothing, and its interview does not run. Without an
+  # architecture on the default branch (the foundation) the interview always runs: it writes it.
+  - id: asks
     depends_on: [baseline, catalogue, save_catalogue]
     trigger_rule: none_failed_min_one_success
-    when: "$baseline.output.interviewed != 'true'"
+    bash: |
+      export SPRINT="$INPUTS.number"
+      n=$(python3 -c 'import os, yaml; f="docs/architecture/interview/questions.yaml"; print(sum(1 for q in ((yaml.safe_load(open(f)) or []) if os.path.exists(f) else []) if isinstance(q, dict) and str(q.get("sprint", "")) == os.environ["SPRINT"]))')
+      if [ "$n" = 0 ] && ! git ls-files docs/architecture | grep -q '\.yaml$'; then n=1; fi
+      echo "$n"
+
+  - id: interview
+    depends_on: [baseline, catalogue, save_catalogue, asks]
+    trigger_rule: none_failed_min_one_success
+    when: "$baseline.output.interviewed != 'true' && $asks.output != '0'"
     loop_group:
       # The same loop as bdd-requirements-feature's interview: done when nothing is left
       # to ask the architect and the review found nothing, or after three rounds of
@@ -541,6 +564,13 @@ nodes:
             `docs/requirements/product.parts.md`. The approved features it serves:
 
             $INPUTS.features
+
+            The catalogue grows sprint by sprint: questions with an earlier `sprint` (or none)
+            are settled by the decisions already in docs/architecture/ and stay as they are;
+            this sprint's questions carry `sprint: $INPUTS.number`. An answer in an earlier
+            sprint's rounds (the log's rounds before this run's) answers only the questions of
+            its own round: a `rest:` or `all:` there never answers this sprint's questions,
+            which are asked here unless the brief or a decision already settles them.
 
             The architect's answers so far are in
             `docs/architecture/architecture.owner.md` (the workflow writes it; you never
@@ -699,8 +729,13 @@ nodes:
     bash: |
       set -e
       mkdir -p docs/architecture/interview
-      if [ -s "$ARTIFACTS_DIR/last-review.json" ]; then cp "$ARTIFACTS_DIR/last-review.json" docs/architecture/interview/review-notes.json
-      else echo '{"findings": []}' > docs/architecture/interview/review-notes.json; fi
+      export SPRINT="$INPUTS.number"
+      python3 - <<'PY'
+      import json, os
+      f = os.path.join(os.environ["ARTIFACTS_DIR"], "last-review.json")
+      notes = json.load(open(f)) if os.path.exists(f) and os.path.getsize(f) else {"findings": []}
+      json.dump({"sprint": os.environ["SPRINT"], **notes}, open("docs/architecture/interview/review-notes.json", "w"), indent=1)
+      PY
 
   - id: save_interview
     depends_on: [interviewed]

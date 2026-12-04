@@ -1,15 +1,17 @@
 name: bdd-split
 description: |
-  The bdd package's planner: files only the next sprint of a product, never all of them.
-  A script reads the product ticket and the default branch. While the default branch
-  lacks the quality files (the architecture, .alint.yml, the linter's configuration, how
-  the app starts), the next sprint is the foundation, with the first feature; after it,
-  the next one or two features whose dependencies are delivered and that fit one
-  feature's caps and budget together ($PACK_DIR/.shared/gates/sprint.py, by script alone). The
-  sprint issue carries only what changes on the default branch: new files whole, YAML
-  changes as deltas by id. It is linked as part of the product, and its run-ended binding
-  starts bdd-ship on it. With no feature left the product ticket is closed. A sprint
-  still open fails the run, saying why on the product ticket. Ends `filed` or `complete`.
+  The bdd package's router: files only the next sprint of a product, never all of them. A
+  script reads the product ticket (the product split into features) and the default branch.
+  While the default branch lacks the quality files (the architecture, .alint.yml, the
+  linter's configuration, how the app starts), the next sprint is the foundation, with the
+  first feature only; after it, up to three features in the order of the feature list whose
+  dependencies are delivered or come earlier in the same sprint
+  ($PACK_DIR/.shared/gates/sprint.py, by script alone). The sprint issue carries the product's
+  files the default branch lacks (for the foundation); its marker names its features. It is
+  linked as part of the product, and its run-ended binding starts bdd-sprint-requirements on
+  it, which gathers the sprint's architecture and requirements, then bdd-ship builds it. With
+  no feature left the product ticket is closed. A sprint still open fails the run, saying why
+  on the product ticket. Ends `filed` or `complete`.
 
   Use when: bdd-requirements ends `ready`, or bdd-ship ends `merged` (run-ended bindings).
   NOT for: running by hand on a product whose sprint is open.
@@ -71,7 +73,10 @@ nodes:
       product=$facts.output.product
       dir=$facts.output.sprint
       features=$(python3 -c 'import json, sys; print(" ".join(json.load(open(sys.argv[1]))["features"]))' "$dir.choice.json")
-      flag=$(python3 -c 'import json, sys; print("--foundation" if json.load(open(sys.argv[1]))["path"] == "foundation" else "")' "$dir.choice.json")
+      # The product's files (the feature list, its rules, the brief and what was learnt) go with
+      # every sprint whose default branch lacks them as they are (the foundation; or after the
+      # product changed); the sprint's own requirements are gathered on its ticket.
+      flag=--foundation
       rm -rf "$dir"
       python3 $PACK_DIR/.shared/gates/sprint.py sections "$product" "$dir" $flag $features
     output_format:

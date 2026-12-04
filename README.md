@@ -18,13 +18,14 @@ code.
 
 | Workflow | Started by | Does | Ends |
 |---|---|---|---|
-| `bdd-requirements` | the label `bdd-requirements` on an issue holding the brief | the architecture with the architect, every feature's requirements with the product owner, all published into that issue | `ready` |
-| `bdd-split` | `bdd-requirements` ending `ready`, or a sprint's `bdd-ship` ending `merged` | files only the next sprint issue (the foundation first, then one or two features) | `filed`, `complete` |
-| `bdd-ship` | the `bdd-split` run that filed the sprint | requirements committed and frozen, UI tests written and reviewed, code built, reviewed and validated, merged | `merged` |
+| `bdd-requirements` | the label `bdd-requirements` on an issue holding the brief | once per product, short: learns what the brief points to and splits the product into features (and the rules every feature holds) with the product owner, published into that issue | `ready` |
+| `bdd-split` | `bdd-requirements` ending `ready`, or a sprint's `bdd-ship` ending `merged` | the router: files only the next sprint issue (the foundation with the first feature, then up to three features) | `filed`, `complete` |
+| `bdd-sprint-requirements` | the `bdd-split` run that filed the sprint | the architecture this sprint needs with the architect, then its features' requirements with the product owner, published into the sprint issue | `ready` |
+| `bdd-ship` | the `bdd-sprint-requirements` run of the sprint | requirements committed and frozen, UI tests written and reviewed, code built, reviewed and validated, merged | `merged` |
 | `bdd-validate` | a person | runs the gates on a project's checkout | |
 
 `bdd-requirements-feature` (one child run per feature) and `bdd-architecture` are parts of
-`bdd-requirements`. The package's own specification is
+`bdd-sprint-requirements`. The package's own specification is
 [.shared/docs/README.md](.shared/docs/README.md); the formats of the requirements, the
 architecture and the tests are beside it, and [engineering.md](.shared/docs/engineering.md)
 says what done is.

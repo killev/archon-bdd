@@ -6,7 +6,8 @@
  * sprint.py packed (the features' requirements, and the quality files a foundation sprint
  * brings or a later one changes), the labels `bdd-sprint` (and `bdd-foundation`), and a
  * `part_of` link from its item to the product's, which the run-ended binding follows to
- * start bdd-ship on it. The product ticket then reads `bdd-in-delivery`.
+ * start bdd-sprint-requirements on it (its architecture and requirements are gathered there,
+ * then bdd-ship builds it). The product ticket then reads `bdd-in-delivery`.
  */
 
 import { readFileSync } from 'node:fs';
@@ -60,7 +61,9 @@ function main(): void {
     .join('\n\n');
   ensureLabels(product.repo);
   const sprint = createIssue(product.repo, title, body, marker).issue;
-  publishSections(sprint, sections);
+  // `filed`: its requirements are still to be gathered (bdd-sprint-requirements); bdd-ship
+  // takes the sprint only once they are published (`requirements`).
+  publishSections(sprint, sections, { progress: ['filed'] });
   setLabels(sprint, foundation ? ['bdd-sprint', 'bdd-foundation'] : ['bdd-sprint'], []);
   upsertComment(
     { kind: 'issue', ref: product },

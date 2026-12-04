@@ -51,8 +51,8 @@ function main(): void {
     SUMMARY_MARKER,
     [
       SUMMARY_MARKER,
-      '## bdd: the requirements are ready',
-      `The architecture and the requirements of ${features.length} feature(s) are below, ${files.length} file(s) in all. bdd-split files the next sprint from them.`,
+      '## bdd: the product is split into features',
+      `${features.length} feature(s), and the rules every feature holds (docs/requirements/plan/rules.md); ${files.length} file(s) below. bdd-split files the sprints one after another, and each sprint gathers its architecture and its features' requirements before it is built.`,
       '| Feature | What | Depends on |\n|---|---|---|\n' + rows.join('\n'),
     ].join('\n\n')
   );

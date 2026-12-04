@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Two levels of requirements and a router. `bdd-requirements` is level 1, once per product and
+  short: it learns what the brief points to and splits the product into features by the split
+  principles (chosen by a blind comparison of four ways to split), with the rules every
+  feature holds in `plan/rules.md`; no architecture, no feature's requirements. `bdd-split` is
+  the router: the foundation with the first feature, then up to three features a sprint in the
+  list's order (dependencies inside a sprint allowed; no fitting by measured size). A new
+  stage, `bdd-sprint-requirements`, gathers on each sprint ticket, just before it is built, the
+  architecture the sprint needs (the whole foundation first; later only what is not decided,
+  no interview when nothing is open) and its features' requirements, and publishes them into
+  the sprint ticket in the form `bdd-ship` takes. Bindings: label -> requirements -> split ->
+  sprint requirements -> ship -> split. `bdd-ship` refuses a sprint whose requirements are not
+  published. Saving and continuing work on both tickets; restore applies a sprint ticket's
+  deltas. Proven model-free by `fakes/router/run.py` (the whole chain, two sprints).
 - A stopped `bdd-requirements` run is continued, not started over (spec: `.shared/docs/README.md`,
   "Saving as it goes"). Each piece is saved into the product ticket as soon as it exists (the
   learnt parts, the approved feature list, the architecture's and each feature's catalogue,

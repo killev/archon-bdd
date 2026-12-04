@@ -13,7 +13,8 @@ description: |
   only at the head that passed the full validation, not behind the default branch, then
   closes the sprint. Ends `merged`; a run-ended binding starts bdd-split on the product.
 
-  Use when: bdd-split ends `filed` (a run-ended binding on the linked sprint item).
+  Use when: bdd-sprint-requirements ends `ready` on the sprint (a run-ended binding on the
+  sprint item), after it gathered the sprint's architecture and requirements.
   NOT for: running by hand on an issue that is no sprint.
 
 inputs:
@@ -69,10 +70,12 @@ nodes:
     with:
       target: >-
         The sprint issue $claim.output.url ("$claim.output.title"). Its work order is the
-        files its comments carry, now unpacked in this checkout: the requirements of its
-        features under docs/requirements/ and, for a foundation sprint, the architecture
-        under docs/architecture/ with the rules of .alint.yml. The product owner and the
-        architect already approved them. The order of the work is fixed by
+        files its comments carry, unpacked in this checkout (whole files written; YAML
+        changes as deltas, merged into docs/ by the next step): the requirements of its
+        features under docs/requirements/ and the architecture this sprint settled under
+        docs/architecture/ with the rules of .alint.yml (all of it for the foundation; for a
+        later sprint, what it added or changed). The product owner and the architect
+        already approved them. The order of the work is fixed by
         $pack.output.engineering: requirements, then UI tests, then code. Judge only whether
         this work fits the current repository and can start; do not ask for more than it
         carries.
