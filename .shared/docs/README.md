@@ -77,6 +77,41 @@ A delta is merged into its file by an agent; `delta.py` then checks the merge: e
 entry of the delta is in the result exactly, every removed id is gone, and nothing else
 changed (`<pack>/.shared/gates/delta.py <base> <delta> <result>`).
 
+### Saving as it goes
+
+`bdd-requirements` saves its work into the product ticket as soon as each piece exists, so
+a run stopped anywhere (cancelled, crashed, the server restarted, the checkout lost) is
+continued by the next run instead of starting over (`<pack>/.shared/scripts/checkpoint.ts`,
+`bdd-requirements/scripts/restore.ts`).
+
+- **What is saved, when:** the learnt parts; the approved feature list; the architecture's
+  catalogue, each architect's answer as soon as it is recorded, the drafts after each review,
+  the end of its interview; for each feature the same, then the feature as done. Each save
+  publishes every file the run added or changed, `bdd:file`, cumulatively: the manifest keeps
+  what it already carries, a file whose sha256 it holds is not written again, and a file the
+  run deleted leaves it.
+- **The manifest** says `complete: false` and lists the stages saved as done in `progress`
+  (`learn`, `features`, `architecture`, `feature:<id>`) until the final publish marks it
+  `complete: true` (its last write). Only a complete manifest is published requirements:
+  `facts` refuses a new gathering on it, `labels` and `bdd-split` read only it. A manifest
+  from before these fields is complete.
+- **Atomic:** a changed file is written into the slot (`slot a|b` in its marker) the manifest
+  does not name, then the manifest switches, so a save stopped half way leaves the saved
+  version whole. A reader picks among duplicate comments of a marker by the manifest's sha256.
+- **Continuing:** `restore` writes the saved files back and the stages saved as done are
+  skipped; a feature or the architecture saved part way continues from its catalogue (the
+  lenses do not run again), its owner's log (new rounds are numbered after the highest saved
+  one) and its drafts, or goes straight to its gate when its interview had ended. A feature
+  saved as done whose files no longer pass its gates is done again.
+- **The brief changed** since the work was saved: the run stops and says on the ticket how to
+  go on: put the saved brief back to continue, or start over with the input `reset=true` (or
+  by deleting the manifest section). Input `redo` names stages to do again although saved.
+- **Not saved:** the feature-list rounds before approval (a stop there asks the owner again
+  for that list), and an answer in the seconds between the owner giving it and the next
+  round recording it.
+- **Saves without a stage never fail the run** (the next save carries the same files); a save
+  that marks a stage done fails the run when it cannot be written.
+
 ## Labels
 
 | Label | On | Means |

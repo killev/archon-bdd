@@ -25,6 +25,9 @@ inputs:
   features:
     default: ""
     description: The approved features, one per line with its scope; the architecture serves them.
+  number:
+    default: ""
+    description: The product issue's number, for saving into it as the block goes (the including run's item names it otherwise).
 
 returns: { node: result }
 
@@ -32,20 +35,36 @@ model: ['@bdd-writer', large]
 
 nodes:
   # The owner's log as it stands before any agent runs: the gate later holds the log to
-  # what the workflow itself wrote, and to nothing an agent could have added before.
+  # what the workflow itself wrote, and to nothing an agent could have added before. A log,
+  # a catalogue and drafts an earlier run saved into the ticket (restored by the including
+  # run) are continued: the lenses do not run again when the catalogue is there.
   - id: baseline
     bash: |
       set -e
       f="docs/architecture/architecture.owner.md"
       n=0
-      if [ -f "$f" ]; then cp "$f" "$ARTIFACTS_DIR/owner.md"; n=$(grep -c '^## Round' "$f" || true); fi
+      # The highest round number in the log, not the count of rounds: a round that asked nothing
+      # has no heading, so the numbers have gaps.
+      if [ -f "$f" ]; then cp "$f" "$ARTIFACTS_DIR/owner.md"; n=$(sed -n 's/^## Round \([0-9][0-9]*\)$/\1/p' "$f" | sort -n | tail -1); fi
       # This run's rounds are numbered after the log's, so an answer never meets an old heading.
       echo "${n:-0}" > "$ARTIFACTS_DIR/rounds-before"
-      echo "the architect's log has ${n:-0} rounds"
+      echo "the architect's log has ${n:-0} rounds" >&2
       mkdir -p docs/architecture/interview
+      c=false; [ -s docs/architecture/interview/questions.yaml ] && c=true
+      # The interview ended in an earlier run when its review notes were saved.
+      i=false; [ -f docs/architecture/interview/review-notes.json ] && i=true
+      echo "{\"rounds\": ${n:-0}, \"catalogue\": $c, \"interviewed\": $i}"
+    output_format:
+      type: object
+      properties:
+        rounds: { type: integer }
+        catalogue: { type: boolean }
+        interviewed: { type: boolean }
+      required: [rounds, catalogue, interviewed]
 
   - id: route
     depends_on: [baseline]
+    when: "$baseline.output.catalogue != 'true'"
     model: ['@bdd-fast', medium]
     output_format:
       type: object
@@ -428,8 +447,19 @@ nodes:
       print(f"{len(asked)} lens questions in {len(out)} questions")
       PY
 
-  - id: interview
+  - id: save_catalogue
     depends_on: [catalogue]
+    script: checkpoint
+    runtime: bun
+    with:
+      stage: ""
+      paths: ""
+      number: $INPUTS.number
+
+  - id: interview
+    depends_on: [baseline, catalogue, save_catalogue]
+    trigger_rule: none_failed_min_one_success
+    when: "$baseline.output.interviewed != 'true'"
     loop_group:
       # The same loop as bdd-requirements-feature's interview: done when nothing is left
       # to ask the architect and the review found nothing, or after three rounds of
@@ -482,6 +512,16 @@ nodes:
             else
               echo "nothing to record"
             fi
+
+        # The architect's answer is saved into the ticket at once, beside the writer's pass.
+        - id: save_answer
+          depends_on: [record]
+          script: checkpoint
+          runtime: bun
+          with:
+            stage: ""
+            paths: docs/architecture/architecture.owner.md
+            number: $INPUTS.number
 
         - id: write
           depends_on: [record]
@@ -616,6 +656,16 @@ nodes:
             when no one but the architect can settle it; otherwise `writer`. No findings
             is a valid result.
 
+        # The round's drafts, saved once the review has read them.
+        - id: save_round
+          depends_on: [review, save_answer]
+          script: checkpoint
+          runtime: bun
+          with:
+            stage: ""
+            paths: ""
+            number: $INPUTS.number
+
         - id: tally
           depends_on: [review]
           # How many rounds have asked the architect nothing, this one included. Worked
@@ -630,7 +680,7 @@ nodes:
 
         - id: ask
           # After review too, so the group's output stays the review.
-          depends_on: [review, tally]
+          depends_on: [review, tally, save_round]
           when: "$write.output.ask == 'true'"
           wait:
             form: message
@@ -642,11 +692,31 @@ nodes:
 
               $write.output.questions
 
+  # The interview is over: its last review is kept as notes and saved, so a run continued after
+  # this point goes straight to the gate.
+  - id: interviewed
+    depends_on: [interview]
+    bash: |
+      set -e
+      mkdir -p docs/architecture/interview
+      if [ -s "$ARTIFACTS_DIR/last-review.json" ]; then cp "$ARTIFACTS_DIR/last-review.json" docs/architecture/interview/review-notes.json
+      else echo '{"findings": []}' > docs/architecture/interview/review-notes.json; fi
+
+  - id: save_interview
+    depends_on: [interviewed]
+    script: checkpoint
+    runtime: bun
+    with:
+      stage: ""
+      paths: ""
+      number: $INPUTS.number
+
   # The gate, the hard part: $PACK_DIR/.shared/gates/architecture.py and the architect's log as the
   # workflow wrote it, nothing else. The writer fixes exactly what it reports, at most
   # three times; a gate still failing fails the run, and nothing is published.
   - id: gate
-    depends_on: [interview]
+    depends_on: [baseline, interview, save_interview]
+    trigger_rule: none_failed_min_one_success
     loop_group:
       max_iterations: 3
       until_bash: |

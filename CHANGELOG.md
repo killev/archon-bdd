@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- A stopped `bdd-requirements` run is continued, not started over (spec: `.shared/docs/README.md`,
+  "Saving as it goes"). Each piece is saved into the product ticket as soon as it exists (the
+  learnt parts, the approved feature list, the architecture's and each feature's catalogue,
+  every owner's answer, the drafts after each review, the end of each interview, each feature
+  as done) by `.shared/scripts/checkpoint.ts`; `restore` writes them back at the next start and
+  the stages saved as done are skipped. Saves are cumulative and atomic (two slots per file, the
+  manifest switched last); the manifest says `complete: false` and lists `progress` until the
+  final publish, whose last write marks it complete; only a complete manifest is published
+  requirements for `facts`, `labels` and `bdd-split`. A changed brief stops the run with what
+  to do on the ticket (`reset=true` starts over); `redo` names stages to do again; a feature
+  saved as done that fails its gates is done again. Proven model-free (`fakes/req/resume.py`).
 - First version as an installable pack: the workflows, the gates (`.shared/gates/`), the
   formats and engineering rules (`.shared/docs/`) and the review policies in one pack; a
   project holds only its product. `bdd-validate` runs the gates on a project by hand.

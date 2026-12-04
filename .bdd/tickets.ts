@@ -9,6 +9,13 @@
  * change in a file. The manifest lists every section the ticket carries now, with its part
  * count and the sha256 of its content (the decoded bytes for `file64`), so a reader takes
  * exactly the parts of this publication and refuses a ticket that does not match.
+ *
+ * A product ticket is also where a run saves its work as it goes (the pack's
+ * .shared/docs/README.md, "Saving as it goes"): a cumulative publish adds or replaces only
+ * the sections it is given, keeps the others, and writes no comment whose content the
+ * manifest already holds. The manifest then says `complete: false` and lists the stages
+ * saved so far in `progress`, until the run publishes in full (`complete: true`). A manifest
+ * written before these fields existed is complete.
  */
 
 import { createHash } from 'node:crypto';
@@ -30,6 +37,32 @@ export interface Entry {
   readonly kind: Kind;
   readonly parts: number;
   readonly sha256: string;
+  /**
+   * A cumulative publish writes a changed file into the slot the manifest does not name, then
+   * switches the manifest: a publish stopped half way leaves the published version whole.
+   * Absent on sections written before slots existed (and by a non-cumulative publish).
+   */
+  readonly slot?: 'a' | 'b';
+}
+
+/** The manifest at the end of a ticket's body. */
+export interface Manifest {
+  readonly entries: readonly Entry[];
+  /** True once a run published the ticket in full; false while a run is still saving into it. */
+  readonly complete: boolean;
+  /** The stages saved so far, such as `learn`, `features`, `architecture`, `feature:<id>`. */
+  readonly progress: readonly string[];
+}
+
+export interface PublishOptions {
+  /** Keep the manifest's other sections, and write no comment whose content it already holds. */
+  readonly cumulative?: boolean;
+  /** Default true. */
+  readonly complete?: boolean;
+  /** Default: the manifest's progress when cumulative, else none. */
+  readonly progress?: readonly string[];
+  /** Cumulative: paths to take out of the manifest (files the run deleted). */
+  readonly remove?: readonly string[];
 }
 
 export interface Section {
@@ -64,8 +97,8 @@ function fence(text: string): string {
   return '~'.repeat(longest + 1);
 }
 
-function marker(kind: Kind, path: string, part: number, parts: number): string {
-  return `<!-- bdd:${kind} ${path} part ${part}/${parts} -->`;
+function marker(kind: Kind, path: string, part: number, parts: number, slot?: 'a' | 'b'): string {
+  return `<!-- bdd:${kind} ${path} part ${part}/${parts}${slot === undefined ? '' : ` slot ${slot}`} -->`;
 }
 
 /** The text a section carries in its comments: base64 for a binary file. */
@@ -106,43 +139,78 @@ export function briefOf(raw: string): string {
   return (at === -1 ? body : body.slice(0, at)).trim();
 }
 
-export function manifestOf(raw: string): Entry[] | null {
+/** The ticket's manifest, or null when the body has none. */
+export function manifestFull(raw: string): Manifest | null {
   const body = lf(raw);
   const at = body.indexOf(MANIFEST_MARKER);
   if (at === -1) return null;
   const match = /~{4,}json\n([\s\S]*?)\n~{4,}/.exec(body.slice(at));
   if (match === null) throw new Error('the issue has a manifest marker and no manifest');
-  const value = JSON.parse(match[1]) as { entries?: Entry[] };
+  const value = JSON.parse(match[1]) as { entries?: Entry[]; complete?: unknown; progress?: unknown };
   if (!Array.isArray(value.entries)) throw new Error('the manifest lists no entries');
-  return value.entries;
+  const progress = Array.isArray(value.progress) ? value.progress.filter((p): p is string => typeof p === 'string') : [];
+  return { entries: value.entries, complete: value.complete !== false, progress };
+}
+
+export function manifestOf(raw: string): Entry[] | null {
+  return manifestFull(raw)?.entries.slice() ?? null;
 }
 
 /**
  * Publish the sections on the issue: one marked comment per part, then the manifest at
  * the end of the body (replacing an earlier one), then read every section back and
- * compare. Returns the manifest's entries.
+ * compare. Cumulative: the manifest's other sections stay, and a section whose content
+ * the manifest already holds is not written again. Returns the manifest's entries.
  */
-export function publish(issue: QualifiedPr, sections: readonly Section[]): Entry[] {
+export function publish(issue: QualifiedPr, sections: readonly Section[], options: PublishOptions = {}): Entry[] {
   const paths = sections.map(section => `${section.kind} ${section.path}`);
   const twice = paths.find((path, index) => paths.indexOf(path) !== index);
   if (twice !== undefined) throw new Error(`${twice} is listed twice`);
+  const before = options.cumulative ? manifestFull(retriedRead(() => viewIssue(issue).body)) : null;
+  const held = new Map((before?.entries ?? []).map(entry => [`${entry.kind} ${entry.path}`, entry]));
   const entries: Entry[] = [];
+  const written: Entry[] = [];
   for (const section of sections) {
+    const same = held.get(`${section.kind} ${section.path}`);
+    if (same !== undefined && same.sha256 === sha256(section.content)) {
+      entries.push(same);
+      continue;
+    }
+    // Cumulative: the slot the manifest does not name, so the published version stays whole
+    // until the manifest switches to this one.
+    const slot = options.cumulative ? (same?.slot === 'a' ? 'b' : 'a') : undefined;
     const text = carried(section);
     const parts = split(text);
     parts.forEach((part, index) => {
-      const head = marker(section.kind, section.path, index + 1, parts.length);
+      const head = marker(section.kind, section.path, index + 1, parts.length, slot);
       const f = fence(part);
       const body = `${head}\n${f}\n${part}\n${f}`;
       retriedWrite(
         () => void upsertComment({ kind: 'issue', ref: issue }, head, body),
-        () => comments(issue).filter(comment => comment.body === body).length === 1
+        () => comments(issue).some(comment => comment.body === body)
       );
     });
-    entries.push({ path: section.path, kind: section.kind, parts: parts.length, sha256: sha256(section.content) });
+    const entry: Entry = { path: section.path, kind: section.kind, parts: parts.length, sha256: sha256(section.content), ...(slot ? { slot } : {}) };
+    entries.push(entry);
+    written.push(entry);
   }
+  const given = new Set(entries.map(entry => `${entry.kind} ${entry.path}`));
+  const removed = new Set(options.remove ?? []);
+  const all = [
+    ...(before?.entries ?? []).filter(entry => !given.has(`${entry.kind} ${entry.path}`) && !removed.has(entry.path)),
+    ...entries,
+  ];
   const body = retriedRead(() => viewIssue(issue).body);
-  const manifest = JSON.stringify({ version: 1, entries }, null, 1);
+  const manifest = JSON.stringify(
+    {
+      version: 1,
+      complete: options.complete ?? true,
+      progress: options.progress ?? before?.progress ?? [],
+      entries: all,
+    },
+    null,
+    1
+  );
   const next = `${briefOf(body)}\n\n${MANIFEST_MARKER}\n## bdd: what this ticket carries\n\n~~~~json\n${manifest}\n~~~~\n`;
   if (next.trim() !== body.trim()) {
     retriedWrite(
@@ -150,14 +218,17 @@ export function publish(issue: QualifiedPr, sections: readonly Section[]): Entry
       () => viewIssue(issue).body.trim() === next.trim()
     );
   }
-  const back = read(issue);
-  for (const section of sections) {
-    const got = back.find(entry => entry.path === section.path && entry.kind === section.kind);
-    if (got === undefined || sha256(got.content) !== sha256(section.content)) {
-      throw new Error(`${section.kind} ${section.path} does not read back as published`);
+  // What this publish wrote reads back as written; the sections it kept were checked when written.
+  if (written.length > 0) {
+    const back = readEntries(issue, written);
+    for (const entry of written) {
+      const got = back.find(section => section.path === entry.path && section.kind === entry.kind);
+      if (got === undefined || sha256(got.content) !== entry.sha256) {
+        throw new Error(`${entry.kind} ${entry.path} does not read back as published`);
+      }
     }
   }
-  return entries;
+  return all;
 }
 
 /** The issue's comments, as the forge lists them. */
@@ -169,21 +240,39 @@ function comments(issue: QualifiedPr) {
 export function read(issue: QualifiedPr): Section[] {
   const entries = manifestOf(retriedRead(() => viewIssue(issue).body));
   if (entries === null) return [];
+  return readEntries(issue, entries);
+}
+
+/** The given manifest entries, read from the issue's comments and checked against their sha256. */
+function readEntries(issue: QualifiedPr, entries: readonly Entry[]): Section[] {
   const all = retriedRead(() => comments(issue));
   return entries.map(entry => {
-    const parts: string[] = [];
+    // Every comment carrying each part. Two writers racing on one marker can leave two: the
+    // manifest's sha256 tells which make up this publication.
+    const choices: string[][] = [];
     for (let part = 1; part <= entry.parts; part += 1) {
-      const head = marker(entry.kind, entry.path, part, entry.parts);
+      const head = marker(entry.kind, entry.path, part, entry.parts, entry.slot);
       const found = all.filter(comment => comment.body.split('\n', 1)[0] === head);
-      if (found.length !== 1) throw new Error(`${head}: ${found.length} comments carry it, not one`);
-      const lines = found[0].body.split('\n');
-      const f = lines[1];
-      if (!/^~{4,}$/.test(f) || lines[lines.length - 1] !== f) throw new Error(`${head}: the comment is not one fenced section`);
-      parts.push(lines.slice(2, -1).join('\n'));
+      if (found.length === 0) throw new Error(`${head}: no comment carries it`);
+      choices.push(
+        found.map(comment => {
+          const lines = comment.body.split('\n');
+          const f = lines[1];
+          if (!/^~{4,}$/.test(f) || lines[lines.length - 1] !== f) throw new Error(`${head}: the comment is not one fenced section`);
+          return lines.slice(2, -1).join('\n');
+        })
+      );
     }
-    const text = parts.join('');
-    const content = entry.kind === 'file64' ? new Uint8Array(Buffer.from(text, 'base64')) : text;
-    if (sha256(content) !== entry.sha256) throw new Error(`${entry.kind} ${entry.path}: the sha256 does not match the manifest`);
-    return { path: entry.path, kind: entry.kind, content };
+    const decode = (text: string) => (entry.kind === 'file64' ? new Uint8Array(Buffer.from(text, 'base64')) : text);
+    let combos: string[][] = [[]];
+    for (const options of choices) {
+      combos = combos.flatMap(head => options.map(option => [...head, option]));
+      if (combos.length > 64) throw new Error(`${entry.kind} ${entry.path}: too many comments carry its parts`);
+    }
+    for (const combo of combos) {
+      const content = decode(combo.join(''));
+      if (sha256(content) === entry.sha256) return { path: entry.path, kind: entry.kind, content };
+    }
+    throw new Error(`${entry.kind} ${entry.path}: the sha256 does not match the manifest`);
   });
 }

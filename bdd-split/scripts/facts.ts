@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path';
 import { artifactsDir, emit, item, refuse } from 'archon:script';
 import { viewIssue } from '../../.shared/issue.ts';
 import { upsertComment } from '../../.shared/pr.ts';
-import { read, thisIssue } from '../../.bdd/tickets.ts';
+import { manifestFull, read, thisIssue } from '../../.bdd/tickets.ts';
 
 const STOP_MARKER = '<!-- bdd:split-stopped -->';
 
@@ -19,6 +19,9 @@ function main(): void {
   const issue = thisIssue();
   const view = viewIssue(issue);
   if (view.state !== 'open') throw new Error(`product issue ${issue.number} is closed`);
+  if (manifestFull(view.body)?.complete !== true) {
+    throw new Error(`product issue ${issue.number} carries no published requirements (only work saved part way, or none)`);
+  }
   const sections = read(issue);
   if (sections.length === 0) throw new Error(`product issue ${issue.number} carries no published requirements`);
 

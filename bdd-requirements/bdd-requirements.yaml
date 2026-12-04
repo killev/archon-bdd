@@ -25,6 +25,12 @@ inputs:
   repo_path:
     default: ""
     description: The owner/name path; empty reads it from the checkout's remote.
+  redo:
+    default: ""
+    description: Stages to do again although the ticket saves them as done (learn, features, architecture, or feature ids; spaces or commas).
+  reset:
+    default: ""
+    description: "`true` sets the work saved in the ticket aside and starts over (needed after the brief changed)."
 
 returns: { node: publish, outcome: outcome }
 
@@ -42,8 +48,27 @@ nodes:
         title: { type: string }
       required: [number, url, title]
 
-  - id: learn
+  # What an earlier run saved into the ticket, written back into the checkout: the stages it
+  # finished are skipped below, and a feature saved part way is continued by its own run.
+  - id: restore
     depends_on: [facts]
+    script: restore
+    runtime: bun
+    output_format:
+      type: object
+      properties:
+        restored: { type: boolean }
+        why: { type: string }
+        files: { type: integer }
+        learnt: { type: boolean }
+        features: { type: boolean }
+        architecture: { type: boolean }
+        done: { type: array, items: { type: string } }
+      required: [restored, why, files, learnt, features, architecture, done]
+
+  - id: learn
+    depends_on: [restore]
+    when: "$restore.output.learnt != 'true'"
     prompt: |
       Learn what this product is made of, before anyone is asked anything. Its brief, word
       for word, is `docs/requirements/product.brief.md` (never change it). When the brief
@@ -54,8 +79,19 @@ nodes:
       nothing, say so plainly and name the parts the brief itself describes. Decide
       nothing the brief leaves open, and ask nothing. Do not commit.
 
-  - id: features
+  # Each stage is saved into the ticket as soon as it is done (.shared/scripts/checkpoint.ts).
+  - id: save_learn
     depends_on: [learn]
+    script: checkpoint
+    runtime: bun
+    with:
+      stage: learn
+      paths: ""
+
+  - id: features
+    depends_on: [restore, save_learn]
+    trigger_rule: none_failed_min_one_success
+    when: "$restore.output.features != 'true'"
     loop_group:
       # The product owner approves the feature list, or says what to change; the next
       # round applies the answer. Ends when the owner approves a list that passes the
@@ -159,7 +195,8 @@ nodes:
   # The approved features: their ids in dependency order for the fan-out, and their
   # scopes as text for the architecture block.
   - id: feature_list
-    depends_on: [features]
+    depends_on: [restore, features]
+    trigger_rule: none_failed_min_one_success
     bash: |
       python3 - <<'PY'
       import json, yaml
@@ -192,20 +229,60 @@ nodes:
             required: [id, title, depends_on]
       required: [ids, text, list]
 
-  - id: architecture
+  - id: save_features
     depends_on: [feature_list]
+    script: checkpoint
+    runtime: bun
+    with:
+      stage: features
+      paths: ""
+
+  - id: architecture
+    depends_on: [save_features]
+    when: "$restore.output.architecture != 'true'"
     include: bdd-architecture
     with:
       features: { from: "$feature_list.output.text" }
+      number: { from: "$facts.output.number" }
+
+  - id: save_architecture
+    depends_on: [architecture]
+    script: checkpoint
+    runtime: bun
+    with:
+      stage: architecture
+      paths: ""
+
+  # The features whose requirements are not done yet, in dependency order. A feature saved as
+  # done whose files no longer pass its gates is done again (its run continues from its files).
+  - id: todo
+    depends_on: [restore, feature_list]
+    bash: |
+      v=$feature_list.output.ids; export IDS="$v"
+      v=$restore.output.done; export DONE="$v"
+      python3 - <<'PY'
+      import json, os, subprocess
+      gates = os.path.join(os.environ["PACK_DIR"], ".shared/gates")
+      def passes(f):
+          y = f"docs/requirements/{f}.yaml"
+          return os.path.exists(y) and all(
+              subprocess.run(["python3", f"{gates}/{g}", y], capture_output=True).returncode == 0
+              for g in ("requirements.py", "feasibility.py"))
+      done = {f for f in json.loads(os.environ.get("DONE") or "[]") if passes(f)}
+      print(json.dumps([i for i in json.loads(os.environ["IDS"]) if i not in done]))
+      PY
 
   # One child run per feature, one after another, in this run's checkout. Each pauses
   # for the product owner on its own run id.
   - id: features_each
-    depends_on: [architecture]
+    depends_on: [restore, todo, save_features, save_architecture]
+    trigger_rule: none_failed_min_one_success
     workflow: bdd-requirements-feature
     isolation: inherit
+    with:
+      number: { from: "$facts.output.number" }
     fan_out:
-      items: "$feature_list.output.ids"
+      items: "$todo.output"
       as: feature
       max_parallel: 1
       join: all_success

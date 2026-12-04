@@ -26,13 +26,44 @@ inputs:
     description: >-
       The feature's scope as the owner approved it, word for word. Empty: its `scope` in
       docs/requirements/plan/features.yaml (how bdd-requirements' fan-out passes it).
+  number:
+    default: ""
+    description: The product issue's number, for saving into it as the run goes (the parent's item names it otherwise).
 
 returns: { node: result }
 
 model: ['@bdd-writer', large]
 
 nodes:
+  # What an earlier run of this feature saved into the ticket (restored by the parent run):
+  # the owner's log is continued, numbered after its rounds, and the steps whose files are
+  # there are not run again: the brief and parts, then the lenses and the catalogue.
+  - id: baseline
+    bash: |
+      set -e
+      f="docs/requirements/${INPUTS_FEATURE}"
+      n=0
+      # The highest round number in the log, not the count of rounds: a round that asked nothing
+      # has no heading, so the numbers have gaps.
+      if [ -f "$f.owner.md" ]; then cp "$f.owner.md" "$ARTIFACTS_DIR/owner.md"; n=$(sed -n 's/^## Round \([0-9][0-9]*\)$/\1/p' "$f.owner.md" | sort -n | tail -1); fi
+      echo "${n:-0}" > "$ARTIFACTS_DIR/rounds-before"
+      b=false; [ -s "$f.brief.md" ] && [ -s "$f.parts.md" ] && b=true
+      c=false; [ -s "$f.questions.yaml" ] && c=true
+      # The interview ended in an earlier run when its review notes were saved.
+      i=false; [ -f "$f.review-notes.json" ] && i=true
+      echo "{\"rounds\": ${n:-0}, \"briefed\": $b, \"catalogue\": $c, \"interviewed\": $i}"
+    output_format:
+      type: object
+      properties:
+        rounds: { type: integer }
+        briefed: { type: boolean }
+        catalogue: { type: boolean }
+        interviewed: { type: boolean }
+      required: [rounds, briefed, catalogue, interviewed]
+
   - id: learn
+    depends_on: [baseline]
+    when: "$baseline.output.briefed != 'true'"
     prompt: |
       Prepare the brief of one feature, before anyone asks anything. The product's
       brief is `docs/requirements/product.brief.md`, what was learnt of everything it
@@ -53,8 +84,19 @@ nodes:
       again where product.parts.md is thin, and say how. Decide nothing the brief leaves
       open, and ask nothing. Do not commit.
 
-  - id: route
+  - id: save_learn
     depends_on: [learn]
+    script: checkpoint
+    runtime: bun
+    with:
+      stage: ""
+      paths: ""
+      number: $INPUTS.number
+
+  - id: route
+    depends_on: [baseline, learn, save_learn]
+    trigger_rule: none_failed_min_one_success
+    when: "$baseline.output.catalogue != 'true'"
     model: ['@bdd-fast', medium]
     output_format:
       type: object
@@ -607,8 +649,19 @@ nodes:
       print(f"{len(asked)} lens questions in {len(out)} questions")
       PY
 
-  - id: interview
+  - id: save_catalogue
     depends_on: [catalogue]
+    script: checkpoint
+    runtime: bun
+    with:
+      stage: ""
+      paths: ""
+      number: $INPUTS.number
+
+  - id: interview
+    depends_on: [baseline, catalogue, save_catalogue]
+    trigger_rule: none_failed_min_one_success
+    when: "$baseline.output.interviewed != 'true'"
     loop_group:
       # Completeness, the soft part: done when nothing is left to ask the owner and
       # the review found nothing, or after three rounds of writer and review that
@@ -647,7 +700,7 @@ nodes:
             if [ -n "$answer" ]; then
               # The answer is to the round before this one, named by its number as Archon
               # gives it, so a round run again after a crash finds its answer recorded.
-              n=$(( $(python3 -c 'import json, os; print(json.loads(os.environ["ARCHON_NODE_EXECUTION"])["invocation"]["loopPath"][-1]["iteration"])') - 1 ))
+              n=$(( $(cat "$ARTIFACTS_DIR/rounds-before") + $(python3 -c 'import json, os; print(json.loads(os.environ["ARCHON_NODE_EXECUTION"])["invocation"]["loopPath"][-1]["iteration"])') - 1 ))
               mkdir -p docs/requirements
               [ -f "$copy" ] || printf "# The product owner's answers\n\nWord for word, as given, written by the workflow and never by an agent.\n" > "$copy"
               if grep -qx "## Round $n" "$copy"; then
@@ -660,6 +713,16 @@ nodes:
             else
               echo "nothing to record"
             fi
+
+        # The owner's answer is saved into the ticket at once, beside the writer's pass.
+        - id: save_answer
+          depends_on: [record]
+          script: checkpoint
+          runtime: bun
+          with:
+            stage: ""
+            paths: docs/requirements/$INPUTS.feature.owner.md
+            number: $INPUTS.number
 
         - id: write
           depends_on: [record]
@@ -804,6 +867,16 @@ nodes:
             settle without the owner's leave); otherwise `writer`. No findings is a
             valid result.
 
+        # The round's drafts, saved once the review has read them.
+        - id: save_round
+          depends_on: [review, save_answer]
+          script: checkpoint
+          runtime: bun
+          with:
+            stage: ""
+            paths: ""
+            number: $INPUTS.number
+
         - id: tally
           depends_on: [review]
           # How many rounds have asked the owner nothing, this one included. Worked out
@@ -818,7 +891,7 @@ nodes:
 
         - id: ask
           # After review too, so the group's output stays the review.
-          depends_on: [review, tally]
+          depends_on: [review, tally, save_round]
           when: "$write.output.ask == 'true'"
           wait:
             form: message
@@ -830,11 +903,31 @@ nodes:
 
               $write.output.questions
 
+  # The interview is over: its last review is kept as notes and saved, so a run continued after
+  # this point goes straight to the gate.
+  - id: interviewed
+    depends_on: [interview]
+    bash: |
+      set -e
+      f="docs/requirements/${INPUTS_FEATURE}"
+      if [ -s "$ARTIFACTS_DIR/last-review.json" ]; then cp "$ARTIFACTS_DIR/last-review.json" "$f.review-notes.json"
+      else echo '{"findings": []}' > "$f.review-notes.json"; fi
+
+  - id: save_interview
+    depends_on: [interviewed]
+    script: checkpoint
+    runtime: bun
+    with:
+      stage: ""
+      paths: ""
+      number: $INPUTS.number
+
   # The gate, the hard part: $PACK_DIR/.shared/gates/requirements.py and the owner's log as the
   # workflow wrote it, nothing else. The writer fixes exactly what it reports, at
   # most three times; a gate still failing fails the run, and nothing is committed.
   - id: gate
-    depends_on: [interview]
+    depends_on: [baseline, interview, save_interview]
+    trigger_rule: none_failed_min_one_success
     loop_group:
       max_iterations: 3
       until_bash: |
@@ -895,3 +988,13 @@ nodes:
         mutants: { type: integer }
         questions_open: { type: integer }
       required: [feature, rules, examples, mutants, questions_open]
+
+  # The feature is done: its files, saved with the stage that tells the next run to skip it.
+  - id: save_done
+    depends_on: [result]
+    script: checkpoint
+    runtime: bun
+    with:
+      stage: feature:$INPUTS.feature
+      paths: ""
+      number: $INPUTS.number
