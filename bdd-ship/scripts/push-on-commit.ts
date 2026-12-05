@@ -7,9 +7,10 @@
  * (`extensions.worktreeConfig`), so no other checkout of the repository sees them. Every hook
  * first runs the repository's own hook of the same name (the repository's `core.hooksPath`,
  * relative to the checkout's top, or `.git/hooks`), so the product's hooks still run, its
- * pre-push included. The push never forces and never fails a commit: a refusal is printed,
- * saying whether the remote branch has moved away from this commit (a rewritten commit, which
- * the delivery refuses too) or the push only failed (the next commit or the delivery pushes it).
+ * pre-push included. The push never fails a commit, and forces only over a commit this hook
+ * itself published (recorded in the hooks' `pushed` file) that the checkout has since rewritten,
+ * with a lease on that commit, as an agent may do despite being told not to: otherwise the
+ * delivery's push, which never forces, would refuse. Any other refusal is printed.
  * `unhook` takes the setting away when the run ends. Not installed in a repository's own
  * checkout (a run without a worktree): its config would outlive the run.
  */
@@ -69,6 +70,9 @@ own=$(git config --file "$common/config" --get core.hooksPath || true)
 [ -n "$own" ] || own=${shellQuote(previous)}
 [ -n "$own" ] || own="$common/hooks"
 case "$own" in /*) ;; *) own="$(git rev-parse --show-toplevel)/$own" ;; esac
+# Never these hooks themselves (a shared hooksPath pointing here would recurse).
+here=$(cd "$(dirname "$0")" && pwd -P)
+[ "$(cd "$own" 2>/dev/null && pwd -P)" != "$here" ] || own="$common/hooks"
 name=$(basename "$0")
 case "$name" in
   post-commit|post-merge)
@@ -78,10 +82,37 @@ case "$name" in
     remote=${shellQuote(remote)}
     branch=$(git branch --show-current)
     [ -n "$branch" ] || exit 0
-    if ! git push -q "$remote" "HEAD:refs/heads/$branch" >/dev/null 2>&1; then
-      there=$(git ls-remote "$remote" "refs/heads/$branch" | cut -f1)
+    # Every commit this hook publishes (the push moved the remote to it) is recorded beside
+    # it: only such commits may ever be pushed over.
+    pushed="$here/pushed"
+    head=$(git rev-parse HEAD)
+    at() { git ls-remote "$remote" "refs/heads/$branch" | awk -v r="refs/heads/$branch" '$2 == r { print $1 }'; }
+    before=$(at)
+    if git push -q "$remote" "HEAD:refs/heads/$branch" >/dev/null 2>&1; then
+      [ "$before" = "$head" ] || git rev-list \${before:+"^$before"} "$head" >> "$pushed"
+    else
+      there=$(at)
       if [ -n "$there" ] && ! git merge-base --is-ancestor "$there" HEAD 2>/dev/null; then
-        echo "bdd-ship: $branch on $remote has moved away from this commit (a rewritten commit?): it is not pushed, and the delivery's push will refuse too" >&2
+        floor="$here/floor"
+        dropped=$(git rev-list "$there" "^$head" 2>/dev/null)
+        own=yes
+        for c in $dropped; do grep -qx "$c" "$pushed" 2>/dev/null || own=no; done
+        if [ -s "$floor" ] && ! git merge-base --is-ancestor "$(cat "$floor")" "$head" 2>/dev/null; then
+          echo "bdd-ship: this history rewrites the sprint's committed requirements or tests ($(cat "$floor")): not pushed, and the delivery's push will refuse too" >&2
+        elif [ "$own" = yes ] && [ -n "$dropped" ]; then
+          # The remote holds a commit this hook published and the checkout has since rewritten
+          # (a reset or an amend after the push): put the remote back on this history, only
+          # while it still holds that commit, so the delivery's own push (which never forces)
+          # goes through.
+          if err=$(git push -q --force-with-lease="refs/heads/$branch:$there" "$remote" "HEAD:refs/heads/$branch" 2>&1); then
+            git rev-list "^$there" "$head" >> "$pushed"
+            echo "bdd-ship: $branch on $remote held $there, which this run published and then rewrote; pushed this history over it" >&2
+          else
+            echo "bdd-ship: pushing this rewritten history over $there failed: $err" >&2
+          fi
+        else
+          echo "bdd-ship: $branch on $remote holds commits this run did not publish (up to $there): not pushed, and the delivery's push will refuse too" >&2
+        fi
       else
         echo "bdd-ship: pushing $branch to $remote failed; the next commit or the delivery pushes it" >&2
       fi

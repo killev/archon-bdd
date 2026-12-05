@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- The push-on-commit hook repairs a run's own rewritten commits and nothing else. A real run
+  showed an agent resetting a commit the hook had pushed and committing again: the remote then
+  diverged, and the delivery's push (which never forces) would refuse. The hook records every
+  commit it publishes (only when its push moved the remote), and pushes over the remote with a
+  lease only when every commit it would drop is one of those and the history keeps the sprint's
+  requirements and tests (the floor `push_tests` records); a commit someone else pushed is
+  never dropped. It never calls itself through a shared hooksPath, matches the remote branch
+  exactly and reports the real error. Tested by hand on throwaway repositories (own rewrite
+  repaired, a pulled foreign commit kept, a rewrite below the tests refused); reviewed by Codex
+  and Fable; fakes/router/run.py 8/8.
+
 - Everything bdd-ship commits is on GitHub at once, and the sprint's pull request opens at
   its first commit (the owner's rule). `push_on_commit` gives the run's checkout (never a
   repository's own checkout, nor one whose shared config sets `core.bare`/`core.worktree`) a
