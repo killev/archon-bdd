@@ -523,8 +523,7 @@ nodes:
             The bdd pack sits at $PACK_DIR in this run only: in any file you write, name a file of the pack as `bdd pack: .shared/<path>`, never by that path. Read only this checkout's `docs/`, the pack's `$PACK_DIR/.shared/docs/`, the files you write, and
             files the brief or the owner names (such as pictures to copy). Never read the
             source of `$PACK_DIR/.shared/gates/`: run the gates and read what they print;
-            `$PACK_DIR/.shared/docs/requirements-format.md` says how they read the file and lists the
-            mutant helpers. Never install or run anything but the gates (no package
+            `$PACK_DIR/.shared/docs/requirements-format.md` says how they read the file. Never install or run anything but the gates (no package
             managers, browsers or servers). Never look elsewhere on this computer.
 
             In this pass:
@@ -548,7 +547,7 @@ nodes:
                owner already answered, what the parts show of the source the work
                copies, what the product's rules or the architecture settle, nor what
                no user would notice.
-            3. Turn every answer into rules, examples and mutants, as
+            3. Turn every answer into rules and examples, as
                `$PACK_DIR/.shared/docs/requirements-format.md` says. Split every answer into the promises
                it makes (`promises`: each `says` one checkable thing and names the
                examples, or the rules checked by review, that check it); every
@@ -556,8 +555,8 @@ nodes:
                `no_rule`. An example is one a UI test can run as
                `$PACK_DIR/.shared/docs/tests-format.md` allows; a promise no such test can hold
                is a rule checked by review (`$PACK_DIR/.shared/docs/requirements-format.md`, "What
-               a browser can check"). A mutant names the `route` of the page it changes when that
-               is not /. An example the source also shows, when the work copies
+               a browser can check"). Write no mutants: realistic mistakes are put into
+               the code after it is written. An example the source also shows, when the work copies
                something that exists, is marked `on_reference: true`.
             4. Fix every finding of the last review that is yours to fix. One only the
                owner can settle becomes a question.
@@ -607,27 +606,25 @@ nodes:
             it exists) and the decisions in `docs/architecture/`. Change no file.
             `$PACK_DIR/.shared/gates/requirements.py` already checks the form; do not check it again.
 
-            Answer exactly these, each finding naming the answer, rule, example or
-            mutant and the words of the brief or the owner it rests on:
+            Answer exactly these, each finding naming the answer, rule or example and
+            the words of the brief or the owner it rests on:
             1. Does each answer say what its source says (the brief's quote, the
                owner's words, the named practice), no more and no less?
             2. Does a rule, an example or an answer contradict the brief or the owner?
             3. Does each answer split into exactly the promises it makes, none left
                out and none added, and does each promise's example check it, at the
                boundaries it states?
-            4. Is each mutant a realistic mistake a user would notice, breaking the
-               example it names?
-            5. Is a question to the owner one the brief or the owner already answered, or
+            4. Is a question to the owner one the brief or the owner already answered, or
                an extra question X<n> that the parts (what the source the work copies
                shows), `docs/requirements/plan/rules.md` or `docs/architecture/` already
                answer? (A question of the catalogue is answered or asked, never dropped.)
-            6. Does each rule promise only what the answers naming it say: no limit,
+            5. Does each rule promise only what the answers naming it say: no limit,
                key, text, state or behaviour that no answer gives?
-            7. When `docs/requirements/$INPUTS.feature.parts.md` lists what an existing
+            6. When `docs/requirements/$INPUTS.feature.parts.md` lists what an existing
                source has (pages, components, texts, behaviours, animations), does every
                part of it this feature owns reach a promise, unless an answer changes it?
-            8. Does the answer to a question with `lens_asks` answer every one of them?
-            9. Can a UI test that meets the page only as `$PACK_DIR/.shared/docs/tests-format.md`
+            7. Does the answer to a question with `lens_asks` answer every one of them?
+            8. Can a UI test that meets the page only as `$PACK_DIR/.shared/docs/tests-format.md`
                allows, in the environment of `docs/architecture/tests.yaml`, set up each
                example's `given`, take its `when` and observe its `then` at values a
                check can hold? A promise it cannot hold belongs to a rule checked by
@@ -748,9 +745,8 @@ nodes:
       doc = yaml.safe_load(open(sys.argv[1])) or {}
       rules = doc.get("rules") or []
       examples = sum(len(r.get("examples") or []) for r in rules)
-      mutants = sum(len(r.get("mutants") or []) for r in rules)
       print(json.dumps({"feature": sys.argv[2], "rules": len(rules), "examples": examples,
-                        "mutants": mutants, "questions_open": len(doc.get("questions") or [])}))
+                        "questions_open": len(doc.get("questions") or [])}))
       PY
     output_format:
       type: object
@@ -758,9 +754,8 @@ nodes:
         feature: { type: string }
         rules: { type: integer }
         examples: { type: integer }
-        mutants: { type: integer }
         questions_open: { type: integer }
-      required: [feature, rules, examples, mutants, questions_open]
+      required: [feature, rules, examples, questions_open]
 
   # The feature is done: its files, saved with the stage that tells the next run to skip it.
   - id: save_done

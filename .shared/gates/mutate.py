@@ -1,0 +1,592 @@
+#!/usr/bin/env python3
+"""The mutation step after the code: realistic mistakes put into the sprint's real code, to
+find where the UI tests are weak (format: <pack>/.shared/docs/mutation.md). Two kinds, from
+one folder <dir>:
+
+  <dir>/mutants.yaml  code patches a model wrote, at most settings.yaml mutation.max_patches:
+                      [{id: C1, breaks: R3.a, sees: "...", patch: C1.patch}], each patch a
+                      unified diff of the app's source from the repository root, any language
+                      and styles too
+  <dir>/logic.yaml    line ranges of the sprint's JavaScript or TypeScript a model chose:
+                      [{file: app/src/x.ts, lines: "40-62", examples: [R35.a]}]; the Stryker
+                      instrumenter puts its logic mutants there (conditions, booleans,
+                      and/or, equality), at most mutation.max_logic_mutants run, in at most
+                      mutation.max_logic_lines lines
+
+  mutate.py check <dir>           the folder's form: ids, examples that have tests, patches that
+                                  change only code (both sides of a rename or a deletion), ranges
+                                  inside files that exist; runs nothing
+  mutate.py patches <dir> [ids]   the tests of the patches' examples run once on the code as it
+                                  is (an example whose tests fail there judges no mutant), then
+                                  each patch (or those named): applied, the app started from it
+                                  (docs/architecture/app.yaml), the data reset, the tests of its
+                                  example run, the code put back exactly
+  mutate.py logic <dir> [ids]     the ranges instrumented and the app started once, with the
+                                  switch (switch.cjs) in its Node processes and, in the browser, a
+                                  script the proxy puts at the top of every page; the tests of the
+                                  ranges' examples run once with no mutant on, which also tells
+                                  which mutants the tests run at all. Each mutant they run (or each
+                                  named, `L<n>`) is then switched on in turn without a restart;
+                                  one that runs only while the app is built or starts gets a start
+                                  of its own with it on; one no test runs is `not reached`, not run.
+                                  The files are put back exactly, however it ends
+  mutate.py report <dir>          <dir>/survivors.md: what survived, as the test writer reads it
+  mutate.py restore               put back what a run stopped by force left in the code (from the
+                                  journal every run keeps in the checkout's git folder); every
+                                  other mode does it first
+
+A mutant is killed when a test of its examples fails on a check; it survives when every test
+of its examples ran and passed. A run whose tests were skipped, timed out or broke on the
+harness judges nothing (`not judged`; the app is started again after it). Each mode keeps to
+its time budget (mutation.patch_minutes, mutation.logic_minutes); what is left is `not run`.
+An entry of <dir> that is malformed gets that verdict; the others still run.
+Results: <dir>/results.json, one entry per mutant, the latest run of each, saved as each ends.
+Usage: run from the repository root; the files a mutant changes must have no change not
+committed (the tests may: the test writer runs survivors again while it strengthens them). Exits 1 when
+the folder's form is wrong or a stage cannot run (the app does not start without mutants, the
+instrumenter cannot be installed, the code cannot be put back): a technical failure, never a
+verdict; 0 otherwise, whatever the verdicts.
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+sys.dont_write_bytecode = True  # no cache folder beside the gates: the pack is a frozen copy
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import serve  # noqa: E402
+import tests as T  # noqa: E402
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+LIMITS = T.SETTINGS["mutation"]
+LOGIC = re.compile(r"\.(?:[cm]?[jt]sx?)$")
+RANGE = re.compile(r"^(\d+)-(\d+)$")
+HIT_LIMIT = 1000000  # as switch.cjs: how often one mutant's mutated code may run before it throws
+
+
+class Stage(Exception):
+    """A stage that cannot run: a technical failure of the step, not a verdict."""
+
+
+def load(path, default):
+    try:
+        with open(path) as f:
+            return T.yaml.safe_load(f) if path.endswith((".yaml", ".yml")) else json.load(f)
+    except FileNotFoundError:
+        return default
+
+
+def git(*a):
+    return subprocess.run(["git", *a], capture_output=True, text=True)
+
+
+def changed(paths=None):
+    """Changes not committed to tracked files (of `paths`, when given)."""
+    return git("status", "--porcelain", "--untracked-files=no", "--", *(paths or ["."])).stdout.strip()
+
+
+def journal_path():
+    return os.path.join(git("rev-parse", "--git-dir").stdout.strip() or ".git", "bdd-mutation.json")
+
+
+def note(paths, created=()):
+    """What a mutant is about to change, kept where a run stopped by force leaves it to the next."""
+    with open(journal_path(), "w") as f:
+        json.dump({"paths": sorted(paths), "created": sorted(created)}, f)
+
+
+def restore():
+    """Put back what the journal says a mutant changed; nothing when there is no journal."""
+    j = journal_path()
+    if not os.path.isfile(j):
+        return
+    try:
+        noted = json.load(open(j))
+    except ValueError:
+        noted = {"paths": [], "created": []}
+    put_back(noted.get("paths", []), noted.get("created", []))
+    os.remove(j)
+
+
+MANIFEST = re.compile(r"(^|/)(package(-lock)?\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|"
+                      r"requirements[^/]*\.txt|Pipfile(\.lock)?|poetry\.lock|pyproject\.toml|uv\.lock|Gemfile(\.lock)?|"
+                      r"go\.(mod|sum)|Cargo\.(toml|lock)|composer\.(json|lock)|pom\.xml|[^/]*\.gradle(\.kts)?)$"
+                      r"|(^|/)migrations?/")
+MAX_PATCH_LINES = 30
+
+
+def tested_examples():
+    """The browser-checked examples that have a test, by listing the tests."""
+    examples, _ = T.requirements()
+    rep, _ = T.playwright(["--list"])
+    named = [t["tags"] for t in T.tests_of(rep)]
+    return {x for x in examples if any(x in tags for tags in named)}
+
+
+def patch_paths(text):
+    """Every path a patch touches, old and new side, and the files it creates."""
+    paths, created, current = set(), set(), None
+    for line in text.splitlines():
+        m = re.match(r"^diff --git a/(.+?) b/(.+)$", line)
+        if m:
+            paths.update(m.groups()); current = m.group(2); continue
+        m = re.match(r"^(?:--- a/|\+\+\+ b/|rename from |rename to |copy from |copy to )(.+)$", line)
+        if m:
+            paths.add(m.group(1).strip())
+        if line.startswith("new file mode") and current:
+            created.add(current)
+    return paths, created
+
+
+def check(d, problems, bad=None):
+    """The form of <dir>: what `patches` and `logic` would run. Returns (patches, ranges).
+    A problem of one entry goes into `bad` (id or range: why) when given, else into `problems`."""
+    known = tested_examples()
+    patches = load(os.path.join(d, "mutants.yaml"), []) or []
+    ranges = load(os.path.join(d, "logic.yaml"), []) or []
+    if not isinstance(patches, list) or not isinstance(ranges, list):
+        problems.append("mutants.yaml and logic.yaml are each a list"); return [], []
+    flaws = {}
+
+    def flaw(key, why):
+        flaws.setdefault(key, []).append(why)
+    if len(patches) > LIMITS["max_patches"]:
+        problems.append(f"mutants.yaml: {len(patches)} patches, at most {LIMITS['max_patches']}")
+    ids, lint = set(), T.lint_config()
+    for m in patches:
+        mid = str(m.get("id", ""))
+        if not re.fullmatch(r"C\d+", mid) or mid in ids:
+            problems.append(f"mutants.yaml: id {mid!r} must be C<number>, once"); continue
+        ids.add(mid)
+        if m.get("breaks") not in known:
+            flaw(mid, f"breaks {m.get('breaks')!r}, not a browser-checked example that has a test")
+        if not str(m.get("sees", "")).strip():
+            flaw(mid, "does not say what a visitor sees")
+        p = os.path.join(d, str(m.get("patch", "")))
+        if not os.path.isfile(p):
+            flaw(mid, f"no patch file {m.get('patch')!r}"); continue
+        text = open(p, encoding="utf-8", errors="replace").read()
+        if "GIT binary patch" in text or "Binary files " in text:
+            flaw(mid, "a binary patch: a mutant is a change of text"); continue
+        touched, _ = patch_paths(text)
+        if not touched:
+            flaw(mid, "the patch names no file")
+        wrong = sorted(f for f in touched if T.kind(f, lint) != "code" or MANIFEST.search(f))
+        if wrong:
+            flaw(mid, f"the patch changes {', '.join(wrong)}: a mutant changes the code only, never the tests, "
+                      "the docs, a manifest, a lock file or a migration")
+        size = sum(1 for x in text.splitlines() if x[:1] in "+-" and not x.startswith(("+++", "---")))
+        if size > MAX_PATCH_LINES:
+            flaw(mid, f"{size} changed lines, at most {MAX_PATCH_LINES}: one small mistake")
+        a = git("apply", "--check", p)
+        if a.returncode:
+            flaw(mid, f"the patch does not apply: {a.stderr.strip()[:200]}")
+    lines = 0
+    for i, r in enumerate(ranges, 1):
+        f, rng = str(r.get("file", "")), RANGE.match(str(r.get("lines", "")))
+        where = f"logic.yaml #{i} ({f})"
+        if not os.path.isfile(f) or not LOGIC.search(f) or T.kind(f, lint) != "code" or MANIFEST.search(f):
+            flaw(where, "not a JavaScript or TypeScript file of the code in this tree"); continue
+        if not rng or int(rng.group(1)) > int(rng.group(2)):
+            flaw(where, f"lines {r.get('lines')!r} must be \"<first>-<last>\""); continue
+        n = sum(1 for _ in open(f, encoding="utf-8", errors="replace"))
+        if int(rng.group(2)) > n:
+            flaw(where, f"lines {r.get('lines')} past the file's {n} lines")
+        ex = r.get("examples") or []
+        if not ex or any(x not in known for x in ex):
+            flaw(where, f"examples {ex!r} must be browser-checked examples that have a test")
+        if where not in flaws:
+            lines += int(rng.group(2)) - int(rng.group(1)) + 1
+    if lines > LIMITS["max_logic_lines"]:
+        problems.append(f"logic.yaml: {lines} lines in all, at most {LIMITS['max_logic_lines']}")
+    for key, whys in flaws.items():
+        if bad is None:
+            problems.append(f"{key}: " + "; ".join(whys))
+        else:
+            bad[key] = "; ".join(whys)
+    good_patches = [m for m in patches if str(m.get("id", "")) not in flaws and str(m.get("id", "")) in ids]
+    good_ranges = [r for i, r in enumerate(ranges, 1) if f"logic.yaml #{i} ({r.get('file', '')})" not in flaws]
+    return (good_patches, good_ranges) if bad is not None else (patches, ranges)
+
+
+def run_tests(url, examples, first_failure=True):
+    """The tests of `examples` at `url`: (verdict, detail, {example: passed}). Killed when a
+    test fails on a check; survived only when every example had a test that ran and passed."""
+    _, each = T.default_budget()
+    args = ["--grep", T.grep_for(set(examples)), f"--timeout={int(each * 1000)}"]
+    if first_failure:
+        args.append("--max-failures=1")
+    rep, took = T.playwright(args, base_url=url)
+    res = T.tests_of(rep)
+    passed = {x: bool([t for t in res if x in t["tags"]]) and all(t["status"] == "expected" for t in res if x in t["tags"])
+              for x in examples}
+    killing = [t for t in res if t["status"] in ("unexpected", "failed") and T.on_check(t)]
+    if killing:
+        return "killed", f"'{killing[0]['title']}': {killing[0]['error'][:200]}", passed
+    if rep.get("errors") or not res:
+        return "not judged", "the tests did not run cleanly: " + T.errors(rep)[:200], passed
+    if all(passed.values()):
+        return "survived", f"{len(res)} tests passed in {took:.0f} s", passed
+    odd = next(t for t in res if t["status"] != "expected")
+    if first_failure:  # the first failure was the harness's: a later test may still fail on a check
+        return run_tests(url, examples, first_failure=False)
+    return "not judged", f"'{odd['title']}' {odd['status']}: {odd['error'][:200]}", passed
+
+
+def save(d, entries):
+    path = os.path.join(d, "results.json")
+    results = load(path, {}) or {}
+    results.update(entries)
+    with open(path, "w") as f:
+        json.dump(results, f, indent=1)
+
+
+def put_back(paths, created=()):
+    """The files a mutant changed, as they were committed; the files it created, gone."""
+    tracked = [f for f in paths if git("ls-files", "--error-unmatch", "--", f).returncode == 0]
+    if tracked:
+        git("checkout", "--", *tracked)
+    for f in set(created) | (set(paths) - set(tracked)):
+        if os.path.isfile(f) and git("ls-files", "--error-unmatch", "--", f).returncode != 0:
+            os.remove(f)
+    if tracked and changed(tracked):
+        raise Stage("the code could not be put back after a mutant: " + changed(tracked)[:300])
+
+
+def patches_run(d, only, problems):
+    restore()
+    bad = {}
+    patches, _ = check(d, problems, bad)
+    if problems:
+        return
+    for k, why in bad.items():
+        if re.fullmatch(r"C\d+", k) and (not only or k in only):
+            save(d, {k: {"kind": "patch", "examples": [], "sees": "", "patch": "", "verdict": "malformed", "detail": why}})
+            print(f"{k:5} malformed: {why}")
+    chosen = [m for m in patches if not only or m["id"] in only]
+    if not chosen:
+        return
+    touched = sorted(set().union(*(patch_paths(open(os.path.join(d, m["patch"]), encoding="utf-8",
+                                                    errors="replace").read())[0] for m in chosen)))
+    if changed(touched):
+        raise Stage("the files the patches change have changes not committed: " + changed(touched)[:200])
+    entry = serve.spec("app")
+    if not entry:
+        raise Stage(f"{serve.APP_YAML} has no app")
+    out, start = {}, time.time()
+    try:
+        with serve.App(entry) as app:  # the tests once on the code as it is
+            app.reset()
+            _, _, base = run_tests(app.url, sorted({m["breaks"] for m in chosen}), first_failure=False)
+    except (RuntimeError, FileNotFoundError, subprocess.TimeoutExpired) as e:
+        raise Stage(f"the app does not start from the committed code: {e}")
+    for m in chosen:
+        mid, p = m["id"], os.path.abspath(os.path.join(d, m["patch"]))
+        t0 = time.time()
+        entry_out = {"kind": "patch", "examples": [m["breaks"]], "sees": m.get("sees", ""), "patch": m["patch"]}
+        if not base.get(m["breaks"]):
+            verdict, detail = "not judged", f"the tests of {m['breaks']} do not pass on the code without any mutant"
+        elif time.time() - start > LIMITS["patch_minutes"] * 60:
+            verdict, detail = "not run", f"over the time budget of {LIMITS['patch_minutes']} minutes"
+        else:
+            paths, created = patch_paths(open(p, encoding="utf-8", errors="replace").read())
+            note(paths, created)
+            app = None
+            try:
+                if git("apply", p).returncode:
+                    verdict, detail = "does not apply", "git apply refused it"
+                else:
+                    try:
+                        app = serve.App(entry)
+                        app.__enter__()
+                        app.reset()
+                        verdict, detail, _ = run_tests(app.url, [m["breaks"]])
+                    except (RuntimeError, FileNotFoundError, subprocess.TimeoutExpired) as e:
+                        verdict, detail = "does not start", str(e)[-300:]
+            finally:
+                restore()  # the code back first, then the app stopped
+                if app:
+                    app.__exit__(None, None, None)
+        out[mid] = {**entry_out, "verdict": verdict, "detail": detail, "seconds": round(time.time() - t0)}
+        print(f"{mid:5} {m['breaks']:8} {verdict} ({out[mid]['seconds']} s)", flush=True)
+        save(d, {mid: out[mid]})
+
+
+def instrumenter():
+    """The folder the Stryker instrumenter is installed in, installing it the first time:
+    apart from the project, whose dependencies stay its own."""
+    ver = LIMITS["instrumenter"]
+    home = os.path.join(os.path.expanduser("~"), ".cache", "bdd-pack", f"stryker-instrumenter-{ver}")
+    if not os.path.isfile(os.path.join(home, "node_modules", "@stryker-mutator", "instrumenter", "package.json")):
+        os.makedirs(os.path.dirname(home), exist_ok=True)
+        new = tempfile.mkdtemp(prefix=f"stryker-instrumenter-{ver}-", dir=os.path.dirname(home))
+        try:
+            p = subprocess.run(["npm", "install", "--prefix", new, "--no-audit", "--no-fund", "--loglevel=error",
+                                f"@stryker-mutator/instrumenter@{ver}"], capture_output=True, text=True, timeout=600)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            shutil.rmtree(new, ignore_errors=True)
+            raise Stage(f"the Stryker instrumenter {ver} could not be installed: {e}")
+        if p.returncode:
+            shutil.rmtree(new, ignore_errors=True)
+            raise Stage(f"the Stryker instrumenter {ver} could not be installed: {p.stderr[-300:]}")
+        try:
+            os.rename(new, home)  # whole or not at all; another run that got there first wins
+        except OSError:
+            shutil.rmtree(new, ignore_errors=True)
+    return home
+
+
+def browser_switch(active, report):
+    """The script the proxy puts at the top of every page: the mutant on (or none) and, while
+    `report`, each instrumented mutant the page runs, told to the proxy the moment it first
+    runs (a synchronous request, so a test that closes the page at once loses nothing)."""
+    on = json.dumps(active) if active else "undefined"
+    js = f"globalThis.__stryker__={{activeMutant:{on},hitCount:{0 if active else 'undefined'},hitLimit:{HIT_LIMIT}}};"
+    if report:
+        js += ("(()=>{const tell=(id)=>{try{const x=new XMLHttpRequest();x.open('POST','/__bdd/coverage',false);"
+               "x.send(JSON.stringify([id]))}catch(e){}};globalThis.__stryker__.mutantCoverage={perTest:{},"
+               "static:new Proxy({},{set(t,k,v){const fresh=!(k in t);t[k]=v;if(fresh)tell(String(k));return true}})}})();")
+    return js
+
+
+def logic_run(d, only, problems):
+    restore()
+    bad = {}
+    _, ranges = check(d, problems, bad)
+    if problems:
+        return
+    for k, why in bad.items():
+        if k.startswith("logic.yaml"):
+            print(f"{k}: malformed, not run: {why}")
+    if not ranges:
+        print("logic: no ranges to run"); return
+    files = sorted({r["file"] for r in ranges})
+    if changed(files):
+        raise Stage("the files of the logic ranges have changes not committed: " + changed(files)[:200])
+    spec = {}
+    for r in ranges:
+        a, b = map(int, RANGE.match(str(r["lines"])).groups())
+        spec.setdefault(r["file"], []).append([a, b])
+    home = instrumenter()
+    work = tempfile.mkdtemp(prefix="gate-mutate-")
+    active, head = os.path.join(work, "active"), os.path.join(work, "head.js")
+    env = {"BDD_MUTANT_FILE": active,
+           "NODE_OPTIONS": (os.environ.get("NODE_OPTIONS", "") + f' --require "{os.path.join(HERE, "switch.cjs")}"').strip()}
+    out, start, app, proxy = {}, time.time(), None, None
+
+    def switch(mid, report=False):
+        with open(active, "w") as f:
+            f.write(mid or "")
+        with open(head, "w") as f:
+            f.write(browser_switch(mid, report))
+
+    def up():
+        nonlocal app, proxy
+        app = serve.App(serve.spec("app"), env=env)
+        app.__enter__()
+        proxy = serve.Proxy(app.url, head_file=head)
+        proxy.__enter__()
+
+    def down():
+        nonlocal app, proxy
+        for x in (proxy, app):
+            if x:
+                x.__exit__(None, None, None)
+        app = proxy = None
+
+    def ids_in(pattern):
+        found = {}
+        for name in os.listdir(work):
+            m = re.fullmatch(pattern, name)
+            if m:
+                try:
+                    found[m.group(1)] = set(json.load(open(os.path.join(work, name))))
+                except ValueError:
+                    found[m.group(1)] = set()
+        return found
+
+    try:
+        note(files)
+        with open(os.path.join(work, "spec.json"), "w") as f:
+            json.dump([{"file": f, "ranges": rs} for f, rs in spec.items()], f)
+        p = subprocess.run(["node", os.path.join(HERE, "instrument.mjs"), home, os.path.join(work, "spec.json"),
+                            os.path.join(work, "mutants.json")], capture_output=True, text=True, timeout=300)
+        if p.returncode:
+            raise Stage(f"the instrumenter failed: {p.stderr[-400:]}")
+        found = json.load(open(os.path.join(work, "mutants.json")))
+        for m in found:  # the examples whose tests a mutant runs: those of every range its line is in
+            m["examples"] = sorted({x for r in ranges if r["file"] == m["file"]
+                                    and int(r["lines"].split("-")[0]) <= m["line"] <= int(r["lines"].split("-")[1])
+                                    for x in r["examples"]})
+        # Started once with no mutant on: built and started (what runs then is `static`), then the
+        # tests of every range's examples, which say which mutants the tests run at all.
+        switch(None, report=True)
+        try:
+            up()
+        except (RuntimeError, FileNotFoundError, subprocess.TimeoutExpired) as e:
+            raise Stage(f"the app does not start from the instrumented code: {e}")
+        with open(active + ".phase", "w") as f:
+            f.write("tests")
+        time.sleep(1)
+        app.reset()
+        every = sorted({x for m in found for x in m["examples"]})
+        _, _, base = run_tests(proxy.url, every, first_failure=False)
+        time.sleep(1.5)  # the last coverage the pages and the server send
+        loaded = bool(ids_in(r"active\.loaded-(\d+)"))
+        statics, covs = ids_in(r"active\.static-(\d+)"), ids_in(r"active\.cov-(\d+)")
+        static = set().union(*statics.values()) if statics else set()
+        runtime = set()
+        for pid, ids in covs.items():  # a process that ended before the tests (a build) ran only `static` code
+            (runtime if pid in statics else static).update(ids)
+        for body in proxy.reports.get("coverage", []):
+            runtime.update(str(x) for x in body or [])
+        switch(None)
+        # What runs: one per line first, in the order of the ranges, then the rest; at most max_logic_mutants.
+        first, rest, lines = [], [], set()
+        for m in found:
+            (rest if (m["file"], m["line"]) in lines else first).append(m)
+            lines.add((m["file"], m["line"]))
+        order = [m for m in first + rest if not only or f"L{m['id']}" in only]
+        # Those switched while the app runs first; those that run only at the start last, each with a start of its own.
+        order.sort(key=lambda m: m["id"] not in runtime and m["id"] in static)
+        ran = 0
+        for m in order:
+            mid = f"L{m['id']}"
+            t0 = time.time()
+            record = {"kind": "logic", "examples": m["examples"], "file": m["file"], "line": m["line"],
+                      "mutator": m["mutator"], "original": m["original"], "replacement": m["replacement"]}
+            reached = m["id"] in runtime or m["id"] in static
+            if not all(base.get(x) for x in m["examples"]):
+                verdict, detail = "not judged", f"the tests of {', '.join(m['examples'])} do not pass without any mutant"
+            elif not reached:
+                verdict = "not reached"
+                detail = (f"no test of {', '.join(m['examples'])} runs this code"
+                          + ("" if loaded else "; the app's server did not take the switch (not a Node process of "
+                                               "this computer), so code that runs only on the server is never reached"))
+            elif ran >= LIMITS["max_logic_mutants"] or time.time() - start > LIMITS["logic_minutes"] * 60:
+                verdict, detail = "not run", "over the step's limit of mutants or of time"
+            elif m["id"] in runtime:
+                ran += 1
+                if app is None:
+                    up()
+                switch(m["id"])
+                try:
+                    app.reset()
+                    verdict, detail, _ = run_tests(proxy.url, m["examples"])
+                except (RuntimeError, subprocess.TimeoutExpired) as e:
+                    verdict, detail = "not judged", f"the data could not be reset: {e}"[:300]
+                finally:
+                    switch(None)
+                if verdict == "not judged":  # a hang or a broken harness: the next mutant gets a fresh app
+                    down(); up()
+            else:  # runs only while the app is built or starts: a start of its own with it on
+                ran += 1
+                down()
+                switch(m["id"])
+                try:
+                    up()
+                    app.reset()
+                    verdict, detail, _ = run_tests(proxy.url, m["examples"])
+                except (RuntimeError, FileNotFoundError, subprocess.TimeoutExpired) as e:
+                    verdict, detail = "does not start", str(e)[-300:]
+                finally:
+                    switch(None)
+                    down()
+            out[mid] = {**record, "verdict": verdict, "detail": detail, "seconds": round(time.time() - t0)}
+            save(d, {mid: out[mid]})
+            if verdict not in ("not reached",):
+                print(f"{mid:5} {m['file']}:{m['line']} {m['mutator']} -> {m['replacement'][:50]!r}: {verdict}", flush=True)
+        # The tests once more with no mutant on: a run that carried a mutant's state over is not trusted.
+        if ran:
+            if app is None:
+                up()
+            app.reset()
+            if run_tests(proxy.url, every, first_failure=False)[0] != "survived":
+                app.reset()
+                if run_tests(proxy.url, every, first_failure=False)[0] != "survived":
+                    raise Stage("with no mutant on, the tests no longer pass after the mutants ran: a mutant's state "
+                                "was carried over, so this run's verdicts are not trusted")
+        unreached = sum(v["verdict"] == "not reached" for v in out.values())
+        print(f"logic: {len(found)} mutants, {ran} run, {unreached} not reached by the tests"
+              + ("" if loaded else " (the app's server did not take the switch)"))
+    except subprocess.TimeoutExpired as e:
+        raise Stage(f"the instrumenter took too long: {e}")
+    finally:
+        try:
+            restore()  # the code back first, then the app stopped
+        finally:
+            down()
+            save(d, out)
+            shutil.rmtree(work, ignore_errors=True)
+
+
+def report(d):
+    results = load(os.path.join(d, "results.json"), {}) or {}
+    key = lambda x: (x[0], int(x[1:]))  # noqa: E731
+    lines = ["# Mutants the UI tests let through", "",
+             "Each survived: every test of its examples ran and passed with it in the code. For each, strengthen a",
+             "test of its example so that it fails on it, or decline it with the reason (bdd pack: .shared/docs/mutation.md).", ""]
+    alive = {k: v for k, v in results.items() if v["verdict"] == "survived"}
+    for k in sorted(alive, key=key):
+        v = alive[k]
+        if v["kind"] == "patch":
+            lines += [f"## {k}: breaks {', '.join(v['examples'])}", "", f"A visitor sees: {v['sees']}", "",
+                      f"The patch: `{v['patch']}` in this folder.", ""]
+        else:
+            lines += [f"## {k}: {v['file']}:{v['line']}, the tests of {', '.join(v['examples'])}", "",
+                      f"{v['mutator']}: `{v['original']}` with `{v['replacement']}` in its place.", ""]
+    unreached = {k: v for k, v in results.items() if v["verdict"] == "not reached"}
+    if unreached:
+        lines += ["## Not reached", "",
+                  "No test of their examples runs these lines (a gap when a visitor meets them; when the app's server did",
+                  "not take the switch, server code is never reached and says nothing):", ""]
+        lines += [f"- {k}: {v['file']}:{v['line']} `{v['original']}`: {v['detail']}" for k, v in sorted(unreached.items(), key=lambda x: key(x[0]))]
+        lines.append("")
+    others = {k: v for k, v in results.items() if v["verdict"] not in ("survived", "killed", "not reached")}
+    if others:
+        lines += ["## Not judged", ""] + [f"- {k}: {v['verdict']}: {v['detail'][:200]}" for k, v in sorted(others.items(), key=lambda x: key(x[0]))]
+    killed = sum(v["verdict"] == "killed" for v in results.values())
+    lines += ["", f"{len(alive)} survived, {killed} killed, {len(unreached)} not reached, {len(others)} not judged, of {len(results)}."]
+    with open(os.path.join(d, "survivors.md"), "w") as f:
+        f.write("\n".join(lines) + "\n")
+    print("\n".join(lines))
+
+
+def main():
+    serve._stop_on_term()
+    if len(sys.argv) == 2 and sys.argv[1] == "restore":
+        try:
+            restore()
+        except Stage as e:
+            print(f"restore: {e}")
+            return 1
+        return 0
+    if len(sys.argv) < 3 or sys.argv[1] not in ("check", "patches", "logic", "report"):
+        print(__doc__)
+        return 2
+    mode, d, only = sys.argv[1], sys.argv[2], set(sys.argv[3:])
+    problems = []
+    try:
+        if mode == "check":
+            p, r = check(d, problems)
+            if not problems:
+                print(f"mutation folder: {len(p)} patches, {len(r)} logic ranges")
+        elif mode == "patches":
+            patches_run(d, only, problems)
+        elif mode == "logic":
+            logic_run(d, only, problems)
+        else:
+            report(d)
+    except Stage as e:
+        problems.append(f"{mode}: {e}")
+    for x in problems:
+        print(x)
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

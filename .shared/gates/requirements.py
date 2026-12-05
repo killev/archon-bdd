@@ -18,8 +18,9 @@ Every docs/requirements/<feature>.yaml but the question catalogues (*questions.y
 - state each rule in EARS ("... the <system> shall ..."), with no vague and no
   implementation words outside quotes;
 - give each browser-checked rule examples, given each boundary it names and one
-  value inside, and one to three mutants, each breaking one of the rule's examples;
-  give a rule checked by review (`verify: review`) its `how` and no examples or mutants;
+  value inside (mutants are made after the code, by the mutation step; an old `mutants`
+  block is ignored);
+  give a rule checked by review (`verify: review`) its `how` and no examples;
 - answer every question it put to the owner (the owner's log), never drop one;
 - take every value a rule or an example's `then` promises (a number with a unit, a
   colour, quoted text, a short value in brackets) from the brief, the owner's words or
@@ -44,8 +45,6 @@ import yaml
 REQUIREMENTS = "docs/requirements"
 CATALOG = f"{REQUIREMENTS}/questions.yaml"
 LOG_HOMES = ("docs/requirements", "docs/architecture")  # where an owner_source log may be
-CLASSES = ["boundary", "initial-state", "wrong-step", "ignored-input", "extra-input",
-           "persistence", "layout", "style", "accessibility", "text", "health"]
 BY = ["brief", "owner", "standard"]
 EARS = re.compile(r"^(While .+?, )?(When .+?, |If .+?, then |Where .+?, )?the .*?\bshall\b", re.I)
 VAGUE = r"\b(appropriate|appropriately|user-friendly|easy|easily|fast|quickly|quick|nice|" \
@@ -67,7 +66,6 @@ ASKED_ID = re.compile(r"\b(Q\d+|X\d+)\b")
 def asked_ids(block):
     """The ids of the question lines of an "### Asked" block."""
     return {i for label in ASKED_LINE.findall(block) for i in ASKED_ID.findall(label)}
-MAX_MUTANTS = 3
 UNIT = re.compile(r"[±]?\d+(?:\.\d+)?\s?(?:px|%|ms|s|em|rem|pt|deg)\b")
 
 
@@ -215,9 +213,8 @@ def check(path, catalog, seen, problems, questions):
         if r.get("verify") == "review":
             if not str(r.get("how", "")).strip():
                 p(f"{where}: verify: review needs 'how' it is checked")
-            for part in ("examples", "mutants"):
-                if r.get(part):
-                    p(f"{where}: verify: review has no {part}: a browser-checked promise is a rule of its own")
+            if r.get("examples"):
+                p(f"{where}: verify: review has no examples: a browser-checked promise is a rule of its own")
             checks[rid] = rid
             continue
         exs = r.get("examples") or []
@@ -244,25 +241,8 @@ def check(path, catalog, seen, problems, questions):
                 p(f"{where}: no example is given the boundary {x!r} (it must be in an example's 'given')")
         if bounds and all(any(tok.search(str(e.get("given", ""))) for tok in toks) for e in exs):
             p(f"{where}: no example inside the range: every example is given a boundary")
-        muts = r.get("mutants") or []
-        if not muts:
-            p(f"{where}: no mutants")
-        if len(muts) > MAX_MUTANTS:
-            p(f"{where}: {len(muts)} mutants, at most {MAX_MUTANTS}")
-        for m in muts:
-            mid = str(m.get("id", ""))
-            if not re.fullmatch(rf"{rid}\.m\d+", mid):
-                p(f"{where}: mutant id {mid!r} must be {rid}.m<number>")
-            if m.get("breaks") not in own:
-                p(f"{where}: mutant {mid} breaks {m.get('breaks')!r}, not one of this rule's examples")
-            if m.get("class") not in CLASSES:
-                p(f"{where}: mutant {mid} class {m.get('class')!r} not one of {', '.join(CLASSES)}")
-            if not str(m.get("sees", "")).strip():
-                p(f"{where}: mutant {mid} does not say what a visitor sees")
-            if not re.search(r"<(script|style)[\s>]", str(m.get("inject", ""))):
-                p(f"{where}: mutant {mid} has no <script> or <style> to inject")
-            if not str(m.get("route", "/")).startswith("/"):
-                p(f"{where}: mutant {mid} route {m.get('route')!r} must be a path starting with /")
+        # A `mutants` block written before the mutation step moved after the code is left alone:
+        # no gate reads it any more (bdd pack: .shared/docs/mutation.md).
 
     # Every question answered, by someone allowed to answer it.
     answered, cited, promised = set(), set(), set()

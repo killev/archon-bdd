@@ -45,8 +45,8 @@ them; its source is not to be read: what it checks is here.
 ## After the code
 
 A test found wrong once the code is there (it contradicts its example or the brief, asks
-for what its example does not say, or checks less than its example says, as a surviving
-mutant shows) is corrected alone, never to get the tests green while its example still
+for what its example does not say, or checks less than its example says, as a mutant of
+the mutation step shows) is corrected alone, never to get the tests green while its example still
 asks for what failed. Every change to `tests/` after the last commit before code is given
 its reason by a line added to `tests/changes.md` after that commit:
 
@@ -69,7 +69,10 @@ A change of the requirements after the code started has a line `requirements: <w
   does not exist yet).
 - `bash <pack>/.shared/gates/test.sh [args]` runs the tests against the app now, for a writer to
   see them run.
-- Later, the full validation also kills every mutant of the requirements: each must make a
-  test of the example it breaks fail on a check. It also checks the history: tests before
-  code, and every change to `tests/` after the code started given its reason as "After the
-  code" says.
+- Once the code passes the tests, the mutation step (`<pack>/.shared/docs/mutation.md`) puts
+  realistic mistakes into it; for each the tests let through, a test is strengthened (as
+  "After the code" says) or the mistake declined with its reason, in `tests/mutations.md`.
+- The full validation also runs the pack's standard checks on every page the tests opened:
+  no text is cut off by its own box (it hides what overflows it) at any main screen size.
+  It also checks the history: tests before code, and every change to `tests/` after the
+  code started given its reason as "After the code" says.

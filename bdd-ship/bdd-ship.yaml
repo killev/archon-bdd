@@ -7,8 +7,8 @@ description: |
   quality files are committed and frozen. The UI tests are written, checked by the gates
   (they must fail first) and reviewed by the other provider, then committed; a blocking
   finding still open from the third round on goes to the product owner.
-  The pack's delivery (implement, pull request, review and simplify, the full validation)
-  builds the code; when it is stuck, one question goes to the product owner or the
+  The pack's delivery (implement, the mutation step, pull request, review and simplify, the
+  full validation) builds the code; when it is stuck, one question goes to the product owner or the
   architect, and the answer is applied at the start of the next round. A script merges
   only at the head that passed the full validation, not behind the default branch, then
   closes the sprint. Ends `merged`; a run-ended binding starts bdd-split on the product.
@@ -190,7 +190,8 @@ nodes:
   # The UI tests of exactly this sprint's examples: written, checked by the gates (they must
   # fail first), and reviewed by the other provider for what no script can tell before
   # there is code: whether each test checks what its example says, and no more. Whether a
-  # broken page could still pass is for the mutants, on the real page after the code. Done
+  # broken page could still pass is for the mutation step, on the real code once it is
+  # written (bdd-mutate). Done
   # when the gates pass and no finding is open. A finding on an example (one no test can
   # check as written) goes to the product owner at once; from the third round on, every
   # open finding does. The answer is logged and, where it changes an example, applied to
@@ -269,7 +270,7 @@ nodes:
             (`Tn: by review`), change `docs/requirements/<feature>.yaml` exactly so, as
             `$PACK_DIR/.shared/docs/requirements-format.md` says: quote the owner's words from the log
             (`by: owner`), and give a promise moved to review a rule with `verify: review`
-            and `how`, without the examples and mutants it had. Change nothing else: where
+            and `how`, without the examples it had. Change nothing else: where
             the answer is only about how a test checks an example, change nothing.
             `bash $PACK_DIR/.shared/gates/validate.sh requirements` must pass. Read only this
             checkout's `docs/` and `$PACK_DIR/.shared/docs/`; never write a log of answers. Do not commit.
@@ -301,7 +302,8 @@ nodes:
             source of `$PACK_DIR/.shared/gates/`: run `bash $PACK_DIR/.shared/gates/validate.sh tests` and read
             what it prints. Change nothing outside `tests/`, and work only in this
             checkout: never build or start the app, or anything standing in for it. The
-            gates run every test and every mutant on the real app once the code is there.
+            gates run every test on the real app once the code is there, and the mutation
+            step then tries realistic mistakes in that code against your tests.
 
             On a later round, what the gates said of the last round:
 
@@ -429,8 +431,8 @@ nodes:
             `when`) is one finding of kind `example`, naming it: the owner decides it.
             Not a finding: what the gates check (an example without a test, the ways of
             meeting the page `tests.py static` refuses, failing first, the time budgets);
-            whether a cleverly broken page could still pass (every mutant runs on the real
-            page after the code); a check sturdier than needed that asks for nothing more;
+            whether a cleverly broken page could still pass (the mutation step tries
+            realistic mistakes in the real code once it is written); a check sturdier than needed that asks for nothing more;
             wording, structure or helpers; anything no user would notice. No findings is a
             valid result.
 
@@ -650,6 +652,9 @@ nodes:
               `bash $pack.output.validate` passing at the head. When a requirement or a
               decision cannot be met as written, stop and say which and why.
             pull_request: "$LOOP_PREV.decide.output.pr"
+            # The mutation step runs once in the sprint, after the first implementation whose
+            # tests pass, under this heading of tests/mutations.md (bdd pack: .shared/docs/mutation.md).
+            mutate: "Sprint #$claim.output.number"
 
         # 4. What the delivery's report means: done; another round on the same pull request
         #    (its reviews did not settle in time); a question only a person can answer; or a

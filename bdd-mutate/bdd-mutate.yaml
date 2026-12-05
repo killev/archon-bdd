@@ -1,0 +1,263 @@
+name: bdd-mutate
+description: |
+  The bdd pack's mutation step (bdd pack: .shared/docs/mutation.md), once in a sprint, after
+  an implementation whose tests pass and before its review: a model writes realistic
+  mistakes into the real code (code patches in any language, styles included, and the
+  JavaScript or TypeScript logic ranges where the Stryker instrumenter flips conditions); a
+  script runs each against the UI tests; the test writer strengthens a test against each
+  mistake they let through, or declines it with its reason; the record (tests/mutations.md)
+  and the stronger tests are committed. What it finds never goes to a person. A stage that
+  cannot run (the app does not start, the instrumenter cannot be installed) fails its node,
+  which stops the run like any node's; `archon workflow resume` runs it again, and no record
+  is written before, so the step is not taken for done.
+
+  Use when: archon-deliver includes it with its `mutate` input (bdd-ship passes it).
+  NOT for: running by hand.
+
+model: ['@bdd-writer', large]
+
+inputs:
+  heading:
+    description: >-
+      The heading of tests/mutations.md this sprint's record goes under (`Sprint #<n>`);
+      when the file already has it, the step has run and nothing is done; when it is
+      empty, no mutation step was asked for and nothing is done.
+
+returns: result
+
+nodes:
+  # Whether the step runs: not without a heading, not when this sprint's record is there, nor
+  # on a checkout with code changes not committed (mutants go into the committed code and out
+  # again). First, whatever a run stopped by force left in the code is put back.
+  - id: needed
+    bash: |
+      set -e
+      python3 $PACK_DIR/.shared/gates/mutate.py restore >&2
+      h="${INPUTS_HEADING}"
+      d="$ARTIFACTS_DIR/mutants"
+      run=true; why="the code passes its tests: the mutation step runs under '## $h'"
+      if [ -z "$h" ]; then
+        run=false; why="no mutation step was asked for (no heading)"
+      elif [ -f tests/mutations.md ] && grep -qxF "## $h" tests/mutations.md; then
+        run=false; why="tests/mutations.md already has '## $h': the step ran in this sprint"
+      elif [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+        run=false; why="the checkout has changes not committed: the step needs the committed code"
+      fi
+      default="$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || echo origin/main)"
+      base="$(git merge-base HEAD "$default" 2>/dev/null || git rev-list --max-parents=0 HEAD | tail -1)"
+      if [ "$run" = true ]; then rm -rf "$d"; mkdir -p "$d"; fi
+      python3 -c 'import json, sys; print(json.dumps({"run": sys.argv[1] == "true", "why": sys.argv[2], "dir": sys.argv[3], "base": sys.argv[4]}))' \
+        "$run" "$why" "$d" "$base"
+    output_format:
+      type: object
+      properties:
+        run: { type: boolean }
+        why: { type: string }
+        dir: { type: string }
+        base: { type: string }
+      required: [run, why, dir, base]
+
+  - id: write_mutants
+    depends_on: [needed]
+    when: "$needed.output.run == true"
+    mutates_checkout: false
+    model: ['@bdd-mutator', '@bdd-writer', large]
+    output_format:
+      type: object
+      properties:
+        patches: { type: integer }
+        ranges: { type: integer }
+      required: [patches, ranges]
+    prompt: |
+      The code of this sprint is written and its UI tests pass. Find where the tests are weak:
+      write realistic mistakes into the real code that you expect the tests NOT to catch,
+      while a user would clearly see them and the example's `then` would be false.
+      `$PACK_DIR/.shared/docs/mutation.md` ("1. The mutants") is the contract; read it first,
+      then `$PACK_DIR/.shared/docs/tests-format.md` and the limits under `mutation` in
+      `$PACK_DIR/.shared/gates/settings.yaml`.
+
+      Read this checkout's requirements (`docs/requirements/*.yaml`, the features whose
+      `status` is not `deferred`), its architecture (`docs/architecture/`), its UI tests
+      (`tests/`) and its code: what this sprint changed is
+      `git diff --stat $needed.output.base HEAD` (outside `tests/` and `docs/`). Look for
+      what the tests do not look at: how something looks at one screen size, what a user sees
+      as opposed to what is present (covered, transparent, clipped, the colour of the text
+      itself), a state the code forgets, a keyboard or focus path, a moment during a
+      transition, one of several paths that store, change, refuse or redirect what a user
+      sends.
+
+      Write into `$needed.output.dir`, never into the checkout:
+      - `mutants.yaml` and one `C<k>.patch` per code patch, each a small unified diff of the
+        code from the repository root that `git apply --check` accepts in this checkout;
+      - `logic.yaml`: the ranges of this sprint's JavaScript or TypeScript logic where a
+        flipped condition would break an example, each with the examples whose tests run it;
+        an empty list when the sprint has none in those languages.
+      Then run `python3 $PACK_DIR/.shared/gates/mutate.py check $needed.output.dir` until it
+      passes. Change nothing in this checkout; install, build, start and run nothing else.
+      Never read the source of `$PACK_DIR/.shared/gates/`. Reply with how many patches and
+      ranges you wrote.
+
+  # Every mutant against the tests: the patches one by one, the logic ranges instrumented once.
+  # A mutant that cannot be judged is reported as such; a stage that cannot run fails here.
+  - id: run_mutants
+    depends_on: [needed, write_mutants]
+    when: "$needed.output.run == true"
+    bash: |
+      set -e
+      d=$needed.output.dir
+      python3 $PACK_DIR/.shared/gates/mutate.py patches "$d" >&2
+      python3 $PACK_DIR/.shared/gates/mutate.py logic "$d" >&2
+      python3 $PACK_DIR/.shared/gates/mutate.py report "$d" >&2
+      test -z "$(git status --porcelain --untracked-files=no)"
+      # What the tests let through before anyone strengthened them, for the record.
+      [ -f "$d/results.json" ] || echo '{}' > "$d/results.json"
+      cp "$d/results.json" "$d/results.first.json"
+      python3 - "$d/results.json" <<'PY'
+      import json, sys
+      r = json.load(open(sys.argv[1]))
+      n = lambda v: sum(x["verdict"] == v for x in r.values())  # noqa: E731
+      print(json.dumps({"survived": n("survived"), "killed": n("killed"), "not_reached": n("not reached"),
+                        "not_judged": len(r) - n("survived") - n("killed") - n("not reached")}))
+      PY
+    output_format:
+      type: object
+      properties:
+        survived: { type: integer }
+        killed: { type: integer }
+        not_reached: { type: integer }
+        not_judged: { type: integer }
+      required: [survived, killed, not_reached, not_judged]
+
+  - id: harden
+    depends_on: [needed, run_mutants]
+    when: "$needed.output.run == true && $run_mutants.output.survived > 0"
+    output_format:
+      type: object
+      properties:
+        strengthened: { type: integer }
+        declined: { type: integer }
+        code_fails: { type: array, items: { type: string } }
+        summary: { type: string }
+      required: [strengthened, declined, code_fails, summary]
+    prompt: |
+      The mutation step put realistic mistakes into this sprint's code; the UI tests let
+      $run_mutants.output.survived of them through. They are listed in
+      `$needed.output.dir/survivors.md` (each patch beside it in that folder).
+      `$PACK_DIR/.shared/docs/mutation.md` ("3. The test writer's answer to each survivor")
+      says what to do with each, and `$PACK_DIR/.shared/docs/tests-format.md` is the contract
+      every test keeps; read both first, then the requirements (`docs/requirements/*.yaml`)
+      and the tests (`tests/`).
+
+      For each survivor: strengthen a test of its example so that it fails on a check with
+      the mistake in place and passes on the real code, checking what the example promises
+      and no more (prefer one general check that catches the kind of mistake); or decline it
+      with its reason. Confirm the strengthened ones: `python3 $PACK_DIR/.shared/gates/mutate.py
+      patches $needed.output.dir <ids>` for C ids and `... logic $needed.output.dir <ids>` for
+      L ids run them again against your tests (several ids in one call: each call starts the
+      app); each must be killed now. Run your changed tests on the real code with
+      `bash $PACK_DIR/.shared/gates/test.sh -g "<their titles>"`; a strengthened test that fails
+      there shows a defect of the code: keep it and name it in `code_fails`.
+      `python3 $PACK_DIR/.shared/gates/tests.py static` must pass. The mutants listed as not
+      reached need nothing from you.
+
+      Write the record into `tests/mutations.md`: a section `## $INPUTS.heading` (create the
+      file when it is not there, with the title `# Mutation step`), one line per survivor as
+      mutation.md shows, each starting `- <id> (`; give every changed test and file its line in
+      `tests/changes.md` as tests-format.md ("After the code") says. Change nothing outside
+      `tests/`; never the code or `docs/`. Never read the source of `$PACK_DIR/.shared/gates/`.
+      Do not commit. The bdd pack sits at $PACK_DIR in this run only: in any file you write,
+      name a file of the pack as `bdd pack: .shared/<path>`, never by that path.
+
+  # The record and the stronger tests, committed once the test writer finished: every survivor
+  # has its line (one it did not answer gets "not answered"), nothing outside tests/ changed.
+  # A failed test writer fails its node first; this one then does not run, nothing is committed,
+  # and a resumed run asks the writer again.
+  - id: record
+    depends_on: [needed, run_mutants, harden]
+    when: "$needed.output.run == true && $run_mutants.output.survived > 0"
+    bash: |
+      set -e
+      h="${INPUTS_HEADING}"
+      d=$needed.output.dir
+      python3 $PACK_DIR/.shared/gates/mutate.py restore >&2
+      outside="$(git status --porcelain --untracked-files=no | grep -v ' tests/' || true)"
+      if [ -n "$outside" ]; then
+        echo "the test writer changed files outside tests/: $outside" >&2
+        exit 1
+      fi
+      mkdir -p tests
+      [ -f tests/mutations.md ] || printf '# Mutation step\n' > tests/mutations.md
+      python3 - "$d/results.first.json" "$d/results.json" "$h" <<'PY'
+      import json, re, sys
+      first, now = json.load(open(sys.argv[1])), json.load(open(sys.argv[2]))
+      h, p = sys.argv[3], "tests/mutations.md"
+      text = open(p).read()
+      if f"\n## {h}\n" not in "\n" + text:
+          text = text.rstrip("\n") + f"\n\n## {h}\n\n"
+      head = text.index(f"## {h}\n")
+      nxt = text.find("\n## ", head + 1)
+      section = text[head: nxt if nxt != -1 else len(text)]
+      add = []
+      for k in sorted((k for k, v in first.items() if v["verdict"] == "survived"), key=lambda x: (x[0], int(x[1:]))):
+          line = re.search(rf"^- {re.escape(k)} \(.*$", section, re.M)
+          if not line:
+              add.append(f"- {k} ({', '.join(first[k]['examples'])}): not answered by the test writer")
+          elif "strengthened" in line.group(0) and now.get(k, {}).get("verdict") == "survived":
+              add.append(f"- {k}: said strengthened, and the tests still let it through")
+      if add:
+          section = section.rstrip("\n") + "\n" + "\n".join(add) + "\n"
+      text = text[:head] + section + (text[nxt:] if nxt != -1 else "")
+      open(p, "w").write(text if text.endswith("\n") else text + "\n")
+      PY
+      python3 $PACK_DIR/.shared/gates/tests.py static >&2
+      git add -A -- tests
+      git commit -q -m "tests: the mutation step ($h)" -m "Realistic mistakes put into the code; the tests strengthened against those they let through (tests/mutations.md)."
+      git rev-parse --short HEAD
+
+  # Nothing survived: the record says so, committed, so the step runs once.
+  - id: record_none
+    depends_on: [needed, run_mutants]
+    when: "$needed.output.run == true && $run_mutants.output.survived == 0"
+    bash: |
+      set -e
+      h="${INPUTS_HEADING}"
+      d=$needed.output.dir
+      [ -f tests/mutations.md ] || printf '# Mutation step\n' > tests/mutations.md
+      python3 - "$d/results.json" "$h" >> tests/mutations.md <<'PY'
+      import json, sys
+      r = json.load(open(sys.argv[1]))
+      n = lambda v: sum(x["verdict"] == v for x in r.values())  # noqa: E731
+      print(f"\n## {sys.argv[2]}\n\n- nothing survived: {n('killed')} killed, {n('not reached')} not reached by the tests, "
+            f"{len(r) - n('killed') - n('not reached')} not judged, of {len(r)}")
+      PY
+      git add -- tests/mutations.md
+      git commit -q -m "tests: the mutation step ($h)" -m "Realistic mistakes put into the code; the tests caught every one (tests/mutations.md)."
+      git rev-parse --short HEAD
+
+  - id: result
+    depends_on: [needed, run_mutants, record, record_none]
+    trigger_rule: all_done
+    bash: |
+      run=$needed.output.run
+      why=$needed.output.why
+      d=$needed.output.dir
+      if [ "$run" != "true" ]; then
+        python3 -c 'import json, sys; print(json.dumps({"ran": False, "summary": sys.argv[1]}))' "$why"
+        exit 0
+      fi
+      python3 - "$d/results.first.json" <<'PY'
+      import json, sys
+      try:
+          r = json.load(open(sys.argv[1]))
+      except (OSError, ValueError):
+          r = {}
+      n = lambda v: sum(x["verdict"] == v for x in r.values())  # noqa: E731
+      print(json.dumps({"ran": True, "summary": f"{n('survived')} of {len(r)} mutants survived the tests before they "
+                        f"were strengthened, {n('killed')} killed, {n('not reached')} not reached; record: tests/mutations.md"}))
+      PY
+    output_format:
+      type: object
+      properties:
+        ran: { type: boolean }
+        summary: { type: string }
+      required: [ran, summary]

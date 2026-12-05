@@ -75,6 +75,7 @@ The package knows no language: it runs `lint.command` and freezes `lint.config`.
 environment: "The app starts once from docs/architecture/app.yaml with the seeded data and no
   secret; every example runs against that one instance."
 budget: { suite_seconds: 110, test_seconds: 30 }   # the default per feature (standards T5)
+standard_skip: []                   # pages the standard checks do not read (standards T9)
 costs:                              # estimated seconds per example, by kind (standards T6)
   default: 1.5
   interaction: 3
@@ -116,7 +117,9 @@ Everything a writer needs from the gates is here; their source is not to be read
   group at the end. `reset` runs before every run of the tests.
 - **`tests.yaml`.** `feasibility.py` adds up each feature's browser-checked examples at the
   cost of their `kind` (else `default`) and refuses a total over `budget.suite_seconds`.
-  `test_seconds` is the timeout of one test and of one mutant's run.
+  `test_seconds` is the timeout of one test. The pack's standard checks (`tests.py final`)
+  read every page the tests opened, but those whose path is or starts with one of
+  `standard_skip`.
 - **`.alint.yml`.** `architecture.py` runs `alint validate-config` and `alint list` only;
   `alint check` runs in the full validation, once the code exists. So a rule about files
   the code will have is right even while those files are missing.

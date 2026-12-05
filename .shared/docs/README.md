@@ -40,7 +40,7 @@ one. Sizes similar, within a feature's caps. No product decision is made while s
 What these workflows read and write in the repository they run on:
 
 ```
-docs/requirements/<feature>.yaml          behaviour: rules, examples, mutants (requirements-format.md)
+docs/requirements/<feature>.yaml          behaviour: rules and examples (requirements-format.md)
 docs/requirements/<feature>.brief.md      the feature's brief, word for word
 docs/requirements/<feature>.owner.md      the owner's answers, word for word, written by the workflow
 docs/requirements/<feature>.questions.yaml the feature's question catalogue
@@ -53,7 +53,8 @@ docs/architecture/interview/              the architecture's question catalogue 
 docs/architecture/app.yaml                how the gates start the app and the reference
 .alint.yml                                architecture as code: the rules decisions link to
 <lint config>                             the language linter's configuration, named in docs/architecture/code.yaml
-tests/                                    the UI tests (tests/run.sh runs them)
+tests/                                    the UI tests (tests/run.sh runs them); tests/changes.md, why a test
+                                          changed after the code; tests/mutations.md, the mutation step's record
 docs/frozen.json                          hashes of the frozen set (frozen.py)
 ```
 
@@ -163,7 +164,8 @@ Run from the repository root.
 | `python3 <pack>/.shared/gates/frozen.py record\|check` | the frozen set's hashes (requirements, architecture, `.alint.yml`, the lint configuration) | ship |
 | `bash <pack>/.shared/gates/validate.sh requirements` | requirements and architecture forms | ship (apply) |
 | `bash <pack>/.shared/gates/validate.sh tests` | the above, then the tests: static, reference, red | ship (tests) |
-| `bash <pack>/.shared/gates/validate.sh` | the full triad: architecture (`alint check`), the language linter, every test of every active feature within budget, every mutant killed, the history, the frozen set | ship (build), merge |
+| `bash <pack>/.shared/gates/validate.sh` | the full triad: architecture (`alint check`), the language linter, every test of every active feature within budget, the standard checks on every page the tests opened, the history, the frozen set | ship (build), merge |
+| `python3 <pack>/.shared/gates/mutate.py check\|patches\|logic\|report <dir>` | the mutation step after the code (mutation.md): code patches and Stryker logic mutants run against the tests; what survived | ship (bdd-mutate) |
 
 ## Roles and models
 

@@ -18,10 +18,14 @@ in BASE_URL; it stops everything after.
                       so a test asking for what the source does not do is caught
                       before anyone builds it;
   tests.py final      every test passes, each feature within its own time budget;
-                      and every mutant is killed: a proxy adds it to every page of
-                      the app, and a test of the example it breaks fails on a check.
-                      A mutant that survives is probed: when it changes nothing on
-                      its page, it is reported as not firing;
+                      and the pack's standard checks hold on every page the tests
+                      opened: no text is cut off by its own box (clipped.js), in the
+                      tests' own pages as they left them (page-report.js, put in by
+                      the proxy) and in each page loaded afresh at every main screen
+                      size (standard.mjs, settings.yaml `standard_sizes`), but on the
+                      pages whose path is or starts with one of
+                      docs/architecture/tests.yaml's `standard_skip` (a vendor's
+                      admin the product does not style);
   tests.py history    the branch's history shows requirements and tests before any
                       code, the new tests failing on a check at the last commit
                       before code, and every test (by its full title), every other
@@ -37,7 +41,7 @@ in BASE_URL; it stops everything after.
 
 The features are docs/requirements/*.yaml but the question catalogues
 (*questions.yaml). Features whose file says `status: deferred` are not built yet: their
-examples and mutants wait. A feature without its own `budget` has the one
+examples wait. A feature without its own `budget` has the one
 docs/architecture/tests.yaml gives (else <pack>/.shared/gates/settings.yaml's). Before each run
 of the tests, the app's `reset` (docs/architecture/app.yaml) puts its data back.
 
@@ -93,7 +97,6 @@ HARNESS = re.compile(r"net::ERR_|ECONNREFUSED|webServer|Process from config|brow
 CHECK = re.compile(r"expect\(|toHave|toBe|toEqual|toMatch|toContain|waiting for (getBy|locator)|"
                    r"Expected|Received")
 LIMIT = 900  # seconds any one Playwright run may take before it is stopped
-LOAD_VISIBLE = {"initial-state", "layout", "style", "text", "accessibility", "health"}
 
 
 def yaml_of(path):
@@ -114,9 +117,9 @@ def default_budget(root="."):
 
 
 def requirements(root=".", deferred=None):
-    """The browser-checked examples, the mutants and the budgets of the features
-    being built (not those deferred, whose example ids go into `deferred`)."""
-    examples, mutants, budgets = {}, [], {}
+    """The browser-checked examples and the budgets of the features being built (not
+    those deferred, whose example ids go into `deferred`)."""
+    examples, budgets = {}, {}
     suite, each = default_budget(root)
     for f in sorted(glob.glob(os.path.join(root, REQUIREMENTS, "*.yaml"))):
         if f.endswith("questions.yaml"):  # a question catalogue or the lenses' questions, not a feature
@@ -133,9 +136,7 @@ def requirements(root=".", deferred=None):
                 continue
             for e in r.get("examples") or []:
                 examples[e["id"]] = {"file": f, "on_reference": bool(e.get("on_reference"))}
-            for m in r.get("mutants") or []:
-                mutants.append({**m, "route": m.get("route", "/"), "file": f})
-    return examples, mutants, budgets
+    return examples, budgets
 
 
 def browser_examples(root):
@@ -247,7 +248,7 @@ def app_or_blank(root):
 
 def static(problems):
     waiting = set()
-    examples, _, _ = requirements(deferred=waiting)
+    examples, _ = requirements(deferred=waiting)
     rep, _ = playwright(["--list"])
     tests = tests_of(rep)
     if not tests and examples:
@@ -302,19 +303,9 @@ def red(problems, only, label="red", root="."):
             problems.append(f"{label}: '{key[1]}' fails on the harness or its own code, not a check: {t['error'][:160]}")
 
 
-def probe(url, out):
-    try:
-        p = subprocess.run(["node", os.path.join(HERE, "probe.mjs"), url, out], capture_output=True, text=True, timeout=120)
-        if p.returncode:
-            return None
-        return open(out + ".aria.txt", "rb").read() + open(out + ".png", "rb").read()
-    except (subprocess.TimeoutExpired, OSError):
-        return None
-
-
 def reference(problems):
     """The tests of every example marked on_reference pass on the reference."""
-    examples, _, _ = requirements()
+    examples, _ = requirements()
     ids = {x for x, e in examples.items() if e["on_reference"]}
     if not ids:
         print("reference: no example is marked on_reference"); return
@@ -340,18 +331,69 @@ def reference(problems):
     print(f"reference: {len(tests)} tests of {len(ids)} examples marked on_reference")
 
 
+def standard_pages(pages, root="."):
+    """The pages the standard checks read: those the tests opened, but the ones whose path
+    is or starts with an entry of docs/architecture/tests.yaml's `standard_skip`."""
+    skip = yaml_of(os.path.join(root, TESTS_YAML)).get("standard_skip") or []
+    skip = [str(x).rstrip("/") for x in skip] if isinstance(skip, list) else []
+    path = lambda p: p.split("?")[0]  # noqa: E731
+    return sorted(p for p in pages if not any(path(p) == x or path(p).startswith(x + "/") for x in skip if x))
+
+
+def standard(problems, url, reports, documents=()):
+    """The pack's standard checks: what page-report.js saw in the tests' own pages, then
+    every page the tests opened (its reports and the documents the proxy served), loaded
+    afresh at every main screen size (standard.mjs)."""
+    opened = {r["url"] for r in reports if isinstance(r, dict) and r.get("url")} | set(documents)
+    seen_pages = standard_pages(opened)
+    if not opened:
+        problems.append("standard: the tests ran but no page of the app was seen through the gates' proxy")
+        return
+    if not seen_pages:
+        print("standard: every page the tests opened is in standard_skip"); return
+    found = set()
+    for r in reports:
+        if isinstance(r, dict) and r.get("url") in seen_pages:
+            for what in r.get("cut") or []:
+                found.add((r["url"], f"{r['size'][0]}×{r['size'][1]}, in the state a test left it", what))
+    sizes = SETTINGS["standard_sizes"]
+    out = None
+    try:
+        p = subprocess.run(["node", os.path.join(HERE, "standard.mjs"), url, json.dumps(seen_pages), json.dumps(sizes)],
+                           capture_output=True, text=True, timeout=LIMIT)
+        if p.returncode == 0 and p.stdout.strip():
+            out = json.loads(p.stdout.strip().splitlines()[-1])
+    except (subprocess.TimeoutExpired, ValueError) as e:
+        p = None
+        problems.append(f"standard: the checks at every size did not run: {e}")
+    if out is None and p is not None:
+        problems.append("standard: the checks at every size did not run: " + (p.stderr or p.stdout)[-300:])
+    for x in (out or {}).get("cut", []):
+        found.add((x["page"], x["size"], x["what"]))
+    first = {}
+    for page, size, what in sorted(found):  # one line per element and page, with the first size it is cut at
+        first.setdefault((page, what), size)
+    for (page, what), size in sorted(first.items()):
+        problems.append(f"standard: on {page} at {size} the text of {what} is cut off by its own box "
+                        "(it hides what overflows it): a visitor cannot read all of it")
+    unread = (out or {}).get("unread", [])
+    print(f"standard: {len(seen_pages)} pages in the tests' own state, {len(seen_pages) - len(unread)} of them "
+          f"also at {len(sizes)} sizes; {len(first)} cut off")
+
+
 def final(problems):
-    examples, mutants, budgets = requirements()
+    examples, budgets = requirements()
     suite, each = default_budget()  # for a test that names no feature's example
     entry = serve.spec("app")
     if not entry:
         problems.append(f"final: {serve.APP_YAML} has no app"); return
-    helpers = open(os.path.join(HERE, "mutant-helpers.html")).read()
     work = tempfile.mkdtemp(prefix="gate-final-")
-    mutant_file = os.path.join(work, "mutant.html")
     feature_of = lambda t: next((examples[x]["file"] for x in sorted(t["tags"]) if x in examples), None)  # noqa: E731
     try:
-        with serve.App(entry, log=os.path.join(work, "app.log")) as app, serve.Proxy(app.url, mutant_file) as proxy:
+        reporter = os.path.join(work, "page-report.js")
+        with open(reporter, "w") as f:  # the standard checks' eyes in the tests' own pages
+            f.write(open(os.path.join(HERE, "clipped.js")).read() + "\n" + open(os.path.join(HERE, "page-report.js")).read())
+        with serve.App(entry, log=os.path.join(work, "app.log")) as app, serve.Proxy(app.url, head_file=reporter) as proxy:
             app.reset()
             rep, took = playwright([], base_url=proxy.url)
             tests = tests_of(rep)
@@ -378,46 +420,9 @@ def final(problems):
             print(f"suite: {len(tests)} tests, {took:.1f} s; by feature: "
                   + ", ".join(f"{os.path.basename(f or '-')} {sec:.0f}/{budgets[f][0] if f else suite} s"
                               for f, sec in spent.items()))
-            if problems:
-                return
-
-            started = time.time()
-            for m in mutants:
-                mine = [t for t in tests if m["breaks"] in t["tags"]]
-                if not mine:
-                    problems.append(f"mutant {m['id']}: no test of {m['breaks']}"); continue
-                cap = budgets[m["file"]][1]
-                app.reset()
-                with open(mutant_file, "w", encoding="utf-8") as f:
-                    f.write(helpers + m["inject"] + "\n")
-                try:
-                    r, _ = playwright(["--grep", grep_for({m["breaks"]}), f"--timeout={int(cap * 1000)}"], base_url=proxy.url)
-                finally:
-                    os.remove(mutant_file)
-                res = tests_of(r)
-                killed = [t["title"] for t in res if on_check(t)]
-                broken = [t["title"] for t in res if t["status"] != "expected" and not on_check(t)]
-                if not res:
-                    problems.append(f"mutant {m['id']}: its tests did not run: " + errors(r))
-                elif killed:
-                    print(f"mutant {m['id']}: killed by {len(killed)} of {len(res)}")
-                else:
-                    why = f"; {len(broken)} failed on the harness instead" if broken else ""
-                    fired = ""
-                    if m.get("class") in LOAD_VISIBLE:
-                        page = proxy.url + m["route"]
-                        before = probe(page, os.path.join(work, "plain"))
-                        with open(mutant_file, "w", encoding="utf-8") as f:
-                            f.write(helpers + m["inject"] + "\n")
-                        try:
-                            after = probe(page, os.path.join(work, "mutant"))
-                        finally:
-                            os.remove(mutant_file)
-                        if before is not None and before == after:
-                            fired = (f"; it changes nothing on {m['route']} once loaded, so the mutant itself may not "
-                                     "fire: fix the mutant, not the tests")
-                    problems.append(f"mutant {m['id']} survives ({m['sees']}): no test of {m['breaks']} fails on a check{why}{fired}")
-            print(f"mutants: {len(mutants)}, {time.time() - started:.0f} s")
+            time.sleep(1)  # the last page's report, read 0.8 s after it loaded
+            app.reset()  # the pages as the seed has them, whatever the write tests changed
+            standard(problems, app.url, proxy.reports.get("page", []), proxy.documents)
     except (RuntimeError, FileNotFoundError) as e:
         problems.append(f"final: the app does not start: {e}")
     finally:
@@ -488,12 +493,13 @@ NOTE = re.compile(r"^\s*[-*]\s+(`+)(.+?)\1\s*:\s*\S")
 def harness(tree):
     """{path: digest} of every file under tests/ that git would keep and that is no
     test source: the manifests, lock files, scripts and fixtures, each with whether it
-    may run and, for a link, where it points; not tests/changes.md, nor what the runner
+    may run and, for a link, where it points; not tests/changes.md or tests/mutations.md
+    (the records of why tests changed and of the mutation step), nor what the runner
     installs or writes."""
     out = {}
     for rel in git("ls-files", "-co", "--exclude-standard", "--", "tests", cwd=tree).splitlines():
         path = os.path.join(tree, rel)
-        if SOURCE.search(rel) or rel == "tests/changes.md" or rel in RUNNER_OUTPUT \
+        if SOURCE.search(rel) or rel in ("tests/changes.md", "tests/mutations.md") or rel in RUNNER_OUTPUT \
                 or rel.startswith(tuple(p + "/" for p in RUNNER_OUTPUT)):
             continue
         if os.path.islink(path):

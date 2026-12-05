@@ -30,6 +30,10 @@ otherwise, that wins and the item is not written.
   measured on the deployment, the overall likeness to a reference) is checked by review.
 - **T8 Reference.** When the work copies something that runs, `reference` in `app.yaml` is
   that original by its address (`reference: {url: ...}`).
+- **T9 Standard checks.** The pack's standard checks (no text cut off by its own box at any
+  main screen size) read every page the tests open. `standard_skip` in `tests.yaml` lists the
+  paths of a user interface the work does not style itself, such as a content system's own
+  admin (`/admin`); nothing else.
 
 ## code (`code.yaml`)
 

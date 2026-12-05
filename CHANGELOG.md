@@ -2,6 +2,42 @@
 
 ## Unreleased
 
+- Mutants are made after the code, not before it. The requirements writer wrote one to three
+  mutants per rule (HTML injected into every page); in the first real sprint none of 50 found a
+  gap, React's hydration undid one-shot ones (three delivery rounds and two and a half owner
+  asks), and the code was shaped to let them reach the page. In a blind experiment on that
+  sprint (13 hidden gaps the tests missed) the sprint's own mutants, made sturdy, were all
+  killed by tests that miss all 13; mutants a model writes into the real code after it, and
+  Stryker's logic mutants, revealed what the tests miss. Now:
+  - requirements have no `mutants` (the writer writes none; an old block is ignored);
+    `tests.py final` runs none; `probe.mjs` and `mutant-helpers.html` are gone;
+  - `archon-deliver` (when `bdd-ship` passes `mutate`, the sprint's heading) includes the new
+    `bdd-mutate` once per sprint after the first green implementation: a model writes code
+    patches (any language, styles included) and JavaScript/TypeScript logic ranges;
+    `mutate.py` runs the patches each from a fresh start after one run on the code as it is,
+    and the Stryker instrumenter's logic mutants (conditions, booleans, and/or, equality) from
+    one start, switched at run time on the server (`switch.cjs`, preloaded into the app's Node
+    processes) and in the browser (a script the proxy puts at the top of every page); which
+    mutants the tests run at all comes from the instrumented code itself, so code no test
+    runs, or a server that does not take the switch, gives `not reached`, never a survivor;
+    code that runs only at the build or start gets a start of its own; a hit limit ends a
+    looping mutant; a journal in the git folder puts the code back after a run stopped by
+    force; time and count limits in `settings.yaml`;
+  - the test writer strengthens a test against each survivor or declines it with its reason in
+    `tests/mutations.md` (kept out of the history gate, like `tests/changes.md`); the step
+    commits once every survivor has its line; nothing goes to a person.
+- The pack's standard checks: `tests.py final` refuses text cut off by its own box (W3C ACT
+  59br37; `clipped.js`: a text partly inside and partly beyond the edge it clips), in the
+  tests' own pages as they leave them (`page-report.js`, put in by the proxy, which keeps the
+  page's Content-Security-Policy with the script's hash added) and in each page they opened,
+  loaded afresh at eight main screen sizes (`standard.mjs`); `tests.yaml` `standard_skip`
+  leaves out a vendor's admin (architecture standards T9). In the experiment it caught the
+  four clipped-text gaps, two of which the sprint's final tests still missed; on the real site
+  it read 7 pages at 8 sizes, the admin included, with no false alarm.
+- Fakes: `fakes/mutate/mutatecheck.sh` (a real browser: check, patches with a baseline, logic
+  switched in the browser, report, a stronger test killing survivors, malformed entries, a
+  journal put back, the standard check, requirements without mutants).
+
 - The push-on-commit hook repairs a run's own rewritten commits and nothing else. A real run
   showed an agent resetting a commit the hook had pushed and committing again: the remote then
   diverged, and the delivery's push (which never forces) would refuse. The hook records every

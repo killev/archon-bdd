@@ -18,14 +18,6 @@ rules:
     examples:
       - {id: R2.a, given: "the count is 2", when: "the visitor presses −", then: "the count is 1"}
       - {id: R2.b, given: "the count is 0", when: "the visitor presses −", then: "the count is 0", on_reference: true}
-    mutants:
-      - id: R2.m1
-        breaks: R2.b
-        class: boundary
-        route: /                    # the page it changes; / when left out
-        sees: "− at 0 shows -1"
-        inject: |
-          <script>M.afterPress('−', before => { if (before === '0') M.status().textContent = '-1'; });</script>
   - id: R9
     source: ["It runs locally"]
     rule: "The page shall be served from this computer only."
@@ -79,41 +71,25 @@ questions: []
   `boundaries`; an example is *given* each of them (the state the action starts
   from), and one more is given a value inside. Never one per value.
 - **Ids are unique across all features** (R1, R2, … continue from the last file).
-- **A mutant is a realistic mistake a visitor would notice**, one to three per rule,
-  each breaking one of the rule's own examples. Its `inject` is HTML that the gates add
-  before `</body>` of every page the app serves (through a proxy, whatever the app is
-  built with): a `<script>` or a `<style>`; `route` names the page it is about (/ when
-  left out). Scripts use `M` (<pack>/.shared/gates/mutant-helpers.html)
-  to find the page's parts by role, name and text. One element (or undefined):
-  `M.button('+')` (the button with that accessible name), `M.status()`, `M.heading()`.
-  Every match, as an array: `M.role('main')`, `M.all('css selector')`. About an element:
-  `M.name(el)` (its accessible name), `M.text(el)` (what it shows). When: `M.ready(fn)`
-  (after load), `M.afterPress(name, before => …)` (after the page handled a press;
-  `before` is what the status showed before it). A mutant never needs one value of
-  many (no "wrong at 5" unless 5 is an example). A mutant of a class a visitor sees at
-  load (initial-state, layout, style, text, accessibility, health) must change what the
-  page shows half a second after it loads; one that changes nothing then is refused as
-  not firing.
-- **Classes of mutants:** boundary, initial-state, wrong-step, ignored-input,
-  extra-input, persistence, layout, style, accessibility, text, health.
+- **No mutants.** Realistic mistakes are put into the real code after it is written, by
+  the mutation step (`<pack>/.shared/docs/mutation.md`); a rule has none here.
 - **What a browser can check.** An example is one a UI test can run as
   `<pack>/.shared/docs/tests-format.md` allows ("Each test"): its `given` a state the test can
   set up, its `when` an action the test can take, and its `then` what the test can
   observe, at values or boundaries a check can hold. A promise no such test can hold is
-  a rule checked by review: `verify: review` and `how` it is checked, with no examples or
-  mutants. Such are what a visitor hears; looking like something with no values given
+  a rule checked by review: `verify: review` and `how` it is checked, with no examples. Such are what a visitor hears; looking like something with no values given
   ("as the browser draws its own buttons"); an absolute over time no test can watch
   ("not even for a moment"); and how the work is built, started, served or documented.
   Or it is restated, with the owner's words or a named standard as its source, as what a
   test observes. One answer may so make two rules: the part a test observes, with its
-  examples and mutants, and the part review checks.
+  examples, and the part review checks.
 - **A promise a test cannot hold has no example.** An example and a rule checked by review
   may both hold one promise only when each checks a part the other cannot (the test
   browser makes no request for a tab icon; the reviewer reads that the page names one
   held inside it, so a real browser makes none either).
 - **Details no visitor would notice are not rules**, and not questions.
 - **A feature gathered now and built later** says `status: deferred`; the gates hold
-  its tests and mutants back until the work that builds it sets it `active`.
+  its tests back until the work that builds it sets it `active`.
 - **A sprint starts from its requirements**: `bdd-ship` merges the sprint ticket's
   deltas into `docs/requirements/`, sets its features `active`, and commits them before
   any test is written.

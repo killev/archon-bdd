@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""What the tests meet: the app, the reference, a blank stand-in, and a proxy that
-adds a mutant to every page, each on a free port the operating system gives, each
-stopped with everything it started when it is done.
+"""What the tests meet: the app, the reference, a blank stand-in, and a proxy that can
+put a script at the top of every page (the standard checks' reporter, the active mutant
+of the mutation step) and keeps what that script reports, each on a free port the
+operating system gives, each stopped with everything it started when it is done.
 
 docs/architecture/app.yaml says how to start them (format:
 <pack>/.shared/docs/architecture-format.md). In a command, $PORT is the port to listen on and
@@ -26,8 +27,11 @@ Usage: serve.py app|reference       start it, print its address, run until Ctrl+
        (run from the repository root)
 As a module: App, Blank, Proxy, free_port, spec.
 """
+import base64
 import gzip
+import hashlib
 import http.client
+import json
 import http.server
 import os
 import re
@@ -88,13 +92,14 @@ class App:
     """Start an app.yaml entry on a free port; stop its whole process group, and run
     its `stop`, after, however it ends."""
 
-    def __init__(self, entry, root=".", log=None):
+    def __init__(self, entry, root=".", log=None, env=None):
         self.entry, self.root, self.log = entry, root, log
+        self.extra = dict(env or {})  # added to the environment of its commands (the mutation step's switch)
         self.proc, self.url, self.port = None, None, None
         self.name = None
 
     def _env(self):
-        return dict(os.environ, PORT=str(self.port or ""), NAME=self.name or "")
+        return dict(os.environ, **self.extra, PORT=str(self.port or ""), NAME=self.name or "")
 
     def _sub(self, cmd):
         return cmd.replace("$PORT", str(self.port or "")).replace("$NAME", self.name or "")
@@ -241,15 +246,47 @@ def _decode(data, encoding):
     return None
 
 
+def _csp_with(value, digest):
+    """A Content-Security-Policy that also lets the inline script with this sha256 run. A list
+    of script sources that already allows inline scripts ('unsafe-inline' with no nonce, hash
+    or 'strict-dynamic') is left as it is: a hash added there would turn 'unsafe-inline' off and
+    stop the page's own inline scripts. Elsewhere the hash joins `script-src` (or a
+    `script-src` made from `default-src`); a policy that restricts neither is kept as it is."""
+    parts = [d.strip() for d in value.split(";") if d.strip()]
+    names = [d.split()[0].lower() for d in parts]
+    source = f"'sha256-{digest}'"
+
+    def blocks_inline(directive):
+        low = [x.lower() for x in directive.split()[1:]]
+        strict = any(x.startswith(("'nonce-", "'sha256-", "'sha384-", "'sha512-")) or x == "'strict-dynamic'" for x in low)
+        return "'unsafe-inline'" not in low or strict
+
+    for i, n in enumerate(names):
+        if n in ("script-src", "script-src-elem") and blocks_inline(parts[i]):
+            parts[i] += " " + source
+    if "script-src" not in names and "script-src-elem" not in names and "default-src" in names:
+        d = parts[names.index("default-src")]
+        if blocks_inline(d):
+            parts.append("script-src " + " ".join(d.split()[1:]) + " " + source)
+    return "; ".join(parts)
+
+
 class Proxy(_Server):
     """Pass every request to `upstream` as if it came to it directly (Origin and
     Referer pointed at it, cookies kept for the proxy's own host, redirects back
-    through the proxy), and add the text of `mutant_file`, when it has any, before
-    </body> of every HTML page. The file is read on each request, so one proxy
-    serves one mutant after another. While a mutant is added, a page's
-    Content-Security-Policy is dropped so that the mutant can run."""
+    through the proxy). When `head_file` has any text, it is a script put inline right
+    after `<head>` of every HTML page, before the page's own scripts; the file is read on
+    each request, so one proxy serves one mutant after another. The page's
+    Content-Security-Policy stays, with the script's hash added so that it may run. A
+    script so put in reports to the proxy itself by POST to `/__bdd/<kind>` (JSON), never
+    passed on: `reports[<kind>]` keeps every body. `documents` records the address (path
+    and query) of every page a browser loaded through it as a document with a 2xx answer.
+    The script goes only into documents (a page or a frame, not a fragment a page fetches),
+    after `<head>`, else after `<html>` or the doctype."""
 
-    def __init__(self, upstream, mutant_file):
+    def __init__(self, upstream, head_file=None):
+        self.reports, self.documents = {}, set()
+        reports, documents = self.reports, self.documents
         upstream = upstream.rstrip("/")
         up = urllib.parse.urlsplit(upstream)
         variants = {upstream, f"{up.scheme}://localhost:{up.port}", f"{up.scheme}://127.0.0.1:{up.port}"}
@@ -293,6 +330,15 @@ class Proxy(_Server):
                 if (self.headers.get("Upgrade") or "") and "upgrade" in (self.headers.get("Connection") or "").lower():
                     return self._tunnel()
                 body = _read_body(self)
+                if self.path.startswith("/__bdd/"):
+                    try:
+                        reports.setdefault(self.path[len("/__bdd/"):].split("?")[0], []).append(json.loads(body or b"null"))
+                    except ValueError:
+                        pass
+                    self.send_response(204)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
                 me = proxy_url()
                 headers = {}
                 for k, v in self.headers.items():
@@ -313,16 +359,27 @@ class Proxy(_Server):
                 except OSError as e:
                     self.send_error(502, str(e))
                     return
-                add = open(mutant_file, "rb").read() if os.path.isfile(mutant_file) else b""
+                js = open(head_file, "rb").read() if head_file and os.path.isfile(head_file) else b""
+                digest = base64.b64encode(hashlib.sha256(js).digest()).decode() if js else ""
                 encoding = r.getheader("Content-Encoding")
                 html = "text/html" in (r.getheader("Content-Type") or "")
+                dest = (self.headers.get("Sec-Fetch-Dest") or "").lower()
+                document = dest in ("document", "iframe", "frame") or (not dest and html)
+                if html and document and self.command == "GET" and 200 <= r.status < 300:
+                    documents.add(self.path)
                 injected = False
-                if html and add and self.command != "HEAD":
+                if html and document and js and self.command != "HEAD":
                     text = _decode(data, encoding)
                     if text is not None:
-                        text = re.sub(rb"<meta[^>]+http-equiv=[\"']?content-security-policy[^>]*>", b"", text, flags=re.I)
-                        i = text.lower().rfind(b"</body>")
-                        data = text[:i] + add + text[i:] if i >= 0 else text + add
+                        text = re.sub(rb"(<meta[^>]+http-equiv=[\"']?content-security-policy[^>]+content=)([\"'])(.*?)\2",
+                                      lambda m: m.group(1) + m.group(2)
+                                      + _csp_with(m.group(3).decode("latin-1"), digest).encode("latin-1") + m.group(2),
+                                      text, flags=re.I | re.S)
+                        m = (re.search(rb"<head(\s[^>]*)?>", text, flags=re.I)
+                             or re.search(rb"<html(\s[^>]*)?>", text, flags=re.I)
+                             or re.search(rb"<!doctype[^>]*>", text, flags=re.I))
+                        i = m.end() if m else 0
+                        data = text[:i] + b"<script>" + js + b"</script>" + text[i:]
                         injected = True
                 self.send_response(r.status, r.reason)
                 for k, v in r.getheaders():
@@ -334,7 +391,7 @@ class Proxy(_Server):
                     if kl == "content-length" and self.command != "HEAD":
                         continue
                     if kl.startswith("content-security-policy") and injected:
-                        continue
+                        v = _csp_with(v, digest)
                     if kl == "location":
                         for u in variants:
                             v = v.replace(u, me)
@@ -343,9 +400,12 @@ class Proxy(_Server):
                     self.send_header(k, v)
                 if self.command != "HEAD":
                     self.send_header("Content-Length", str(len(data)))
-                self.end_headers()
-                if self.command != "HEAD":
-                    self.wfile.write(data)
+                try:
+                    self.end_headers()
+                    if self.command != "HEAD":
+                        self.wfile.write(data)
+                except (BrokenPipeError, ConnectionResetError):  # the browser went on before the answer was read
+                    self.close_connection = True
 
             do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = do_HEAD = do_OPTIONS = _pass
 

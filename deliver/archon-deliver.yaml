@@ -55,6 +55,14 @@ inputs:
       The part of an approved multi-part plan this delivery is, forwarded
       unchanged to every review in the rounds. archon-review's `part` input
       owns its shape. Empty delivers the whole contract.
+  mutate:
+    default: ""
+    description: >-
+      The heading of tests/mutations.md under which the bdd pack's mutation step
+      (bdd-mutate) runs, once, after the first implementation of these rounds whose
+      tests pass and before its pull request is reviewed: realistic mistakes put into
+      the code, and the tests strengthened against those they let through. Empty
+      runs no mutation step.
   # Error review can be forced on or off; `auto` leaves it to review's route agent.
   errors:
     default: "auto"
@@ -151,10 +159,22 @@ nodes:
               Accepted work order:
               $INPUTS.work
 
+        # Once the code passes its tests, realistic mistakes are put into it and the tests
+        # strengthened against those they let through, before the review reads the change.
+        # It runs once under its heading; a later round finds the heading and skips, and with
+        # no heading (the `mutate` input empty) it does nothing.
+        - id: mutate
+          include: bdd-mutate
+          depends_on: [implement]
+          when: "$implement.output.green == true"
+          with:
+            heading: "$INPUTS.mutate"
+
         # Red the change did not cause still goes to review; the merge queue judges CI.
         - id: pr
           include: archon-pr
-          depends_on: [implement]
+          depends_on: [implement, mutate]
+          trigger_rule: none_failed_min_one_success
           when: "$implement.output.green == true || $implement.output.red_cause == 'inherited' || $implement.output.red_cause == 'environment'"
           with:
             draft: "true"

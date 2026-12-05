@@ -12,8 +12,8 @@ then code. `docs/` is the truth.
 - **The UI tests come before the code** (`tests/`, `<pack>/.shared/docs/tests-format.md`), committed
   and failing first. Write the code that makes them pass. A test that is wrong (it
   contradicts its example or the brief, asks for what its example does not say, or checks
-  less than it says, so a mutant survives) is corrected alone, with its reason in
-  `tests/changes.md` as tests-format.md says. Never change a test to get green while its
+  less than it says, so a mutant of the mutation step survives) is corrected alone, with its
+  reason in `tests/changes.md` as tests-format.md says. Never change a test to get green while its
   example still asks for what failed: then the code is wrong.
 - **The architecture is code.** Follow every decision in `docs/architecture/`. A decision
   held by `verify: {alint: <rule>}` is checked by `alint check -c .alint.yml`; one held by
@@ -23,6 +23,10 @@ then code. `docs/` is the truth.
 - **The linter.** `lint.command` of `docs/architecture/code.yaml` must pass, after its
   `lint.install`.
 - **How the app runs** is `docs/architecture/app.yaml`: the gates start it themselves.
+- **The mutation step.** Once the code passes its tests, realistic mistakes are put into it
+  and the tests are strengthened against those they let through
+  (`<pack>/.shared/docs/mutation.md`); a test so strengthened that fails on the code shows a
+  defect of the code.
 - **Done** is the full validation passing at the head of the branch:
 
   ```
@@ -30,6 +34,7 @@ then code. `docs/` is the truth.
   ```
 
   It runs the requirements and architecture forms, `alint check`, the linter, every UI
-  test of every feature within its time budget, every mutant killed, the history
+  test of every feature within its time budget, the pack's standard checks on every page
+  the tests opened (no text cut off by its own box at any main screen size), the history
   (requirements and tests before code; every later change to `tests/` given its reason),
   and the frozen set unchanged. This is the project's validation; there is no other CI.

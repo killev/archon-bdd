@@ -14,8 +14,9 @@
 #                                            (after its install, when it names one), the
 #                                            tests' form, the tests of the source's
 #                                            examples on the reference, every test
-#                                            passing within budget, every mutant killed,
-#                                            the history, and the frozen set unchanged
+#                                            passing within budget, the pack's standard
+#                                            checks on every page the tests opened, the
+#                                            history, and the frozen set unchanged
 # Runs every step, printing each with "== "; exits 1 when any fails.
 # Needs python3 with PyYAML and alint; the tests install themselves (tests/run.sh).
 set -uo pipefail

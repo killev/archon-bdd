@@ -419,6 +419,34 @@ export interface WorkflowOutputs {
       readonly notes: number;
     };
   };
+  'bdd-mutate': {
+    needed: {
+      readonly run: boolean;
+      readonly why: string;
+      readonly dir: string;
+      readonly base: string;
+    };
+    write_mutants: {
+      readonly patches: number;
+      readonly ranges: number;
+    };
+    run_mutants: {
+      readonly survived: number;
+      readonly killed: number;
+      readonly not_reached: number;
+      readonly not_judged: number;
+    };
+    harden: {
+      readonly strengthened: number;
+      readonly declined: number;
+      readonly code_fails: ReadonlyArray<string>;
+      readonly summary: string;
+    };
+    result: {
+      readonly ran: boolean;
+      readonly summary: string;
+    };
+  };
   'bdd-requirements': {
     facts: {
       readonly number: number;
@@ -531,7 +559,6 @@ export interface WorkflowOutputs {
       readonly feature: string;
       readonly rules: number;
       readonly examples: number;
-      readonly mutants: number;
       readonly questions_open: number;
     };
   };

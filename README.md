@@ -21,7 +21,7 @@ code.
 | `bdd-requirements` | the label `bdd-requirements` on an issue holding the brief | once per product, short: learns what the brief points to and splits the product into features (and the rules every feature holds) with the product owner, published into that issue | `ready` |
 | `bdd-split` | `bdd-requirements` ending `ready`, or a sprint's `bdd-ship` ending `merged` | the router: files only the next sprint issue (the foundation with the first feature, then up to three features) | `filed`, `complete` |
 | `bdd-sprint-requirements` | the `bdd-split` run that filed the sprint | the architecture this sprint needs with the architect, then its features' requirements with the product owner, published into the sprint issue | `ready` |
-| `bdd-ship` | the `bdd-sprint-requirements` run of the sprint | requirements committed and frozen, UI tests written and reviewed, code built, reviewed and validated, merged | `merged` |
+| `bdd-ship` | the `bdd-sprint-requirements` run of the sprint | requirements committed and frozen, UI tests written and reviewed, code built, mutated (the tests strengthened against what they missed), reviewed and validated, merged | `merged` |
 | `bdd-validate` | a person | runs the gates on a project's checkout | |
 
 `bdd-requirements-feature` (one child run per feature) and `bdd-architecture` are parts of
@@ -52,6 +52,7 @@ aliases:
   "@bdd-fast":     { provider: claude, model: sonnet }
   "@bdd-checker":  { provider: codex, model: gpt-6.1-sol, effort: medium }
   "@review-tests": { provider: codex, model: gpt-6.1-sol, effort: medium }
+  "@bdd-mutator":  { provider: claude, model: opus }   # the mutation step's mistakes (bdd-mutate)
   # the delivery inside bdd-ship: Claude writes the code, Codex checks it
   "@implementer":     { provider: claude, model: opus }
   "@reviewer":        { provider: codex, model: gpt-6.1-sol, effort: medium }
@@ -83,6 +84,17 @@ verifiers high (`large` in the workflow); the scope, the synthesis (`@reviewer`)
 lenses medium; the lens router low; `settle-threads` (judges the writer's answers to review
 threads) and `ci` (judges a red check) medium. With two providers the verifiers are Codex too: they
 re-check Codex's findings, since a Claude verifier could clear a blocker in Claude's own code.
+
+The mutation step (`bdd-mutate`, `.shared/docs/mutation.md`) runs once in a sprint, inside the
+delivery, after the first implementation whose tests pass: `@bdd-mutator` writes realistic
+mistakes into the code (small patches in any language, styles included, and the JavaScript or
+TypeScript logic ranges where the Stryker instrumenter flips conditions; the gate installs the
+instrumenter apart from the project, in `~/.cache/bdd-pack/`), the gates run each against the
+tests (logic mutants switched at run time in the app's Node processes and in the browser, a
+mutant the tests never run counted as not reached), and `@bdd-writer` strengthens a test
+against each mistake they let through or declines it with its reason in `tests/mutations.md`.
+Nothing it finds goes to a person. A stage that cannot run stops the run like any node's;
+`archon workflow resume` continues it.
 
 These aliases are the server's, so Archon's own bundled workflows on that server (`archon-review`,
 …) use them as well. A run keeps the aliases it started with, and the server reads its config when

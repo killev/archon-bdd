@@ -35,8 +35,8 @@ them, not only the one they seem to concern.
 - **What the gates check is not a finding.** `bash <pack>/.shared/gates/validate.sh` checks the
   requirements' and the architecture's form, `alint check`, the linter, that every
   browser-checked example has a test, the ways a test may not meet the page
-  (`tests.py static`), every test passing within its budget, every mutant killed on the
-  real page, the history (requirements and tests before code; every later change to
+  (`tests.py static`), every test passing within its budget, the pack's standard checks on
+  every page the tests opened, the history (requirements and tests before code; every later change to
   `tests/` given its reason in `tests/changes.md`) and the frozen set. A lens whose finding
   turns on one of these may run that step itself (`bash <pack>/.shared/gates/validate.sh`,
   `python3 <pack>/.shared/gates/tests.py history`); never read the gates' source.
@@ -46,6 +46,10 @@ them, not only the one they seem to concern.
   not say, or checked less than it says), and does the test still check what its
   example's `then` says? A test changed so that it passes while its example still asks
   for what failed is blocking.
+- **The mutation step's record.** For each line `tests/mutations.md` gained on this branch: a
+  survivor declined is judged by the same bar (does its example promise what the mutant
+  breaks; would a user notice it); one "not answered", or said strengthened while the tests
+  still let it through, is a gap in the tests, reported as one.
 - **The tests' strength.** Report a gap in the tests only with its evidence: a change to the
   page, run on the real page in a scratch worktree, that breaks an example in a way a user
   would notice while every test stays green. A gap you could not show so is not reported

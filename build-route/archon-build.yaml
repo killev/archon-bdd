@@ -58,6 +58,12 @@ inputs:
     description: >-
       The part of an approved multi-part plan this run delivers, forwarded
       unchanged to delivery's reviews. Empty delivers the whole contract.
+  mutate:
+    default: ""
+    description: >-
+      Forwarded unchanged to delivery: the heading of tests/mutations.md under which
+      the bdd pack's mutation step runs once, after an implementation whose tests
+      pass. Empty runs no mutation step.
 
 returns: report
 
@@ -107,6 +113,7 @@ nodes:
     with:
       errors: "$INPUTS.errors"
       part: "$INPUTS.part"
+      mutate: "$INPUTS.mutate"
       work: >-
         Deliver the work prepared by this run. When present,
         $ARTIFACTS_DIR/plan.md or $ARTIFACTS_DIR/investigation.md is the detailed

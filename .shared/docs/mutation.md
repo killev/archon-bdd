@@ -1,0 +1,114 @@
+# The mutation step
+
+Once the code of a sprint is written and its UI tests pass, realistic mistakes are put into
+that real code to find where the tests are weak. It runs once per sprint, inside the
+delivery, after the implementation and before the review (`bdd-mutate`, included by
+`archon-deliver` when `bdd-ship` asks for it). A mistake the tests let through (a surviving
+mutant) is a finding for the test writer: it never becomes a question for the owner or the
+architect, and it never blocks the delivery by itself. A stage of the step that cannot run
+at all (the app does not start, the instrumenter cannot be installed) is a technical failure:
+it stops the run like any node's, and the run resumes from it.
+
+Why after the code: a mutant written before the code guesses a page nobody has built; on a
+real framework it raced the page's own rendering, and it found no gap in the first sprint.
+The gaps were in how the real code can fail: a style at one screen size, one path of several
+on the server, focus during a transition.
+
+The limits (how many patches and logic mutants, how many lines of logic, how many minutes)
+are those under `mutation` in `<pack>/.shared/gates/settings.yaml`.
+
+## 1. The mutants (the mutation writer)
+
+Into the folder the step names (`<dir>`), never into the checkout:
+
+- `mutants.yaml`, the **code patches**, in any language the work is written in:
+
+  ```yaml
+  - id: C1                 # C<number>, once
+    breaks: R26.a          # the example whose `then` the mistake makes false; it has a test
+    sees: "on a phone the policy's lists are cut after 200px"   # what a user sees
+    patch: C1.patch        # in <dir>: a unified diff from the repository root
+  ```
+
+  Each is one realistic mistake a developer of this code could make, that a user would
+  clearly notice, aimed at where the tests look weak: read the tests and the code, not only
+  the requirements. Styles count as much as scripts: a rule at one screen size, a colour, an
+  overflow. Small (at most 30 changed lines), in the code only: never `tests/`, `docs/`, a
+  manifest, a lock file or a migration (the gate refuses them, on both sides of a rename or a
+  deletion), and it applies (`git apply --check`). No two are the same mistake; spread them
+  over the examples and the kinds of mistake.
+- `logic.yaml`, **logic ranges** of the sprint's JavaScript or TypeScript (other languages:
+  patches only):
+
+  ```yaml
+  - file: app/src/orders.ts
+    lines: "40-62"          # first-last, from 1
+    examples: [R35.a]       # the examples whose tests run this code
+  ```
+
+  Where a flipped condition would break an example: what is stored, changed, refused or
+  redirected; how an input is validated; what a key, a click or a focus change does. The
+  step puts the Stryker instrumenter's logic mutants there (a condition always true or false,
+  a boolean flipped, `&&` and `||` swapped, an equality loosened or turned), one per line
+  first. They need no judgement of what the tests already cover: every flip there is tried.
+- `python3 <pack>/.shared/gates/mutate.py check <dir>` passes.
+
+## 2. The run (a script)
+
+- `mutate.py patches <dir>` runs the tests of the patches' examples once on the code as it is,
+  then starts the app from each patch and runs the tests of its example.
+- `mutate.py logic <dir>` instruments the ranges once and starts the app once, with a switch in
+  its Node processes (`switch.cjs`, through `NODE_OPTIONS`) and a script at the top of every
+  page in the browser (put in by the gates' proxy). With no mutant on, the tests of the ranges'
+  examples run once, and the instrumented code tells which mutants they ran: those are then
+  switched on one at a time without a restart; a mutant that runs only while the app is built
+  or starts gets a start of its own with it on; a mutant the tests never run is `not reached`.
+  An app whose server is not a Node process the gates start (a container, another runtime)
+  takes only the browser's switch: its server code is then `not reached`, never a survivor.
+- `mutate.py report <dir>` writes `<dir>/survivors.md`.
+
+The verdicts:
+
+| Verdict | Means |
+|---|---|
+| killed | a test of its examples failed on a check |
+| survived | every test of its examples ran and passed with the mistake in place: a finding |
+| not reached | no test of its examples runs that code (listed apart; nothing to answer) |
+| not judged | its examples' tests do not pass without any mutant, or the run was skipped, timed out or broke on the harness |
+| not run | over the step's limit of mutants or of minutes |
+| malformed, does not apply, does not start | the mutant itself is wrong: the build refused it, or it is not what this file asks for |
+
+A run stopped by force leaves a journal in the checkout's git folder; the next run of
+`mutate.py` (any mode, and `mutate.py restore`) puts the code back from it first.
+
+## 3. The test writer's answer to each survivor
+
+For each survivor of `survivors.md`, one of:
+
+- **Strengthen** a test of its example so that it fails on a check with the mutant in place
+  and passes on the real code. It checks what the example promises and nothing more, and it
+  keeps `<pack>/.shared/docs/tests-format.md` ("Each test": what a user meets, no code run in
+  the page). Prefer one general check that catches the kind of mistake (what a user sees of
+  an element, not only its computed property) over one check per mutant. Confirm it:
+  `mutate.py patches <dir> C3` or `mutate.py logic <dir> L12 L15` runs those survivors again
+  against the strengthened tests: each is killed now.
+- **Decline** it, with the reason: the example does not promise what it breaks (catching it
+  would need a new or changed example: a note for a later sprint, never a question now); no
+  user would notice it in normal use; it is equivalent (the page behaves the same); or no
+  test can meet it as the contract allows.
+
+A strengthened test that fails on the real code shows a defect of the code: keep it, and say
+so; the delivery's next round fixes the code. Never change `docs/` or the code.
+
+The record: `tests/mutations.md`, one section per sprint, opened by the heading the step names
+(`## <sprint>`), with one line per survivor, each starting `- <id> (`:
+
+```
+- C3 (R26.a): strengthened `@R26.a the privacy policy shows …`: each list item must show its bullet
+- L12 (R35.a): declined: equivalent, the row lock only matters for two changes at once
+```
+
+A survivor without its line is recorded as "not answered", and one said strengthened that the
+tests still let through is recorded as such, when the step commits. Every changed test and
+helper has its line in `tests/changes.md`, as tests-format.md ("After the code") says. The
+review reads both, and judges a declined survivor's reason as it judges a changed test's.

@@ -8,3 +8,12 @@ app_start_seconds: 180
 # The most one feature may hold and still fit one sprint (feasibility.py): its rules,
 # and its examples a browser checks.
 feature: {max_rules: 40, max_examples: 120}
+# The main screen sizes the standard checks (standard.mjs) read every page at: phones upright
+# and turned, a tablet both ways, desktops.
+standard_sizes: [[360, 800], [390, 844], [844, 390], [768, 1024], [1024, 768], [1280, 800], [1440, 900], [1920, 1080]]
+# The mutation step after the code (mutate.py): at most this many code patches and logic
+# mutants per sprint, logic ranges of at most this many lines in all, the Stryker
+# instrumenter version it mutates the logic with (installed apart from the project), and the
+# minutes each kind may take (what is left is reported as not run).
+mutation: {max_patches: 20, max_logic_mutants: 40, max_logic_lines: 200, instrumenter: "10.1.1",
+           patch_minutes: 25, logic_minutes: 20}
