@@ -3,7 +3,11 @@
 // size). An element that hides what overflows it, on one axis or both, cuts a text when that
 // text shows partly inside its box and partly beyond the edge of an axis it clips: the rest of
 // a sentence, a line, a word. Text wholly outside the box (a slide of a carousel, a panel folded
-// away) is not cut: it is not shown at all, which is a choice, not a mistake.
+// away) is not cut: it is not shown at all, which is a choice, not a mistake. Only text a visitor
+// could see counts (not hidden, not transparent), and only on an axis this element is what clips
+// it: text inside a nearer box that hides or scrolls its overflow on that axis is that box's, and
+// text whose positioning takes it out of this box (fixed, or absolute against a box outside it)
+// is not clipped by it.
 // Returns one line per element that cuts some text: `<tag> "<its text>"`.
 function bddClipped() {
   const out = [];
@@ -25,6 +29,24 @@ function bddClipped() {
     let cut = false;
     for (let node = walker.nextNode(); node && !cut; node = walker.nextNode()) {
       if (!node.textContent.trim()) continue;
+      const host = node.parentElement;
+      if (!host || (host.checkVisibility && !host.checkVisibility({ visibilityProperty: true, opacityProperty: true }))) continue;
+      // The axes on which `el` itself clips this text: not past a nearer box that hides or scrolls
+      // its overflow there, nor out of `el` by positioning.
+      let x = clipsX, y = clipsY;
+      for (let a = host; a && a !== el && (x || y); a = a.parentElement) {
+        const as = getComputedStyle(a);
+        if (as.overflowX !== 'visible') x = false;
+        if (as.overflowY !== 'visible') y = false;
+        if (as.position === 'fixed') x = y = false;
+        if (as.position === 'absolute') {
+          let cb = a.parentElement;
+          while (cb && cb !== el && getComputedStyle(cb).position === 'static') cb = cb.parentElement;
+          // Its containing block is the first positioned box up from it: one outside `el` escapes its clipping.
+          if (cb === el && getComputedStyle(el).position === 'static') x = y = false;
+        }
+      }
+      if (!x && !y) continue;
       const range = document.createRange();
       range.selectNodeContents(node);
       let inside = false, beyond = false;
@@ -33,7 +55,7 @@ function bddClipped() {
         const showsX = r.right > left + 0.5 && r.left < right - 0.5;
         const showsY = r.bottom > top + 0.5 && r.top < bottom - 0.5;
         if (showsX && showsY) inside = true;
-        if ((clipsX && (r.left < left - 1 || r.right > right + 1)) || (clipsY && (r.top < top - 1 || r.bottom > bottom + 1)))
+        if ((x && (r.left < left - 1 || r.right > right + 1)) || (y && (r.top < top - 1 || r.bottom > bottom + 1)))
           beyond = true;
       }
       cut = inside && beyond;

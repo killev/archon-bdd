@@ -91,10 +91,11 @@ mistakes into the code (small patches in any language, styles included, and the 
 TypeScript logic ranges where the Stryker instrumenter flips conditions; the gate installs the
 instrumenter apart from the project, in `~/.cache/bdd-pack/`), the gates run each against the
 tests (logic mutants switched at run time in the app's Node processes and in the browser, a
-mutant the tests never run counted as not reached), and `@bdd-writer` strengthens a test
-against each mistake they let through or declines it with its reason in `tests/mutations.md`.
-Nothing it finds goes to a person. A stage that cannot run stops the run like any node's;
-`archon workflow resume` continues it.
+mutant whose own tests never run its mutated code counted as not reached), and `@bdd-writer`
+strengthens a test against each mistake they let through or declines it with its reason in
+`tests/mutations.md`. Nothing it finds goes to a person. A stage that cannot run, a run that
+judged none of the mutants written, or a failed test writer stops the delivery before its pull request step,
+with nothing committed; `archon workflow resume` runs the round, and the step, again.
 
 These aliases are the server's, so Archon's own bundled workflows on that server (`archon-review`,
 …) use them as well. A run keeps the aliases it started with, and the server reads its config when

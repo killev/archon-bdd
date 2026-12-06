@@ -359,8 +359,9 @@ def standard(problems, url, reports, documents=()):
     sizes = SETTINGS["standard_sizes"]
     out = None
     try:
+        # About 3 s a page and size, six at once (standard.mjs), on top of the usual limit.
         p = subprocess.run(["node", os.path.join(HERE, "standard.mjs"), url, json.dumps(seen_pages), json.dumps(sizes)],
-                           capture_output=True, text=True, timeout=LIMIT)
+                           capture_output=True, text=True, timeout=LIMIT + len(seen_pages) * len(sizes))
         if p.returncode == 0 and p.stdout.strip():
             out = json.loads(p.stdout.strip().splitlines()[-1])
     except (subprocess.TimeoutExpired, ValueError) as e:

@@ -310,7 +310,7 @@ nodes:
         - id: round
           script: round
           runtime: bun
-          depends_on: [implement, pr, review, simplify, ci, threads]
+          depends_on: [implement, mutate, pr, review, simplify, ci, threads]
           trigger_rule: all_done
           with:
             prior_report: "$LOOP_PREV.round.output.prior_report"
@@ -319,6 +319,8 @@ nodes:
             green: "$implement.output.green"
             red_cause: "$implement.output.red_cause"
             implement_summary: "$implement.output.summary"
+            # Stronger tests the mutation step's test writer found failing on the code: the next round fixes the code.
+            mutation_code_fails: { from: "$mutate.output.code_fails", if_skipped: null }
             pr_url: { from: "$pr.output.url", if_skipped: null }
             review_ready: { from: "$review.output.ready", if_skipped: null }
             review_action: { from: "$review.output.action", if_skipped: null }

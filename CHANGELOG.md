@@ -37,6 +37,37 @@
 - Fakes: `fakes/mutate/mutatecheck.sh` (a real browser: check, patches with a baseline, logic
   switched in the browser, report, a stronger test killing survivors, malformed entries, a
   journal put back, the standard check, requirements without mutants).
+- The mutation step after a second review (Codex and Fable, 25 findings):
+  - a failed stage, test writer or record no longer lets the delivery go on: the include's
+    result needs every node done without failure, so its pull request step does not run and
+    nothing half-made is committed; a resumed run discards what the failed attempt left in
+    `tests/` and runs the step again; the step counts as done only when its heading is in the
+    committed `tests/mutations.md`; a run that judged none of the mutants written (none written is recorded as such), or whose tests cannot run on
+    the code as it is (no browser, an error of the whole run, no example passing), records
+    nothing and fails;
+  - a mutant survives only when its own tests ran its mutated code while it was on (the
+    switch reports each mutant's first run, in the app's Node processes and in the page); one
+    that passed without running gets a start of its own, and is `not reached` when it still
+    does not run; a kill without the mutated code running is `not judged`;
+  - the data are reset with no mutant on; the closing run with none on restarts the app
+    before it concludes, and only then calls the run untrusted (kills in an app an earlier
+    mutant left state in are `not judged`); an instrumented app that does not start judges no
+    logic mutant (`does not start`) instead of failing the step;
+  - the code is put back fully: paths git quotes, symbolic links and files git does not track
+    are refused as mutant targets, git's own reading of a patch must match the gate's, only
+    files a patch created are removed, and any other committed file that changed while the
+    app ran with a mutant (a generated file a start rewrote) is put back too; every mode puts
+    back what a run stopped by force left first;
+  - an entry over a limit, or with a bad id, is `malformed` and the others run;
+  - the test writer's `code_fails` (stronger tests that fail on the code) reach the delivery's
+    round, which goes again so the implementer fixes the code;
+  - the proxy passes an answer it does not change as it comes (an event stream reaches the
+    browser at once) and lets the page's reports through a strict `connect-src`;
+  - the clipped-text check counts only visible text, and only on an axis the element itself
+    clips (not text a nearer box scrolls or hides, nor text positioned out of it); the size
+    check reads six pages at once, with a time limit that grows with the pages.
+  - Known limit: a page behind a sign-in is checked for clipped text only in the tests' own
+    state, at their size (it does not open afresh at the other sizes).
 
 - The push-on-commit hook repairs a run's own rewritten commits and nothing else. A real run
   showed an agent resetting a commit the hook had pushed and committing again: the remote then

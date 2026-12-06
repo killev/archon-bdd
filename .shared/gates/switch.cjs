@@ -9,14 +9,34 @@
 //   was built or started) into <file>.static-<pid> and counts afresh, so the gate can tell code
 //   the tests run from code that runs only at the start;
 // - <file>.loaded-<pid> when it loads, so the gate knows the app's server took it at all (an app
-//   started in a container or served by another runtime does not).
+//   started in a container or served by another runtime does not);
+// - <file>.hit-<pid>, a line with the mutant's id, the moment the mutant on first runs its mutated
+//   code in this process, so the gate knows its tests ran it (a mutant they never ran did not
+//   survive them).
 const fs = require('node:fs');
 
 const HIT_LIMIT = 1000000;
 const file = process.env.BDD_MUTANT_FILE;
 let readAt = 0;
 let active;
+let hits = 0;
+let told = false;
 const ns = {};
+Object.defineProperty(ns, 'hitCount', {
+  enumerable: true,
+  get() {
+    return active === undefined ? undefined : hits;
+  },
+  set(v) {
+    hits = v;
+    if (v > 0 && !told && active !== undefined && file) {
+      told = true;
+      try {
+        fs.appendFileSync(`${file}.hit-${process.pid}`, `${active}\n`);
+      } catch {}
+    }
+  },
+});
 Object.defineProperty(ns, 'activeMutant', {
   enumerable: true,
   get() {
@@ -31,7 +51,8 @@ Object.defineProperty(ns, 'activeMutant', {
       }
       if (next !== active) {
         active = next;
-        ns.hitCount = next === undefined ? undefined : 0;
+        hits = 0;
+        told = false;
         ns.hitLimit = HIT_LIMIT;
       }
     }

@@ -445,6 +445,7 @@ export interface WorkflowOutputs {
     result: {
       readonly ran: boolean;
       readonly summary: string;
+      readonly code_fails: ReadonlyArray<string>;
     };
   };
   'bdd-requirements': {

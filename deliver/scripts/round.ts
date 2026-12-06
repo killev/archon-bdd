@@ -25,6 +25,8 @@
  * - INPUTS_THREADS_OPEN: how many review threads were still unresolved when the round
  *   ended; "null" when the threads node did not run (no pull request).
  * - INPUTS_SETTLE_ASK: whether settle-threads found a thread that needs a decision this run cannot make.
+ * - INPUTS_MUTATION_CODE_FAILS: the titles of the tests the mutation step strengthened that fail
+ *   on the code (a defect of the code they found); "null" when the step did not run.
  * - INPUTS_*_SUMMARY: each node's summary; the one that decided the round is reported.
  */
 
@@ -45,7 +47,8 @@ type Ended =
   | 'replan'
   | 'ask'
   | 'ci_pr_caused'
-  | 'ci_other';
+  | 'ci_other'
+  | 'mutation_code_fails';
 
 const green = input('green');
 const redCause = input('red_cause');
@@ -56,6 +59,7 @@ const ci = input('ci_state');
 const prUrl = input('pr_url');
 const threadsOpen = input('threads_open');
 const contractLeft = nullableJson(input('review_contract_left'));
+const mutationFails = (nullableJson(input('mutation_code_fails')) as string[] | null) ?? [];
 
 /**
  * Under `ci: none`, why the CI agent's `ready` is not one the merge gate merges; null
@@ -81,6 +85,14 @@ function decide(): { reason: Ended; again: boolean; summary: string | undefined 
   // A validation red the change did not cause still goes to review; CI judges it again.
   const handedOff = green === 'true' || redCause === 'inherited' || redCause === 'environment';
   if (!handedOff) return { reason: 'implement_blocked', again: false, summary: process.env.INPUTS_IMPLEMENT_SUMMARY };
+  // A test the mutation step strengthened fails on the code: a defect of the code, fixed next round.
+  if (mutationFails.length > 0) {
+    return {
+      reason: 'mutation_code_fails',
+      again: true,
+      summary: `The mutation step strengthened tests that fail on the code, a defect of the code it found (bdd pack: .shared/docs/mutation.md); fix the code, never the tests: ${mutationFails.join('; ')}. The review's summary: ${reviewSummary ?? ''}`,
+    };
+  }
   if (reviewReady !== 'true') {
     // Neither a new plan nor a decision this run cannot make comes from another round.
     if (reviewAction === 'replan' || reviewAction === 'ask') {

@@ -251,7 +251,9 @@ def _csp_with(value, digest):
     of script sources that already allows inline scripts ('unsafe-inline' with no nonce, hash
     or 'strict-dynamic') is left as it is: a hash added there would turn 'unsafe-inline' off and
     stop the page's own inline scripts. Elsewhere the hash joins `script-src` (or a
-    `script-src` made from `default-src`); a policy that restricts neither is kept as it is."""
+    `script-src` made from `default-src`); a policy that restricts neither is kept as it is.
+    The script reports to the page's own origin (`/__bdd/...`), so `connect-src` (or one made
+    from `default-src`) also allows 'self' where it does not."""
     parts = [d.strip() for d in value.split(";") if d.strip()]
     names = [d.split()[0].lower() for d in parts]
     source = f"'sha256-{digest}'"
@@ -268,6 +270,21 @@ def _csp_with(value, digest):
         d = parts[names.index("default-src")]
         if blocks_inline(d):
             parts.append("script-src " + " ".join(d.split()[1:]) + " " + source)
+
+    def with_self(directive):
+        name, *sources = directive.split()
+        low = [x.lower() for x in sources]
+        if "'self'" in low or "*" in low:
+            return directive
+        return " ".join([name] + [x for x in sources if x.lower() != "'none'"] + ["'self'"])
+
+    if "connect-src" in names:
+        i = names.index("connect-src")
+        parts[i] = with_self(parts[i])
+    elif "default-src" in names:
+        d = with_self(parts[names.index("default-src")])
+        if d != parts[names.index("default-src")]:
+            parts.append("connect-src " + " ".join(d.split()[1:]))
     return "; ".join(parts)
 
 
@@ -355,7 +372,6 @@ class Proxy(_Server):
                 try:
                     c.request(self.command, self.path, body=body, headers=headers)
                     r = c.getresponse()
-                    data = r.read()
                 except OSError as e:
                     self.send_error(502, str(e))
                     return
@@ -367,20 +383,26 @@ class Proxy(_Server):
                 document = dest in ("document", "iframe", "frame") or (not dest and html)
                 if html and document and self.command == "GET" and 200 <= r.status < 300:
                     documents.add(self.path)
+                if not (html and document and js and self.command != "HEAD"):
+                    return self._stream(r, me)  # passed on as it comes: an event stream reaches the browser at once
+                try:
+                    data = r.read()
+                except OSError as e:
+                    self.send_error(502, str(e))
+                    return
                 injected = False
-                if html and document and js and self.command != "HEAD":
-                    text = _decode(data, encoding)
-                    if text is not None:
-                        text = re.sub(rb"(<meta[^>]+http-equiv=[\"']?content-security-policy[^>]+content=)([\"'])(.*?)\2",
-                                      lambda m: m.group(1) + m.group(2)
-                                      + _csp_with(m.group(3).decode("latin-1"), digest).encode("latin-1") + m.group(2),
-                                      text, flags=re.I | re.S)
-                        m = (re.search(rb"<head(\s[^>]*)?>", text, flags=re.I)
-                             or re.search(rb"<html(\s[^>]*)?>", text, flags=re.I)
-                             or re.search(rb"<!doctype[^>]*>", text, flags=re.I))
-                        i = m.end() if m else 0
-                        data = text[:i] + b"<script>" + js + b"</script>" + text[i:]
-                        injected = True
+                text = _decode(data, encoding)
+                if text is not None:
+                    text = re.sub(rb"(<meta[^>]+http-equiv=[\"']?content-security-policy[^>]+content=)([\"'])(.*?)\2",
+                                  lambda m: m.group(1) + m.group(2)
+                                  + _csp_with(m.group(3).decode("latin-1"), digest).encode("latin-1") + m.group(2),
+                                  text, flags=re.I | re.S)
+                    m = (re.search(rb"<head(\s[^>]*)?>", text, flags=re.I)
+                         or re.search(rb"<html(\s[^>]*)?>", text, flags=re.I)
+                         or re.search(rb"<!doctype[^>]*>", text, flags=re.I))
+                    i = m.end() if m else 0
+                    data = text[:i] + b"<script>" + js + b"</script>" + text[i:]
+                    injected = True
                 self.send_response(r.status, r.reason)
                 for k, v in r.getheaders():
                     kl = k.lower()
@@ -406,6 +428,47 @@ class Proxy(_Server):
                         self.wfile.write(data)
                 except (BrokenPipeError, ConnectionResetError):  # the browser went on before the answer was read
                     self.close_connection = True
+
+            def _stream(self, r, me):
+                """An answer the proxy does not change, passed on as its bytes arrive: with its own
+                length when it has one, else in chunks, so an event stream is not held back."""
+                self.send_response(r.status, r.reason)
+                length = r.getheader("Content-Length")
+                for k, v in r.getheaders():
+                    kl = k.lower()
+                    if kl in ("transfer-encoding", "connection", "keep-alive", "content-length"):
+                        continue
+                    if kl == "location":
+                        for u in variants:
+                            v = v.replace(u, me)
+                    if kl == "set-cookie":
+                        v = re.sub(r";\s*domain=[^;]*", "", v, flags=re.I)
+                    self.send_header(k, v)
+                bodyless = self.command == "HEAD" or r.status in (204, 304) or 100 <= r.status < 200
+                chunked = not bodyless and length is None
+                if length is not None:
+                    self.send_header("Content-Length", length)
+                elif chunked:
+                    self.send_header("Transfer-Encoding", "chunked")
+                try:
+                    self.end_headers()
+                    self.wfile.flush()
+                    while not bodyless:
+                        try:
+                            part = r.read1(65536)
+                        except OSError:
+                            break
+                        if not part:
+                            break
+                        self.wfile.write(b"%x\r\n%s\r\n" % (len(part), part) if chunked else part)
+                        self.wfile.flush()
+                    if chunked:
+                        self.wfile.write(b"0\r\n\r\n")
+                        self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError):  # the browser went on before the answer was read
+                    self.close_connection = True
+                finally:
+                    r.close()
 
             do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = do_HEAD = do_OPTIONS = _pass
 

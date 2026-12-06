@@ -7,9 +7,12 @@ description: |
   script runs each against the UI tests; the test writer strengthens a test against each
   mistake they let through, or declines it with its reason; the record (tests/mutations.md)
   and the stronger tests are committed. What it finds never goes to a person. A stage that
-  cannot run (the app does not start, the instrumenter cannot be installed) fails its node,
-  which stops the run like any node's; `archon workflow resume` runs it again, and no record
-  is written before, so the step is not taken for done.
+  cannot run (the app does not start, the tests do not run on it, the instrumenter cannot be
+  installed), a run that judged none of the mutants written, a test writer that fails or a record that cannot
+  be made fails its node, and the include's result with it, so the delivery stops before the
+  pull request step like any failed node; nothing is committed and no record is written. A
+  resumed run starts the round again: this step then discards what its failed attempt left
+  in tests/ and runs again.
 
   Use when: archon-deliver includes it with its `mutate` input (bdd-ship passes it).
   NOT for: running by hand.
@@ -26,9 +29,11 @@ inputs:
 returns: result
 
 nodes:
-  # Whether the step runs: not without a heading, not when this sprint's record is there, nor
-  # on a checkout with code changes not committed (mutants go into the committed code and out
-  # again). First, whatever a run stopped by force left in the code is put back.
+  # Whether the step runs: not without a heading, not when this sprint's record is committed,
+  # nor on a checkout with code changes not committed (mutants go into the committed code and
+  # out again). First, whatever a run stopped by force left in the code is put back, and what
+  # a failed attempt of this step in this run left in tests/ (its results are in this run's
+  # artifacts) is discarded: the step runs again.
   - id: needed
     bash: |
       set -e
@@ -38,10 +43,17 @@ nodes:
       run=true; why="the code passes its tests: the mutation step runs under '## $h'"
       if [ -z "$h" ]; then
         run=false; why="no mutation step was asked for (no heading)"
-      elif [ -f tests/mutations.md ] && grep -qxF "## $h" tests/mutations.md; then
-        run=false; why="tests/mutations.md already has '## $h': the step ran in this sprint"
-      elif [ -n "$(git status --porcelain --untracked-files=no)" ]; then
-        run=false; why="the checkout has changes not committed: the step needs the committed code"
+      elif git show HEAD:tests/mutations.md 2>/dev/null | grep -qxF "## $h"; then
+        run=false; why="the committed tests/mutations.md has '## $h': the step ran in this sprint"
+      else
+        if [ -f "$d/results.first.json" ]; then
+          echo "an earlier attempt of the mutation step in this run failed: what it left in tests/ is discarded" >&2
+          git checkout -- tests 2>/dev/null || true
+          git clean -fdq -- tests
+        fi
+        if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+          run=false; why="the checkout has changes not committed: the step needs the committed code"
+        fi
       fi
       default="$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || echo origin/main)"
       base="$(git merge-base HEAD "$default" 2>/dev/null || git rev-list --max-parents=0 HEAD | tail -1)"
@@ -116,6 +128,12 @@ nodes:
       import json, sys
       r = json.load(open(sys.argv[1]))
       n = lambda v: sum(x["verdict"] == v for x in r.values())  # noqa: E731
+      # A run that judged none of the mutants written says nothing about the tests: it is no
+      # record of the step. None written (a sprint whose changes have no code a mutant may
+      # change: configuration, a migration) is recorded as such.
+      if r and not n("survived") + n("killed") + n("not reached"):
+          sys.exit(f"the mutation step judged no mutant ({len(r)} written: "
+                   + ", ".join(sorted({x['verdict'] for x in r.values()}) or ["none"]) + "): it is run again")
       print(json.dumps({"survived": n("survived"), "killed": n("killed"), "not_reached": n("not reached"),
                         "not_judged": len(r) - n("survived") - n("killed") - n("not reached")}))
       PY
@@ -171,7 +189,7 @@ nodes:
   # The record and the stronger tests, committed once the test writer finished: every survivor
   # has its line (one it did not answer gets "not answered"), nothing outside tests/ changed.
   # A failed test writer fails its node first; this one then does not run, nothing is committed,
-  # and a resumed run asks the writer again.
+  # `result` does not run, the delivery stops, and a resumed run runs the step again.
   - id: record
     depends_on: [needed, run_mutants, harden]
     when: "$needed.output.run == true && $run_mutants.output.survived > 0"
@@ -227,37 +245,53 @@ nodes:
       import json, sys
       r = json.load(open(sys.argv[1]))
       n = lambda v: sum(x["verdict"] == v for x in r.values())  # noqa: E731
+      if not r:
+          print(f"\n## {sys.argv[2]}\n\n- no mutant: the mutation writer found no code of this sprint a mutant may change")
+          sys.exit(0)
       print(f"\n## {sys.argv[2]}\n\n- nothing survived: {n('killed')} killed, {n('not reached')} not reached by the tests, "
-            f"{len(r) - n('killed') - n('not reached')} not judged, of {len(r)}")
+            f"{n('not run')} not run (over the step's limits), {len(r) - n('killed') - n('not reached') - n('not run')} "
+            f"not judged, of {len(r)}")
       PY
       git add -- tests/mutations.md
       git commit -q -m "tests: the mutation step ($h)" -m "Realistic mistakes put into the code; the tests caught every one (tests/mutations.md)."
       git rev-parse --short HEAD
 
+  # The step's result: only when nothing failed (a failed stage, test writer or record skips
+  # it as failed upstream, so the delivery's pull request step does not run either). The test
+  # writer's `code_fails` (stronger tests that fail on the real code) go to the delivery's
+  # round, whose next round fixes the code.
   - id: result
-    depends_on: [needed, run_mutants, record, record_none]
-    trigger_rule: all_done
+    depends_on: [needed, run_mutants, harden, record, record_none]
+    trigger_rule: none_failed_min_one_success
     bash: |
       run=$needed.output.run
       why=$needed.output.why
       d=$needed.output.dir
+      hardened=$harden.output
       if [ "$run" != "true" ]; then
-        python3 -c 'import json, sys; print(json.dumps({"ran": False, "summary": sys.argv[1]}))' "$why"
+        python3 -c 'import json, sys; print(json.dumps({"ran": False, "summary": sys.argv[1], "code_fails": []}))' "$why"
         exit 0
       fi
-      python3 - "$d/results.first.json" <<'PY'
+      python3 - "$d/results.first.json" "$hardened" <<'PY'
       import json, sys
       try:
           r = json.load(open(sys.argv[1]))
       except (OSError, ValueError):
           r = {}
+      try:
+          fails = [str(x) for x in (json.loads(sys.argv[2]) or {}).get("code_fails") or []]
+      except ValueError:
+          fails = []
       n = lambda v: sum(x["verdict"] == v for x in r.values())  # noqa: E731
-      print(json.dumps({"ran": True, "summary": f"{n('survived')} of {len(r)} mutants survived the tests before they "
-                        f"were strengthened, {n('killed')} killed, {n('not reached')} not reached; record: tests/mutations.md"}))
+      print(json.dumps({"ran": True, "code_fails": fails,
+                        "summary": f"{n('survived')} of {len(r)} mutants survived the tests before they were "
+                                   f"strengthened, {n('killed')} killed, {n('not reached')} not reached; record: tests/mutations.md"
+                                   + (f"; stronger tests that fail on the code: {'; '.join(fails)}" if fails else "")}))
       PY
     output_format:
       type: object
       properties:
         ran: { type: boolean }
         summary: { type: string }
-      required: [ran, summary]
+        code_fails: { type: array, items: { type: string } }
+      required: [ran, summary, code_fails]
