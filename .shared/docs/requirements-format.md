@@ -59,9 +59,35 @@ questions: []
   checks at least one promise: a promise nobody checks is lost, and an example no
   promise asks for is an invented check. The gate refuses both.
 - **When the work copies something that exists** (a site, an app), the source is the
-  reference: `docs/architecture/app.yaml` starts it, and an example it also shows is marked
-  `on_reference: true`. Its tests must pass on the source as well, so a test asking
-  for what the source does not do is caught before anyone writes code for it.
+  reference: `docs/architecture/app.yaml` names it (`reference`, the one place it is read
+  from) and starts it, and an example it also shows is marked `on_reference: true`. Such an
+  example says of the source only what `<feature>.parts.md` records of it, measured there
+  (each position, order, alignment, size, text and state): a relation nobody measured is
+  not written. The feature's pages are measured on the reference before anyone asks
+  anything (`<pack>/.shared/gates/look.py`; every number with its unit, each relation an
+  example could state as a fact of its own), and after the interview the checker of the other
+  provider looks at every such example on the source; a script writes what it saw into the
+  parts, section "Examples checked on the source" (each check after the earlier ones, nothing
+  measured ever dropped), and counts what differs. An example the source contradicts is
+  corrected by the writer from that record, asking no one, with only numbers the parts hold:
+  - when every promise naming it belongs to an answer that keeps the source as it is (the
+    question whether what the parts record stays as the source has it, or an answer whose
+    `standard` is the parts), its `given`, `when` and `then` are rewritten to what the source
+    shows, and it stays `on_reference: true`;
+  - when an answer from the brief or the owner, or a product rule, gives it another
+    behaviour (a fault of the source that is fixed), its words stand and `on_reference` is
+    removed, naming that answer or rule with its words, which a script finds word for word.
+  A rule's words and a promise that state the same thing are corrected with the example. The
+  check is kept with the fingerprint of the examples it leaves, so a continued run does not
+  look again at the same words; when the source cannot be looked at here (the pack's browser,
+  the reference's first page) or no example could be, nothing is kept and the delivery's
+  reference gate decides.
+  Its tests must pass on the source as well (`tests.py reference`), so a test asking for
+  what the source does not do is caught before anyone writes code for it; when one fails
+  there, its example is looked at on the source again and corrected the same way, and a test
+  is never loosened below its example to pass. With no `reference`, nothing is looked at,
+  and once `docs/architecture/app.yaml` exists the gate refuses an example marked
+  `on_reference`.
 - **Every sentence of the brief is traced**: quoted (an exact phrase of it) by a rule's
   `source`, an answer, an `excluded` entry or a question.
 - **A rule is one promise a visitor can see**, in EARS: `[While <state>, ][When

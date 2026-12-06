@@ -17,3 +17,6 @@ standard_sizes: [[360, 800], [390, 844], [844, 390], [768, 1024], [1024, 768], [
 # minutes each kind may take (what is left is reported as not run).
 mutation: {max_patches: 20, max_logic_mutants: 40, max_logic_lines: 200, instrumenter: "10.1.1",
            patch_minutes: 25, logic_minutes: 20}
+# Looking at the reference while the requirements are written (look.py): the Playwright version
+# of the pack's own browser, installed apart from the project.
+reference: {playwright: "1.65.2"}

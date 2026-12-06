@@ -2,6 +2,51 @@
 
 ## Unreleased
 
+- The feature requirements know the source the work copies and look at it. In a real sprint the
+  requirements writer wrote an example marked `on_reference` that said the hero's side text was
+  "level with the heading": nobody had measured that (the parts held only its horizontal span);
+  the delivery's reference gate then saw the test fail on the live site (-48 px), the test writer
+  loosened the test, the tests review refused it, the owner's question carried the review's words
+  but not the gate's result, and the tests loop ran out of rounds. Now, only when
+  `docs/architecture/app.yaml` names a `reference` (a url, or a local app the gates start; the one
+  place it is read from):
+  - `look.py`, the pack's own look at the reference in its own Playwright (installed apart from
+    the project under `~/.cache/bdd-pack/`, so `tests/` need not exist): `kind`; `page`, every
+    visible landmark, heading, control, picture and block of text with its box at each size
+    (hidden, transparent, clipped-away and one-pixel parts left out, `clipped` where an ancestor
+    cuts one), read twice, `moving`, `truncated` and `cut` said, `--out` to a file, viewport only
+    unless `--touch`; a page that does not come back as itself (not 2xx, another address or
+    origin, a bot check in its place) is not seen, never measured, and a 403, 429 or 503 is tried
+    once more in a visible browser; a local reference is reset first as the reference gate does;
+    `run`, your own script against it for what a page shows after an action; `record`, a source
+    check into the parts after what earlier checks wrote (nothing measured is dropped), the counts
+    its own, an example the check left out recorded not seen; `marked`, the fingerprint of the
+    examples marked `on_reference`; `unmarked`, an unmarked example's ground found word for word;
+  - `bdd-requirements-feature`: a `reference` node; `learn` measures the feature's pages on the
+    reference (boxes, every number with its unit, each relation as a fact of its own); the writer
+    writes of the source only what the parts record; the review asks whether an `on_reference`
+    example says what the parts do not; after the interview, if the pack's browser opens the
+    reference's first page (`source_ready`, outside any model), the source check: the checker of
+    the other provider looks at every `on_reference` example on the source, a script records it
+    and counts what differs, the writer corrects an example the source contradicts from that
+    record, asking no one (rewritten to the source, with its rule and promises, when its answers
+    keep the source; `on_reference` removed, with a ground a script finds word for word, when an
+    answer or a rule gives another behaviour); at most two rounds; kept with the fingerprint of
+    the examples it leaves (a resumed run looks again only at changed words), and not kept when
+    it saw nothing;
+  - `bdd-ship`: the reference gate's line carries the examples and the whole error on one line;
+    right after a round's gates, an example whose test failed on the reference is looked at on
+    the source by the checker, recorded by script and corrected by the writer from that record
+    (`source_recheck`, `source_record`, `amend_from_source`, `source_unmarked`), before the
+    review and before any question; a finding about an example so corrected waits for the next
+    round; a finding put to the owner about an example whose test failed there carries the gate's
+    line; a test is never loosened below its example;
+  - `requirements.py` refuses an `on_reference` example when `app.yaml` names no reference.
+  With no reference, nothing of this runs or is asked. Reviewed by Codex and Fable (28 findings,
+  fixed). Fakes: `fakes/reference/lookcheck.sh` (a real browser, 19 cases, and bdd-ship's parts
+  that read the gate, 7), dry runs of the source check's four routes (no reference, a reference,
+  one the browser cannot open, already checked), the ship and mutation fakes.
+
 - Mutants are made after the code, not before it. The requirements writer wrote one to three
   mutants per rule (HTML injected into every page); in the first real sprint none of 50 found a
   gap, React's hydration undid one-shot ones (three delivery rounds and two and a half owner

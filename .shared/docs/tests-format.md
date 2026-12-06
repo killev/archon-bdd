@@ -64,7 +64,10 @@ A change of the requirements after the code started has a line `requirements: <w
 
 - `bash <pack>/.shared/gates/validate.sh tests` runs, in order: the requirements and architecture
   forms; `tests.py static` (the rules above); `tests.py reference` (examples marked
-  `on_reference` pass on the source the work copies); `tests.py red` (every new or changed
+  `on_reference` pass on the source the work copies; when one fails there, its example is
+  looked at on the source again before the next round and corrected from it, as
+  requirements-format.md says, and its test then follows the example: a test is never
+  loosened below its example to pass there); `tests.py red` (every new or changed
   test fails on a check against the app as it is now: a blank page while the app's folder
   does not exist yet).
 - `bash <pack>/.shared/gates/test.sh [args]` runs the tests against the app now, for a writer to

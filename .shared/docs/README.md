@@ -44,7 +44,12 @@ docs/requirements/<feature>.yaml          behaviour: rules and examples (require
 docs/requirements/<feature>.brief.md      the feature's brief, word for word
 docs/requirements/<feature>.owner.md      the owner's answers, word for word, written by the workflow
 docs/requirements/<feature>.questions.yaml the feature's question catalogue
-docs/requirements/<feature>.parts.md      what was learnt of an existing source, if any
+docs/requirements/<feature>.parts.md      what was learnt of an existing source, if any; with a reference,
+                                          its pages measured on it and the section "Examples checked
+                                          on the source"
+docs/requirements/<feature>.source-check.json   with a reference: the last source check of the
+                                          examples marked on_reference (a run continued after it does
+                                          not look again)
 docs/architecture/<area>.yaml             decisions, one file per area (architecture-format.md)
                                           (the pack's own answers: architecture-standards.md)
 docs/architecture/architecture.owner.md   the architect's answers, word for word
@@ -165,6 +170,7 @@ Run from the repository root.
 | `bash <pack>/.shared/gates/validate.sh requirements` | requirements and architecture forms | ship (apply) |
 | `bash <pack>/.shared/gates/validate.sh tests` | the above, then the tests: static, reference, red | ship (tests) |
 | `bash <pack>/.shared/gates/validate.sh` | the full triad: architecture (`alint check`), the language linter, every test of every active feature within budget, the standard checks on every page the tests opened, the history, the frozen set | ship (build), merge |
+| `python3 <pack>/.shared/gates/look.py kind\|page\|run\|record\|marked\|unmarked` | looks at the reference (`reference` of app.yaml: a url, or a local app it starts and resets) in the pack's own browser: what a page shows at each size with every visible part's box, or what your own script sees after an action; records a source check into the parts (counting what differs), fingerprints the examples marked on_reference, checks the ground of an example unmarked | requirements (learn, the source check), ship (examples whose tests fail on the reference) |
 | `python3 <pack>/.shared/gates/mutate.py check\|patches\|logic\|report <dir>` | the mutation step after the code (mutation.md): code patches and Stryker logic mutants run against the tests; what survived | ship (bdd-mutate) |
 
 ## Roles and models
@@ -177,7 +183,7 @@ Model aliases are set on the install (`archon ai alias set`), all of them (the d
 | `@bdd-lens` | Claude Opus | `large` | the lens questions |
 | `@bdd-fast` | Claude Sonnet | `medium` | picking the lenses (`route`), grouping their questions (`group`) |
 | `@bdd-merger` | Claude Sonnet | `medium` | merges a ticket's deltas into `docs/` |
-| `@bdd-checker` | Codex | `medium` | reviews everything `@bdd-writer` wrote |
+| `@bdd-checker` | Codex | `medium` | reviews everything `@bdd-writer` wrote; looks at the reference for the examples marked `on_reference` (the source check) |
 | `@review-tests` | Codex | `medium` in `bdd-ship`'s `review_tests`; `@reviewer`, then `medium`, in the delivery's tests lens | the pack's tests review and the delivery's tests lens |
 
 A workflow names each alias in a list ending in its fallback tier (`['@bdd-checker', medium]`),

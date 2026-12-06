@@ -164,6 +164,13 @@ def check(path, catalog, seen, problems, questions):
     if problems:
         return
     here = os.path.dirname(path)
+    # A source to copy is named once, in the architecture's app.yaml (`reference`); with an
+    # app.yaml that names none, nothing may be marked as shown by it.
+    app_yaml = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(path))), "architecture", "app.yaml")
+    try:
+        no_reference = os.path.isfile(app_yaml) and not (yaml.safe_load(open(app_yaml)) or {}).get("reference")
+    except yaml.YAMLError:
+        no_reference = False
     brief_path = os.path.join(here, str(doc["brief"]))
     brief = open(brief_path).read() if os.path.isfile(brief_path) else None
     if brief is None:
@@ -233,6 +240,9 @@ def check(path, catalog, seen, problems, questions):
                     p(f"{where}: example {eid} has no '{k}'")
             if "on_reference" in e and not isinstance(e["on_reference"], bool):
                 p(f"{where}: example {eid} on_reference must be true or false")
+            elif e.get("on_reference") is True and no_reference:
+                p(f"{where}: example {eid} is marked on_reference, and docs/architecture/app.yaml has no "
+                  "reference: the work copies no source its tests could run on")
             checks[eid] = rid
         bounds = r.get("boundaries") or []
         toks = [re.compile(rf"(?<![\w.])(?<!\d,){re.escape(str(x))}(?![\w.]|,\d)") for x in bounds]

@@ -303,6 +303,14 @@ def red(problems, only, label="red", root="."):
             problems.append(f"{label}: '{key[1]}' fails on the harness or its own code, not a check: {t['error'][:160]}")
 
 
+def reference_line(t, ids):
+    """A test that failed on the reference, on one line: the examples it checks, its title and its
+    error whole (what it expected and what it got), colours dropped."""
+    said = " ".join(re.sub(r"\x1b\[[0-9;]*m", "", t.get("error") or "").split())[:400]
+    return (f"reference: [{','.join(sorted(set(t.get('tags') or []) & set(ids)))}] '{t['title']}' fails on the reference, "
+            f"so it asks for what the source does not do: {said}")
+
+
 def reference(problems):
     """The tests of every example marked on_reference pass on the reference."""
     examples, _ = requirements()
@@ -326,8 +334,7 @@ def reference(problems):
         problems.append(f"reference: no test of {x} ran on the reference")
     for t in tests:
         if t["status"] != "expected":
-            problems.append(f"reference: '{t['title']}' fails on the reference, so it asks for what the source "
-                            f"does not do: {t['error'][:200]}")
+            problems.append(reference_line(t, ids))
     print(f"reference: {len(tests)} tests of {len(ids)} examples marked on_reference")
 
 

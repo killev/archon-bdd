@@ -12,8 +12,12 @@ description: |
   Then every question is answered from the brief, from an answer the owner or the
   architect already gave (any log in docs/), by the owner in batches, or by its standard
   answer once the owner leaves it to that. Each draft is checked by
-  $PACK_DIR/.shared/gates/requirements.py and reviewed by the checker of the other provider. The
-  files stay in the parent's checkout; the parent publishes them.
+  $PACK_DIR/.shared/gates/requirements.py and reviewed by the checker of the other provider.
+  When the work copies a source that runs (the `reference` of docs/architecture/app.yaml), the
+  feature's pages are measured on it before anyone asks anything, and after the interview the
+  checker looks at every example marked `on_reference` on the source; an example the source
+  contradicts is corrected by the writer, with no question to the owner. With no reference,
+  none of this runs. The files stay in the parent's checkout; the parent publishes them.
 
   NOT for: running by hand. Use bdd-requirements.
   Answer a batch with one line per question: `Q4: <answer>`, `Q4: standard`, or
@@ -53,7 +57,15 @@ nodes:
       c=false; [ -s "$f.questions.yaml" ] && c=true
       # The interview ended in an earlier run when its review notes were saved.
       i=false; [ -f "$f.review-notes.json" ] && i=true
-      echo "{\"rounds\": ${n:-0}, \"briefed\": $b, \"catalogue\": $c, \"interviewed\": $i}"
+      # The source check ended in an earlier run when its result was saved for these very examples
+      # (the fingerprint of the examples marked on_reference it checked).
+      s=false
+      if [ -f "$f.source-check.json" ] && [ -f "$f.yaml" ]; then
+        now=$(python3 $PACK_DIR/.shared/gates/look.py marked "${INPUTS_FEATURE}")
+        was=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("fingerprint", ""))' "$f.source-check.json" 2>/dev/null || true)
+        [ -n "$now" ] && [ "$now" = "$was" ] && s=true
+      fi
+      echo "{\"rounds\": ${n:-0}, \"briefed\": $b, \"catalogue\": $c, \"interviewed\": $i, \"sourced\": $s}"
     output_format:
       type: object
       properties:
@@ -61,10 +73,24 @@ nodes:
         briefed: { type: boolean }
         catalogue: { type: boolean }
         interviewed: { type: boolean }
-      required: [rounds, briefed, catalogue, interviewed]
+        sourced: { type: boolean }
+      required: [rounds, briefed, catalogue, interviewed, sourced]
+
+  # The source the work copies, as docs/architecture/app.yaml names it (`reference`): a url, a
+  # local app the gates start, or none. The one place it is read from, as the gates read it.
+  - id: reference
+    depends_on: [baseline]
+    bash: |
+      python3 $PACK_DIR/.shared/gates/look.py kind
+    output_format:
+      type: object
+      properties:
+        kind: { type: string, enum: [url, local, none] }
+        where: { type: string }
+      required: [kind, where]
 
   - id: learn
-    depends_on: [baseline]
+    depends_on: [baseline, reference]
     when: "$baseline.output.briefed != 'true'"
     prompt: |
       Prepare the brief of one feature, before anyone asks anything. The product's
@@ -85,6 +111,26 @@ nodes:
       rewritten; when the product reaches an existing source, look at that part of it
       again where product.parts.md is thin, and say how. Decide nothing the brief leaves
       open, and ask nothing. Do not commit.
+
+      The reference the work copies, as `docs/architecture/app.yaml` names it:
+      $reference.output.kind $reference.output.where (`none`: it copies no source that runs,
+      and this paragraph does not apply). Look at every page this feature owns on it (of
+      many pages of one kind, such as one per record, a few) with
+      `python3 $PACK_DIR/.shared/gates/look.py page <path>`, at the pack's standard sizes
+      (`python3 $PACK_DIR/.shared/gates/look.py` says how; for what a page shows after an
+      action, `look.py run` takes your own script, written under $ARTIFACTS_DIR). Add to the
+      parts, under a heading of their own, where each part a visitor sees is: its box (left
+      and top from the page's top left, width and height) at each size, so its order and its
+      alignment with its neighbours are on record, and what it shows after the actions the
+      scope names; each fact with where and how it was found (`[reference, <size>, <date>]`).
+      Sizes: the window of `docs/architecture/tests.yaml` and each size the product's rules or
+      the scope name (else the pack's standard sizes); give look.py `--out` a file under
+      $ARTIFACTS_DIR and read what you need from it. Write every number with its unit
+      (`440 px`), and each relation an example could state (a gap, an alignment, an order) as a
+      fact of its own with its numbers (`the side text's top is at 440 px, the heading's bottom
+      at 392 px: the side text starts below the heading`). A page look.py could not look at is
+      recorded as not seen, never as measured; a part it marks `clipped`, `moving` or `cut` is
+      recorded so.
 
   - id: save_learn
     depends_on: [learn]
@@ -556,8 +602,12 @@ nodes:
                `$PACK_DIR/.shared/docs/tests-format.md` allows; a promise no such test can hold
                is a rule checked by review (`$PACK_DIR/.shared/docs/requirements-format.md`, "What
                a browser can check"). Write no mutants: realistic mistakes are put into
-               the code after it is written. An example the source also shows, when the work copies
-               something that exists, is marked `on_reference: true`.
+               the code after it is written. An example the source also shows, when
+               `docs/architecture/app.yaml` has a `reference`, is marked `on_reference: true`:
+               its `given`, `when` and `then` say of the source only what
+               `docs/requirements/$INPUTS.feature.parts.md` records of it (each position,
+               order, alignment, size, text and state); leave out what the parts do not
+               record. After the interview, every such example is looked at on the source.
             4. Fix every finding of the last review that is yours to fix. One only the
                owner can settle becomes a question.
             5. Run `python3 $PACK_DIR/.shared/gates/requirements.py docs/requirements/$INPUTS.feature.yaml`
@@ -629,6 +679,10 @@ nodes:
                example's `given`, take its `when` and observe its `then` at values a
                check can hold? A promise it cannot hold belongs to a rule checked by
                review, and has no example.
+            9. Does an example marked `on_reference: true` say anything of the source that
+               `docs/requirements/$INPUTS.feature.parts.md` does not record: a position, an
+               order, an alignment (such as "level with", "under", "beside"), a size, a text or
+               a state? Name the words the parts do not record.
 
             Nothing else is a finding: not wording, not more precision, not a detail
             no user would notice, not a question already settled in the file.
@@ -692,11 +746,202 @@ nodes:
       paths: ""
       number: $INPUTS.number
 
+  # The source check, only when the work copies a reference: the checker of the other provider
+  # looks at every example marked `on_reference` on the source; a script writes what it saw
+  # into the feature's parts; the writer corrects each example the source contradicts, as
+  # requirements-format.md says ("When the work copies something that exists"), asking no one.
+  # At most two rounds: what still differs after them stays in the parts, and the delivery's
+  # reference gate remains the hard check. A page that could not be looked at is recorded as
+  # not seen and fails nothing.
+  # Whether the source can be looked at here at all, outside any model: the pack's browser is
+  # installed and the reference's first page opens. When not, the source check does not run and
+  # is not taken for done; the delivery's reference gate decides.
+  - id: source_ready
+    depends_on: [baseline, reference, interview, save_interview]
+    trigger_rule: none_failed_min_one_success
+    when: "$reference.output.kind != 'none' && $baseline.output.sourced != 'true'"
+    bash: |
+      ready=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import serve; r = serve.spec("reference") or {}; print(r.get("ready") or "/")' "$PACK_DIR/.shared/gates")
+      if out=$(python3 $PACK_DIR/.shared/gates/look.py page "$ready" 1280x800 --out "$ARTIFACTS_DIR/source-ready.json" 2>&1) &&
+         python3 -c 'import json, sys; sys.exit(0 if json.load(open(sys.argv[1]))["sizes"][0]["seen"] else 1)' "$ARTIFACTS_DIR/source-ready.json"; then
+        echo '{"ok": true, "why": ""}'
+      else
+        python3 -c 'import json, sys; print(json.dumps({"ok": False, "why": sys.argv[1][-300:]}))' "$out"
+      fi
+    output_format:
+      type: object
+      properties:
+        ok: { type: boolean }
+        why: { type: string }
+      required: [ok, why]
+
+  - id: source
+    depends_on: [baseline, reference, source_ready]
+    when: "$source_ready.output.ok == true"
+    loop_group:
+      max_iterations: 2
+      on_exhausted: complete
+      until_bash: |
+        d=$source_record.output.differs
+        [ "${d:-0}" = 0 ]
+      nodes:
+        - id: source_check
+          model: ['@bdd-checker', medium]
+          output_format:
+            type: object
+            required: [examples]
+            properties:
+              examples:
+                type: array
+                items:
+                  type: object
+                  required: [id, verdict, seen, at]
+                  properties:
+                    id: { type: string }
+                    verdict: { type: string, enum: [holds, differs, not_seen] }
+                    seen: { type: string }
+                    at: { type: string }
+          prompt: |
+            Look at every example marked `on_reference: true` in
+            `docs/requirements/$INPUTS.feature.yaml` on the source the work copies (the
+            `reference` of `docs/architecture/app.yaml`: $reference.output.kind
+            $reference.output.where), the way a visitor meets it, and say whether the source
+            shows what it says. For each: set up its `given` (the window size it names, else
+            the one of `docs/architecture/tests.yaml`), take its `when`, and check every
+            position, order, alignment, size, text and state its `then` states.
+
+            Look with `python3 $PACK_DIR/.shared/gates/look.py page <path> <w>x<h> --out <file>`
+            (what a page shows once open: every visible part with its box from the page's top
+            left, written to a file under $ARTIFACTS_DIR that you read), with `--touch` where the
+            `given` is a phone, and for what a page shows after an action (a press, a hover, a
+            key), with `python3 $PACK_DIR/.shared/gates/look.py run <script.cjs>`, your own script
+            written under $ARTIFACTS_DIR; `python3 $PACK_DIR/.shared/gates/look.py` says how. Look
+            at each page and size once and judge every example on it from that. What was
+            measured already is in `docs/requirements/$INPUTS.feature.parts.md`. Change no
+            file of this checkout, and install or run nothing but look.py and your scripts
+            through it.
+
+            For every example marked `on_reference: true`, once: `id`; `verdict`: `holds` when
+            the source shows what its `then` says, `differs` when it shows something else,
+            `not_seen` when the page could not be looked at (look.py says `"seen":false`) or its
+            `given` or `when` cannot be taken there; `seen`: what the source shows, every number
+            with its unit (`440 px`) and each relation the example states as a measured fact of
+            its own (`the side text's top is at 440 px, the heading's bottom at 392 px`), as a
+            requirement could quote it; `at`: the size and the path.
+
+        - id: source_record
+          depends_on: [source_check]
+          # What the checker saw, into the feature's parts by script, never by an agent, so a
+          # value the corrected examples quote is one the source showed.
+          # The counts are the script's, from the verdicts it wrote: an example the check left out
+          # is recorded not seen.
+          bash: |
+            set -e
+            r=$source_check.output
+            n=$(python3 -c 'import json, os; print(json.loads(os.environ["ARCHON_NODE_EXECUTION"])["invocation"]["loopPath"][-1]["iteration"])')
+            printf '%s' "$r" > "$ARTIFACTS_DIR/source-check.json"
+            python3 $PACK_DIR/.shared/gates/look.py record "${INPUTS_FEATURE}" "$ARTIFACTS_DIR/source-check.json" --round "requirements $n" | tee "$ARTIFACTS_DIR/source-counts.json"
+          output_format:
+            type: object
+            properties:
+              examples: { type: integer }
+              holds: { type: integer }
+              differs: { type: integer }
+              not_seen: { type: integer }
+              missing: { type: integer }
+              unknown: { type: integer }
+            required: [examples, holds, differs, not_seen]
+
+        - id: source_fix
+          depends_on: [source_record]
+          when: "$source_record.output.differs > 0"
+          output_format:
+            type: object
+            required: [rewritten, unmarked]
+            properties:
+              rewritten: { type: array, items: { type: string } }
+              unmarked:
+                type: array
+                items:
+                  type: object
+                  required: [id, by, quote]
+                  properties:
+                    id: { type: string }
+                    by: { type: string }
+                    quote: { type: string }
+          prompt: |
+            The source check looked at every example marked `on_reference: true` of
+            `docs/requirements/$INPUTS.feature.yaml` on the source the work copies. What it
+            saw is in `docs/requirements/$INPUTS.feature.parts.md`, section "Examples checked
+            on the source", and here:
+
+            $source_check.output
+
+            Correct each example that `differs`, as `$PACK_DIR/.shared/docs/requirements-format.md`
+            says ("When the work copies something that exists"):
+            - when every promise that names it belongs to an answer that keeps the source as
+              it is (the question whether what the parts record stays as the source has it,
+              or an answer whose `standard` is the parts), rewrite its `given`, `when` and
+              `then` to what the source shows, using only numbers that are word for word in
+              the parts, keep `on_reference: true`, and correct the rule's words and any
+              promise that state the same thing, keeping the owner's quotes and the answers'
+              choices;
+            - when an answer from the brief or the owner, or a rule of
+              `docs/requirements/plan/rules.md`, gives it a behaviour other than the source's
+              (a fault of the source that is fixed), keep its words, remove `on_reference`,
+              and name it under `unmarked` with `by` (the answer or rule) and `quote` (its
+              words, copied exactly).
+            Ask no one: both are settled already. Leave an example that holds or was not seen
+            as it is, and change nothing else. Reply with `rewritten` (ids) and `unmarked`. Run
+            `python3 $PACK_DIR/.shared/gates/requirements.py docs/requirements/$INPUTS.feature.yaml`
+            until it passes. Read only this checkout's `docs/` and `$PACK_DIR/.shared/docs/`;
+            never edit the parts or the owner's log; install or run nothing else. Do not commit.
+
+        # An example unmarked only on the words of an answer or a rule (checked word for word).
+        - id: source_unmarked
+          depends_on: [source_fix]
+          bash: |
+            set -e
+            a=$source_fix.output
+            printf '%s' "$a" > "$ARTIFACTS_DIR/source-fixed.json"
+            python3 $PACK_DIR/.shared/gates/look.py unmarked "${INPUTS_FEATURE}" "$ARTIFACTS_DIR/source-fixed.json"
+
+  # The source check is over: its last result is kept beside the feature's files with the
+  # fingerprint of the examples it leaves (after the corrections), so a run continued after this
+  # point does not look again at the same examples. A check that saw nothing at all (every
+  # example not seen) is not kept: a later run looks again.
+  - id: sourced
+    depends_on: [source]
+    bash: |
+      set -e
+      f="docs/requirements/${INPUTS_FEATURE}"
+      [ -s "$ARTIFACTS_DIR/source-check.json" ] || echo '{"examples": []}' > "$ARTIFACTS_DIR/source-check.json"
+      fp=$(python3 $PACK_DIR/.shared/gates/look.py marked "${INPUTS_FEATURE}")
+      python3 - "$ARTIFACTS_DIR/source-check.json" "$ARTIFACTS_DIR/source-counts.json" "$fp" "$f.source-check.json" <<'PY'
+      import json, os, sys
+      check = json.load(open(sys.argv[1]))
+      counts = json.load(open(sys.argv[2])) if os.path.isfile(sys.argv[2]) else {}
+      judged = counts.get("holds", 0) + counts.get("differs", 0)
+      if counts.get("examples", 0) + counts.get("missing", 0) and not judged:
+          print("the source check saw none of the examples: not kept, a later run looks again"); sys.exit(0)
+      json.dump({"fingerprint": sys.argv[3], **counts, "examples": check.get("examples", [])}, open(sys.argv[4], "w"), indent=1)
+      print(f"kept: {judged} judged")
+      PY
+
+  - id: save_source
+    depends_on: [sourced]
+    script: checkpoint
+    runtime: bun
+    with:
+      stage: ""
+      paths: ""
+      number: $INPUTS.number
+
   # The gate, the hard part: $PACK_DIR/.shared/gates/requirements.py and the owner's log as the
   # workflow wrote it, nothing else. The writer fixes exactly what it reports, at
   # most three times; a gate still failing fails the run, and nothing is committed.
   - id: gate
-    depends_on: [baseline, interview, save_interview]
+    depends_on: [baseline, interview, save_interview, save_source]
     trigger_rule: none_failed_min_one_success
     loop_group:
       max_iterations: 3

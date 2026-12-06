@@ -35,7 +35,9 @@ says what done is.
 Prerequisites on the Archon host: Archon 0.17.x with a database store; the `claude` and
 `codex` providers; the `forge-github` plugin with a GitHub credential; for label starts,
 the GitHub source plugin observing the repositories (`ARCHON_WEBHOOK_SOURCES`) and a trigger
-host (`ARCHON_TRIGGER_HOST`) for `archon serve`; Python 3 with PyYAML; `alint`; Node.js.
+host (`ARCHON_TRIGGER_HOST`) for `archon serve`; Python 3 with PyYAML; `alint`; Node.js and
+npm (a product that copies a source installs the pack's own Playwright and its Chromium under
+`~/.cache/bdd-pack/` the first time the requirements look at it, which needs the network then).
 
 ```sh
 archon plugin add killev/archon-bdd            # or killev/archon-bdd@v0.1.0

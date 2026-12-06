@@ -320,7 +320,15 @@ nodes:
             $owner_answer.output.answer
 
             When the owner's latest answer changed an example or moved its promise to review,
-            the requirements already say so: rewrite or remove its tests in this round. Fix
+            the requirements already say so: rewrite or remove its tests in this round.
+            When the gates said a test of an example marked `on_reference` fails on the
+            reference, that example was looked at on the source after the last round's gates and
+            corrected from it where the source shows something else (empty when there was none):
+
+            $LOOP_PREV.amend_from_source.output
+
+            Its test follows the example as it now stands; a test is never loosened below its
+            example to pass on the reference. Fix
             what the gates report. Settle each open finding of kind `test`: fix the test,
             or decline the finding, saying why, when the test already checks what the
             example's `then` says and asks for nothing more. Follow the owner's answers. Change
@@ -331,15 +339,160 @@ nodes:
 
         - id: check_tests
           depends_on: [write_tests]
+          # Whole, for the next round's source check and the owner's question; the review reads its end.
           bash: |
-            if out=$(bash $PACK_DIR/.shared/gates/validate.sh tests 2>&1); then echo pass; else printf '%s\n' "$out" | tail -c 6000; fi
+            if out=$(bash $PACK_DIR/.shared/gates/validate.sh tests 2>&1); then
+              printf '%s\n' "$out" > "$ARTIFACTS_DIR/tests-gate.txt"; echo pass
+            else
+              printf '%s\n' "$out" > "$ARTIFACTS_DIR/tests-gate.txt"; printf '%s\n' "$out" | tail -c 6000
+            fi
+
+        # 3b. The examples whose tests failed on the reference this round are looked at on the
+        #     source by the checker of the other provider, what it saw is recorded in the parts by
+        #     script, and the writer corrects each example the source contradicts, from that record
+        #     and without a browser (requirements-format.md, "When the work copies something that
+        #     exists"), before the review and before anything goes to the owner.
+        - id: source_fails
+          depends_on: [check_tests]
+          bash: |
+            python3 - "$ARTIFACTS_DIR/tests-gate.txt" <<'PY'
+            import json, os, re, sys
+            path = sys.argv[1]
+            text = open(path, encoding="utf-8", errors="replace").read() if os.path.isfile(path) else ""
+            lines = [l for l in text.splitlines() if l.startswith("reference: [") and "fails on the reference" in l]
+            ids = sorted({x for l in lines for x in re.match(r"reference: \[([^\]]*)\]", l).group(1).split(",") if x})
+            print(json.dumps({"count": len(ids), "ids": ",".join(ids), "lines": "\n".join(lines)}))
+            PY
+          output_format:
+            type: object
+            properties:
+              count: { type: integer }
+              ids: { type: string }
+              lines: { type: string }
+            required: [count, ids, lines]
+
+        - id: source_recheck
+          depends_on: [source_fails]
+          when: "$source_fails.output.count > 0"
+          model: ['@bdd-checker', medium]
+          output_format:
+            type: object
+            required: [examples]
+            properties:
+              examples:
+                type: array
+                items:
+                  type: object
+                  required: [id, verdict, seen, at]
+                  properties:
+                    id: { type: string }
+                    verdict: { type: string, enum: [holds, differs, not_seen] }
+                    seen: { type: string }
+                    at: { type: string }
+          prompt: |
+            The tests of these examples, marked `on_reference: true`, failed when the gates ran them
+            on the reference (the source the work copies, `reference` in
+            `docs/architecture/app.yaml`):
+
+            $source_fails.output.lines
+
+            Look at each of $source_fails.output.ids itself on the source, not at its test: set up
+            its `given` (in `docs/requirements/<feature>.yaml`), take its `when`, and check every
+            position, order, alignment, size, text and state its `then` states. Look with
+            `python3 $PACK_DIR/.shared/gates/look.py page <path> <w>x<h> --out <file under $ARTIFACTS_DIR>`
+            and, for what a page shows after an action, `python3 $PACK_DIR/.shared/gates/look.py run
+            <script.cjs>` (your script under $ARTIFACTS_DIR); `look.py` says how. Change no file of
+            this checkout; install or run nothing but look.py and your scripts through it.
+
+            For each: `id`; `verdict` (`holds` when the source shows what the `then` says, `differs`
+            when it shows something else, `not_seen` when it could not be looked at); `seen`: what
+            the source shows, every number with its unit (`440 px`), and each relation the example
+            states as its own measured fact (`the side text's top is at 440 px, the heading's
+            bottom at 392 px`); `at`: the size and the path.
+
+        - id: source_record
+          depends_on: [source_recheck]
+          # What the checker saw, into the parts of each example's feature by script.
+          bash: |
+            set -e
+            r=$source_recheck.output
+            n=$(python3 -c 'import json, os; print(json.loads(os.environ["ARCHON_NODE_EXECUTION"])["invocation"]["loopPath"][-1]["iteration"])')
+            printf '%s' "$r" > "$ARTIFACTS_DIR/source-recheck-$n.json"
+            python3 $PACK_DIR/.shared/gates/look.py record - "$ARTIFACTS_DIR/source-recheck-$n.json" --round "tests $n"
+          output_format:
+            type: object
+            properties:
+              examples: { type: integer }
+              holds: { type: integer }
+              differs: { type: integer }
+              not_seen: { type: integer }
+              missing: { type: integer }
+              unknown: { type: integer }
+            required: [examples, holds, differs, not_seen]
+
+        - id: amend_from_source
+          depends_on: [source_record]
+          when: "$source_record.output.differs > 0"
+          prompt: |
+            The tests of these examples failed on the reference, and the checker looked at each
+            example on the source; what it saw is recorded in the feature's
+            `docs/requirements/<feature>.parts.md`, section "Examples checked on the source" (the
+            last line of each example is its latest verdict), and here:
+
+            $source_recheck.output
+
+            Correct each example that `differs`, as `$PACK_DIR/.shared/docs/requirements-format.md`
+            says ("When the work copies something that exists"), from that record only (open no
+            browser):
+            - when every promise naming it belongs to an answer that keeps the source as it is,
+              rewrite its `given`, `when` and `then` to what the source shows, using only numbers
+              that are word for word in the parts, keep `on_reference: true`, and correct the
+              rule's words and any promise that state the same thing, keeping the owner's quotes
+              and the answers' choices;
+            - when an answer from the brief or the owner, or a product rule, gives it a behaviour
+              other than the source's (a fault of the source that is fixed): keep its words, remove
+              `on_reference`, and name it under `unmarked` with `by` (the answer or rule) and
+              `quote`, its words copied exactly.
+            An example the source shows as it says is the test's fault: change nothing, the test
+            writer fixes the test. Ask no one: these are settled. `bash
+            $PACK_DIR/.shared/gates/validate.sh requirements` must pass. Read only this checkout's
+            `docs/` and `$PACK_DIR/.shared/docs/`; change only `docs/requirements/<feature>.yaml`;
+            never edit the parts or a log of answers; install or run nothing else. Do not commit.
+            The bdd pack sits at $PACK_DIR in this run only: in any file you write, name a file of
+            the pack as `bdd pack: .shared/<path>`, never by that path. Reply with `rewritten` (ids),
+            `unmarked` and `summary`.
+          output_format:
+            type: object
+            required: [rewritten, unmarked, summary]
+            properties:
+              rewritten: { type: array, items: { type: string } }
+              unmarked:
+                type: array
+                items:
+                  type: object
+                  required: [id, by, quote]
+                  properties:
+                    id: { type: string }
+                    by: { type: string }
+                    quote: { type: string }
+              summary: { type: string }
+
+        # An example unmarked only on the words of an answer or a rule (checked word for word).
+        - id: source_unmarked
+          depends_on: [amend_from_source]
+          bash: |
+            set -e
+            a=$amend_from_source.output
+            printf '%s' "$a" > "$ARTIFACTS_DIR/amended.json"
+            python3 $PACK_DIR/.shared/gates/look.py unmarked - "$ARTIFACTS_DIR/amended.json"
 
         # tests/ and the requirements as the review reads them this round, kept per round, with a manifest (each
         # path, whether it may run, where a link points); the review of a later round gets
         # what changed since the last. A round run again after a crash replaces its own copy
         # and never the one before.
         - id: snapshot_round
-          depends_on: [check_tests]
+          depends_on: [check_tests, source_fails, source_record, amend_from_source, source_unmarked]
+          trigger_rule: none_failed_min_one_success
           bash: |
             set -e
             n=$(python3 -c 'import json, os; print(json.loads(os.environ["ARCHON_NODE_EXECUTION"])["invocation"]["loopPath"][-1]["iteration"])')
@@ -414,7 +567,8 @@ nodes:
             page that keeps every example fails it. One the owner answered goes as the answer
             says. A finding still open keeps its id; a new one takes the next free `T<n>`. On
             a later round, raise a new finding only on what changed since your last review,
-            in the tests or in the examples (an answer of the owner may change an example).
+            in the tests or in the examples (an answer of the owner, or the source the example
+            was looked at on, may change an example).
 
             Answer only these, each finding naming in `example_id` the example it is about
             (`R3.a`), quoting in `example` the `then` it rests on and in `test` the line of
@@ -444,7 +598,9 @@ nodes:
           bash: |
             r=$review_tests.output
             w=$write_tests.output
+            m=$amend_from_source.output
             f=$claim.output.features
+            export AMENDED="$m"
             export SPRINT_FEATURES="$f"
             printf '%s' "$r" > "$ARTIFACTS_DIR/tests-review.json"
             printf '%s' "$w" > "$ARTIFACTS_DIR/tests-replies.json"
@@ -471,13 +627,32 @@ nodes:
                     if isinstance(rule, dict):
                         owner[str(rule.get("id"))] = os.path.basename(f)[:-5]
             sprint = [x for x in re.split(r"[\s,\[\]\"']+", os.environ.get("SPRINT_FEATURES", "")) if x]
-            ask_now = found if n >= 3 else [f for f in found if f["kind"] == "example"]
+            # An example the source corrected this round is settled by it: its findings wait for
+            # the next round, where the test follows the corrected example.
+            try:
+                amended = json.loads(os.environ.get("AMENDED") or "{}")
+            except ValueError:
+                amended = {}
+            settled = set(amended.get("rewritten") or []) | {u.get("id") for u in amended.get("unmarked") or []}
+            ask_now = [f for f in (found if n >= 3 else [f for f in found if f["kind"] == "example"])
+                       if f["example_id"] not in settled]
+            # What the gates saw on the reference this round, by example: the owner sees it
+            # beside a finding about that example.
+            gate = open(f"{art}/tests-gate.txt", encoding="utf-8", errors="replace").read() if os.path.isfile(f"{art}/tests-gate.txt") else ""
+            on_source = {}
+            for l in gate.splitlines():
+                m = re.match(r"reference: \[([^\]]*)\]", l)
+                if m and "fails on the reference" in l:
+                    for x in m.group(1).split(","):
+                        on_source.setdefault(x, " ".join(l.split()))
             def line(f):
                 r = replies.get(f["id"])
                 said = (f"the writer declined it: {r['why']}" if r and r["done"] == "declined"
                         else "the writer says it fixed it" if r else "not yet before the writer")
+                src = on_source.get(f["example_id"])
                 return (f"- **{f['id']}** ({f['kind']}) {f['what']}\n  - the example: {f['example']}\n"
-                        f"  - the test: {f['test']}\n  - {said}")
+                        f"  - the test: {f['test']}\n" + (f"  - on the source: {src[:400]}\n" if src else "")
+                        + f"  - {said}")
             features = sorted({owner[f["example_id"].split(".")[0]] for f in ask_now
                                if f["example_id"].split(".")[0] in owner})
             if ask_now and not features:
