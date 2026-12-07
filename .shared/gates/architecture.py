@@ -44,6 +44,10 @@ import sys
 
 import yaml
 
+sys.dont_write_bytecode = True  # before the pack's own modules: no cache beside the frozen gates
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import run  # noqa: E402  the one parser of product commands
+
 sys.dont_write_bytecode = True  # no cache folder beside the gates: the pack is a frozen copy
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from requirements import answered_text, norm  # noqa: E402  (the owner's log, read one way)
@@ -88,6 +92,27 @@ def alint(*args):
     return r.returncode, r.stdout, r.stderr
 
 
+def command_problem(value):
+    """Why a command from app.yaml or code.yaml would not run, read as the runner reads it (a
+    list, or a plain command line), or None."""
+    if not (text(value) or (isinstance(value, list) and value)):
+        return "is empty"
+    try:
+        run.as_argvs(value)
+    except run.Refused as e:
+        return f"would be refused by the runner: {e}. Write it as a list of words, e.g. [bash, scripts/x.sh]"
+    return None
+
+
+def single_problem(value):
+    """Why a start command is not one command (a start runs for the app's whole life, so it
+    cannot be an `&&` chain), or None."""
+    try:
+        return None if len(run.as_argvs(value)) == 1 else "is an `&&` chain; a start is one command"
+    except run.Refused:
+        return None  # command_problem says why
+
+
 def lint_block(doc, p, form_only):
     lint = doc.get("lint")
     if not isinstance(lint, dict):
@@ -102,10 +127,13 @@ def lint_block(doc, p, form_only):
             p(f"lint.config: {f} is not a path inside the repository")
         elif not form_only and not os.path.isfile(f):
             p(f"lint.config: {f} is not on disk")
-    if not text(lint.get("command")):
-        p("lint.command must say what runs the linter (exits 0 when clean, run from the repository root)")
-    if "install" in lint and not text(lint.get("install")):
-        p("lint.install, when given, must say what the command needs installed first")
+    why = command_problem(lint.get("command"))
+    if why:
+        p(f"lint.command must say what runs the linter (exits 0 when clean, run from the repository root): it {why}")
+    if "install" in lint:
+        why = command_problem(lint.get("install"))
+        if why:
+            p(f"lint.install, when given, must say what the command needs installed first: it {why}")
 
 
 def tests_block(doc, p):
@@ -132,20 +160,36 @@ def app_spec(path, problems):
     app = doc.get("app")
     if not isinstance(app, dict):
         return p("no `app`: how the gates start the work being built")
-    if not text(app.get("start")):
-        p("app.start must be the command that serves the app on $PORT")
+    why = command_problem(app.get("start")) or single_problem(app.get("start"))
+    if why:
+        p(f"app.start must be the command that serves the app on $PORT: it {why}")
     if not (isinstance(app.get("ready"), str) and app["ready"].startswith("/")):
         p("app.ready must be a path (starting with /) that answers 2xx once the app is up")
-    for key in ("cwd", "reset", "stop"):
-        if key in app and not text(app[key]):
-            p(f"app.{key}, when given, must not be empty")
+    if "cwd" in app and not text(app["cwd"]):
+        p("app.cwd, when given, must not be empty")
+    elif "cwd" in app and (os.path.isabs(str(app["cwd"])) or ".." in str(app["cwd"]).split("/")):
+        p("app.cwd must be a folder inside the repository (relative, no '..')")
+    for key in ("reset", "stop"):
+        if key in app:
+            why = command_problem(app[key])
+            if why:
+                p(f"app.{key}, when given, {why}")
     ref = doc.get("reference")
     if ref is not None:
         if not isinstance(ref, dict):
             p("reference must say how to start the source the work copies, or its url")
-        elif not text(ref.get("url")) and not (text(ref.get("start")) and isinstance(ref.get("ready"), str)
+        elif not text(ref.get("url")) and not (ref.get("start") and isinstance(ref.get("ready"), str)
                                                  and ref["ready"].startswith("/")):
             p("reference needs `start` and `ready` (a path), or a `url`")
+        elif ref.get("start"):
+            why = command_problem(ref["start"]) or single_problem(ref["start"])
+            if why:
+                p(f"reference.start {why}")
+            for key in ("reset", "stop"):
+                if key in ref:
+                    why = command_problem(ref[key])
+                    if why:
+                        p(f"reference.{key}, when given, {why}")
 
 
 def check(path, seen, links, problems, form_only, settled):

@@ -50,6 +50,8 @@ import zlib
 import yaml
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import run  # noqa: E402  the one way product commands start (argument lists, scan, sandbox)
 APP_YAML = os.path.join("docs", "architecture", "app.yaml")
 SETTINGS = yaml.safe_load(open(os.path.join(HERE, "settings.yaml")))
 BLANK = b"<!doctype html><html><head><title></title></head><body></body></html>\n"
@@ -90,27 +92,48 @@ def answers(url, timeout=2):
 
 class App:
     """Start an app.yaml entry on a free port; stop its whole process group, and run
-    its `stop`, after, however it ends."""
+    its `stop`, after, however it ends. Every command it runs goes through run.py: an argument
+    list (an old string only when it is a plain command line), a bash script after its scan and
+    with `-euo pipefail`, an environment of exactly PORT, NAME, COMPOSE_PROJECT_NAME and what
+    the caller adds, a home of its own, and a sandbox that lets it write only in the tree (and
+    in `writable`)."""
 
-    def __init__(self, entry, root=".", log=None, env=None):
+    def __init__(self, entry, root=".", log=None, env=None, writable=()):
         self.entry, self.root, self.log = entry, root, log
         self.extra = dict(env or {})  # added to the environment of its commands (the mutation step's switch)
+        self.extra_writable = list(writable)
         self.proc, self.url, self.port = None, None, None
         self.name = None
+        self.cmd = None
+        self.home = None  # one home for the app's commands, from start to stop
 
-    def _env(self):
-        return dict(os.environ, **self.extra, PORT=str(self.port or ""), NAME=self.name or "")
+    def _values(self):
+        v = dict(self.extra)
+        if self.port:
+            v["PORT"] = str(self.port)
+        if self.name:
+            v["NAME"] = self.name
+            v["COMPOSE_PROJECT_NAME"] = self.name
+        return v
 
-    def _sub(self, cmd):
-        return cmd.replace("$PORT", str(self.port or "")).replace("$NAME", self.name or "")
+    def _command(self, key):
+        if self.home is None:
+            self.home = run.safe.make("app-home")
+        root = os.path.realpath(self.root)
+        # Lifecycle commands may reach Docker (an app's services); nothing else the runner starts may.
+        return run.Command(self.entry[key], self.cwd, self._values(),
+                           writable=[root, *self.extra_writable], root=root, home=self.home,
+                           caches=True, allow_docker=True, label=f"the app's {key}")
 
     def _run(self, key):
-        """Run the entry's `key` command; a failure raises with what it printed."""
+        """Run the entry's `key` command; a failure (or a refusal) raises with what it printed."""
         cmd = self.entry.get(key)
         if not cmd:
             return
-        p = subprocess.run(self._sub(cmd), shell=True, cwd=self.cwd, env=self._env(),
-                           capture_output=True, text=True, timeout=600)
+        try:
+            p = self._command(key).run(timeout=600)
+        except run.Refused as e:
+            raise RuntimeError(f"the app's {key} was refused, not run: {e}")
         if p.returncode:
             raise RuntimeError(f"the app's {key} failed (exit {p.returncode}): {cmd}: "
                                + (p.stdout + p.stderr).strip()[-600:])
@@ -135,8 +158,16 @@ class App:
         self.port = free_port()
         self.name = f"gate{os.getpid()}p{self.port}"  # one per run: projects, containers, databases
         out = open(self.log, "ab") if self.log else subprocess.DEVNULL
-        self.proc = subprocess.Popen(self._sub(e["start"]), shell=True, cwd=self.cwd, env=self._env(),
-                                     stdout=out, stderr=out, start_new_session=True)
+        try:
+            self.cmd = self._command("start")
+            self.proc = self.cmd.popen(stdout=out, stderr=out)
+        except run.Refused as err:
+            if self.cmd:
+                self.cmd.close()
+            if self.home:  # a failed __enter__ gets no __exit__: its home goes here
+                run.safe.discard_quietly(self.home)
+                self.home = None
+            raise RuntimeError(f"the app's start was refused, not run: {err}")
         self.url = f"http://127.0.0.1:{self.port}"
         try:
             deadline = time.time() + SETTINGS.get("app_start_seconds", 180)
@@ -153,6 +184,9 @@ class App:
 
     def __exit__(self, *exc):
         if not self.proc:
+            if self.home:
+                run.safe.discard_quietly(self.home)
+                self.home = None
             return
         pgid = self.proc.pid
         for sig, wait in ((signal.SIGTERM, 10), (signal.SIGKILL, 5)):
@@ -175,10 +209,16 @@ class App:
             self.proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
             pass
+        if self.cmd:
+            self.cmd.close()
         try:
             self._run("stop")
         except (RuntimeError, subprocess.TimeoutExpired) as e:
             print(f"warning: {e}: what it started (containers, volumes) may still be there", file=sys.stderr)
+        finally:
+            if self.home:
+                run.safe.discard_quietly(self.home)
+                self.home = None
 
 
 class _Server:
@@ -503,7 +543,14 @@ def main():
             sys.exit(f"{APP_YAML} has no app")
         with App(entry) as a:
             a.reset()
-            sys.exit(subprocess.run(["bash", "tests/run.sh", *sys.argv[2:]], env=dict(os.environ, BASE_URL=a.url)).returncode)
+            try:
+                p = run.Command(["bash", "tests/run.sh"], ".", {"BASE_URL": a.url}, args=sys.argv[2:],
+                                caches=True, label="tests/run.sh").run(timeout=3600)
+            except run.Refused as e:
+                sys.exit(f"tests/run.sh was refused, not run: {e}")
+            sys.stdout.write(p.stdout)
+            sys.stderr.write(p.stderr)
+            sys.exit(p.returncode)
     else:
         print(__doc__)
         sys.exit(2)

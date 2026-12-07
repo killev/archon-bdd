@@ -1,0 +1,157 @@
+# The runner (run.py) and the deleter (safe.py) refuse what the 7 December loss was made of.
+# Runs inside fakes/run's wall; every product here is a folder in $FAKE_ROOT.
+G="$PACK/.shared/gates"
+fails=0
+pass() { echo "ok   $*"; }
+fail() { echo "FAIL $*"; fails=$((fails + 1)); }
+
+# A product whose reset script is the 7 December command, and whose first line leaves a mark,
+# so "zero child invocations" can be checked.
+product() {
+  local dir="$FAKE_ROOT/$1"
+  mkdir -p "$dir/scripts" "$dir/data"
+  echo keep > "$dir/data/sentinel"
+  printf '%s\n' '#!/usr/bin/env bash' ': > ran.marker' "$2" > "$dir/scripts/reset.sh"
+  echo "$dir"
+}
+refused() {  # refused <case> <dir> <run.py args...>: run.py must refuse, run nothing, delete nothing
+  local case="$1" dir="$2"; shift 2
+  local out rc
+  out="$(python3 "$G/run.py" --cwd "$dir" "$@" 2>&1)" && rc=0 || rc=$?
+  if [ "$rc" = 3 ] && [ ! -e "$dir/ran.marker" ] && [ -f "$dir/data/sentinel" ]; then
+    pass "$case: refused, nothing run ($(echo "$out" | head -1 | cut -c1-110))"
+  else
+    fail "$case: exit $rc, marker $([ -e "$dir/ran.marker" ] && echo present || echo absent): $out"
+  fi
+}
+
+# 1. The 7 December case: a variable the command is not given.
+d="$(product dec7 'rm -rf $TARGET_DIR/*')"
+refused "7 December: \$TARGET_DIR not given" "$d" --set PORT=4000 --set NAME=gate1 -- bash scripts/reset.sh
+d="$(product braces 'rm -rf "${TARGET_DIR}"/*')"
+refused "the same in braces and quotes" "$d" --set PORT=4000 -- bash scripts/reset.sh
+d="$(product default 'rm -rf "${TARGET_DIR:-}"/*')"
+refused "the same with an empty default" "$d" --set PORT=4000 -- bash scripts/reset.sh
+# 2. A sourced file that reads it.
+d="$(product sourced 'source ./scripts/lib.sh')"
+echo 'rm -rf "$DATA_ROOT"/*' > "$d/scripts/lib.sh"
+refused "a sourced file reads a variable it is not given" "$d" --set PORT=4000 -- bash scripts/reset.sh
+d="$(product sourcevar 'source "$LIB"')"
+refused "a sourced path built from a variable" "$d" --set PORT=4000 -- bash scripts/reset.sh
+# 3. An empty value is never passed on.
+d="$(product emptyval 'rm -rf "$TARGET_DIR"/*')"
+refused "an empty value" "$d" --set TARGET_DIR= -- bash scripts/reset.sh
+# 4. A shell string is never run.
+d="$(product shellc 'true')"
+refused "bash -c" "$d" -- bash -c 'rm -rf $X/*'
+# 5. A shebang script found by path is scanned too.
+d="$(product shebang 'rm -rf $NOPE/*')"
+chmod +x "$d/scripts/reset.sh"
+refused "a script run by its path" "$d" -- ./scripts/reset.sh
+
+# 5b. The holes the review of step 1 found (Codex B6, I1).
+d="$(product condempty 'if false; then TARGET_DIR=data; fi
+rm -rf "${TARGET_DIR:-}"/*')"
+refused "an empty default for a name set only on another path" "$d" --set PORT=4000 -- bash scripts/reset.sh
+d="$(product strassign 'echo "TARGET_DIR=data"
+rm -rf "$TARGET_DIR"/*')"
+refused "an assignment inside a string is no assignment" "$d" --set PORT=4000 -- bash scripts/reset.sh
+d="$(product sq "source 'scripts/lib.sh'")"
+echo 'rm -rf "$DATA_ROOT"/*' > "$d/scripts/lib.sh"
+refused "a single-quoted source is still scanned" "$d" --set PORT=4000 -- bash scripts/reset.sh
+d="$(product outsrc "source /etc/bashrc")"
+refused "a sourced file outside the checkout" "$d" --set PORT=4000 -- bash scripts/reset.sh
+d="$(product envc 'true')"
+refused "env bash -c" "$d" -- env bash -c 'rm -rf $X/*'
+refused "/usr/bin/env bash -c" "$d" -- /usr/bin/env bash -c 'rm -rf $X/*'
+refused "zsh -c" "$d" -- zsh -c 'rm -rf $X/*'
+refused "bash -ec (a -c among other flags)" "$d" -- bash -ec 'rm -rf $X/*'
+mkdir -p "$FAKE_ROOT/elsewhere"; printf '%s\n' '#!/usr/bin/env bash' 'rm -rf "$X"/*' > "$FAKE_ROOT/elsewhere/x.sh"
+refused "a script outside the checkout" "$d" -- bash "$FAKE_ROOT/elsewhere/x.sh"
+refused "a value with a credential's name" "$d" --set VERCEL_TOKEN=abc -- bash scripts/reset.sh
+refused "a leading NAME=value" "$d" --string "PORT=4000 bash scripts/reset.sh"
+refused "\$PORTABLE is not \$PORT" "$d" --set PORT=4000 --string "echo \$PORTABLE"
+
+# 6. What is given and assigned runs, inside the wall, with its own home.
+d="$FAKE_ROOT/good"; mkdir -p "$d/scripts" "$d/data"
+cat > "$d/scripts/reset.sh" <<'EOF'
+#!/usr/bin/env bash
+stamp="$(date +%s)"
+for f in a b; do echo "$f$stamp" > "data/$f"; done
+echo "port=$PORT home=$HOME"
+EOF
+out="$(python3 "$G/run.py" --cwd "$d" --set PORT=4000 -- bash scripts/reset.sh 2>&1)" && rc=0 || rc=$?
+if [ "$rc" = 0 ] && [ -f "$d/data/a" ] && ! echo "$out" | grep -q "home=$FAKE_ROOT/home\$"; then
+  pass "a script given what it reads runs, with a home of its own"
+else
+  fail "the good script: exit $rc: $out"
+fi
+# 7. nounset: a variable assigned on one path only stops the script instead of becoming empty.
+d="$FAKE_ROOT/onepath"; mkdir -p "$d/scripts" "$d/data"; echo keep > "$d/data/sentinel"
+cat > "$d/scripts/reset.sh" <<'EOF'
+#!/usr/bin/env bash
+if [ "$PORT" = never ]; then target=/nowhere; fi
+rm -rf "$target"/data
+EOF
+out="$(python3 "$G/run.py" --cwd "$d" --set PORT=4000 -- bash scripts/reset.sh 2>&1)" && rc=0 || rc=$?
+if [ "$rc" != 0 ] && echo "$out" | grep -q "unbound variable" && [ -f "$d/data/sentinel" ]; then
+  pass "a variable set on another path stops the script (nounset)"
+else
+  fail "nounset: exit $rc: $out"
+fi
+
+# 8. Old app.yaml strings: plain command lines pass, anything else is refused.
+python3 - "$G" <<'PY' || fails=$((fails + 1))
+import sys
+sys.path.insert(0, sys.argv[1])
+import run
+ok = ["python3 -m http.server $PORT --bind 127.0.0.1", "bash scripts/app/start.sh", "npm start -- --port ${PORT}"]
+bad = ["rm -rf $TARGET/*", "make && rm -rf x", "echo $(whoami)", "a; b", "x | y", "cat < f", "ls *", "echo `id`", "rm -rf ~"]
+bad_ok = 0
+for c in ok:
+    run.legacy_argv(c)
+for c in bad:
+    try:
+        run.legacy_argv(c)
+        print(f"FAIL old string accepted: {c}")
+        bad_ok += 1
+    except run.Refused:
+        pass
+print(("ok   " if not bad_ok else "FAIL ") + f"old strings: {len(ok)} plain pass, {len(bad) - bad_ok} of {len(bad)} others refused")
+sys.exit(1 if bad_ok else 0)
+PY
+
+# 9. safe.py: deletes inside its own root only.
+S="$G/safe.py"
+r="$(python3 "$S" make t --parent "$FAKE_ROOT")"
+mkdir -p "$r/a/b" "$FAKE_ROOT/keep"; echo k > "$r/a/b/f"; echo keep > "$FAKE_ROOT/keep/s"
+ln -s "$FAKE_ROOT/keep" "$r/link"
+expect() {  # expect <rc> <case> <safe.py args...>
+  local want="$1" case="$2"; shift 2
+  local rc; python3 "$S" "$@" >/dev/null 2>&1 && rc=0 || rc=$?
+  [ "$rc" = "$want" ] && pass "safe.py: $case" || fail "safe.py: $case: exit $rc, wanted $want"
+}
+expect 1 "a path outside the root" remove "$FAKE_ROOT/keep" --root "$r"
+expect 1 "'..'" remove ../keep --root "$r"
+expect 1 "a path through a link" remove link/s --root "$r"
+expect 1 "a folder that is no root" remove s --root "$FAKE_ROOT/keep"
+expect 1 "the root itself" remove "$r" --root "$r"
+expect 1 "an empty target" remove "" --root "$r"
+expect 1 "adopting /" adopt / x
+expect 1 "adopting a folder that is not Archon's" adopt "$FAKE_REAL_HOME/Documents" x
+expect 1 "adopting the real home" adopt "$FAKE_REAL_HOME" x
+expect 1 "adopting the folder above the real home" adopt "$FAKE_REAL_HOME/.." x
+expect 1 "an absolute target with '..' in it" remove "$r/a/../a" --root "$r"
+expect 0 "a tree inside the root" remove a --root "$r"
+expect 0 "a link inside the root (the link, not what it points to)" remove link --root "$r"
+[ -f "$FAKE_ROOT/keep/s" ] && pass "safe.py: what the link pointed to is untouched" || fail "safe.py: the link's target was deleted"
+mkdir -p "$FAKE_ROOT/artifacts/x"
+expect 0 "adopting a folder Archon made (here: under the fake's adopt root)" adopt "$FAKE_ROOT/artifacts" artifacts
+expect 1 "discarding an adopted root whole" discard "$FAKE_ROOT/artifacts"
+expect 0 "deleting below an adopted root" remove x --root "$FAKE_ROOT/artifacts"
+mv "$r" "$r.moved"; mkdir "$r"
+expect 1 "a root replaced by another folder" remove x --root "$r"
+expect 1 "a moved root (its record names another path)" discard "$r.moved"
+
+echo "== $fails failed"
+[ "$fails" = 0 ]

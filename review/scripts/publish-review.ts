@@ -31,13 +31,14 @@
  *   node forwards.
  */
 
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { nodeStartCommit } from '../../.shared/checkout.ts';
 import { upsertComment } from '../../.shared/pr.ts';
-import { emit, input, refuse } from 'archon:script';
+import { artifactsDir, emit, input, refuse } from 'archon:script';
 import { parseQualifiedPr, type QualifiedPr } from '../../.shared/identity.ts';
 import { record } from '../../.shared/inputs.ts';
+import { removeUnder } from '../../.shared/safe.ts';
 import { REVIEW_MARKER, reviewCommentBody } from '../../.shared/review-comment.ts';
 import { requirePrHead } from '../../.shared/review-head.ts';
 import { PUBLISHED_DIR, REVIEWED_HEAD_FILE } from '../../.shared/review-item.ts';
@@ -93,7 +94,7 @@ try {
   // The set a later review continues from. The commit goes last: review-round reads it
   // as the cursor, and a set without it continues nothing.
   const published = join(dirname(reportPath), PUBLISHED_DIR);
-  rmSync(published, { recursive: true, force: true });
+  removeUnder(artifactsDir(), published);
   mkdirSync(published);
   writeFileSync(join(published, 'report.md'), report);
   const findings = join(dirname(reportPath), 'findings.json');

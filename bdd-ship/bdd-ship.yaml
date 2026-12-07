@@ -497,10 +497,12 @@ nodes:
           depends_on: [check_tests, source_fails, source_record, amend_from_source, source_unmarked]
           trigger_rule: none_failed_min_one_success
           bash: |
-            set -e
+            set -euo pipefail
             n=$(python3 -c 'import json, os; print(json.loads(os.environ["ARCHON_NODE_EXECUTION"])["invocation"]["loopPath"][-1]["iteration"])')
             snap="$ARTIFACTS_DIR/tests-round-$n"; prev="$ARTIFACTS_DIR/tests-round-$((n - 1))"
-            tmp="$snap.partial"; rm -rf "$tmp"; mkdir -p "$tmp"
+            safe() { python3 $PACK_DIR/.shared/gates/safe.py "$@"; }
+            safe adopt "$ARTIFACTS_DIR" artifacts >/dev/null
+            tmp="$snap.partial"; safe remove "$tmp" --root "$ARTIFACTS_DIR"; mkdir -p "$tmp"
             git ls-files -co --exclude-standard -- tests 'docs/requirements/*.yaml' ':!tests/node_modules' ':!tests/test-results' ':!tests/playwright-report' |
               while IFS= read -r f; do
                 if [ -L "$f" ]; then
@@ -512,7 +514,10 @@ nodes:
                 fi
               done
             touch "$tmp/MANIFEST"
-            rm -rf "$snap"; mv "$tmp" "$snap"
+            # The old snapshot stays until the new one is in place.
+            if [ -e "$snap" ]; then mv "$snap" "$snap.old"; fi
+            mv "$tmp" "$snap"
+            safe remove "$snap.old" --root "$ARTIFACTS_DIR"
             if [ -d "$prev" ]; then
               rc=0; (cd "$ARTIFACTS_DIR" && diff -ruN "tests-round-$((n - 1))" "tests-round-$n") > "$snap.diff" || rc=$?
               [ "$rc" -le 1 ] || { echo "the comparison of the rounds' tests failed ($rc)" >&2; exit 1; }

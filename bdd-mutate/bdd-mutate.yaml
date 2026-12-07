@@ -36,19 +36,20 @@ nodes:
   # artifacts) is discarded: the step runs again.
   - id: needed
     bash: |
-      set -e
+      set -euo pipefail
       python3 $PACK_DIR/.shared/gates/mutate.py restore >&2
-      h="${INPUTS_HEADING}"
+      h="${INPUTS_HEADING:-}"
       d="$ARTIFACTS_DIR/mutants"
       run=true; why="the code passes its tests: the mutation step runs under '## $h'"
       if [ -z "$h" ]; then
         run=false; why="no mutation step was asked for (no heading)"
-      elif git show HEAD:tests/mutations.md 2>/dev/null | grep -qxF "## $h"; then
+      elif git show HEAD:tests/mutations.md 2>/dev/null | grep -xF "## $h" >/dev/null; then  # no -q: with pipefail an early exit fails the pipe
         run=false; why="the committed tests/mutations.md has '## $h': the step ran in this sprint"
       else
         if [ -f "$d/results.first.json" ]; then
           echo "an earlier attempt of the mutation step in this run failed: what it left in tests/ is discarded" >&2
           git checkout -- tests 2>/dev/null || true
+          # git deletes only files it does not track, under tests/ of this checkout (allow-listed)
           git clean -fdq -- tests
         fi
         if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
@@ -57,7 +58,10 @@ nodes:
       fi
       default="$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || echo origin/main)"
       base="$(git merge-base HEAD "$default" 2>/dev/null || git rev-list --max-parents=0 HEAD | tail -1)"
-      if [ "$run" = true ]; then rm -rf "$d"; mkdir -p "$d"; fi
+      if [ "$run" = true ]; then
+        python3 $PACK_DIR/.shared/gates/safe.py adopt "$ARTIFACTS_DIR" artifacts >/dev/null
+        python3 $PACK_DIR/.shared/gates/safe.py remove "$d" --root "$ARTIFACTS_DIR"; mkdir -p "$d"
+      fi
       python3 -c 'import json, sys; print(json.dumps({"run": sys.argv[1] == "true", "why": sys.argv[2], "dir": sys.argv[3], "base": sys.argv[4]}))' \
         "$run" "$why" "$d" "$base"
     output_format:

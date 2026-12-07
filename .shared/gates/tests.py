@@ -68,6 +68,8 @@ import yaml
 sys.dont_write_bytecode = True  # no cache folder beside the gates: the pack is a frozen copy
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import serve  # noqa: E402
+import run  # noqa: E402  product commands: argument lists, scan, sandbox
+import safe  # noqa: E402  the one deleter
 
 ROOT = os.getcwd()
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -161,23 +163,34 @@ def browser_examples(root):
 
 def playwright(args, cwd=None, base_url=None):
     """Run tests/run.sh with a JSON report against `base_url`: the report, the seconds."""
-    fd, out = tempfile.mkstemp(suffix=".json"); os.close(fd)
-    env = dict(os.environ, PLAYWRIGHT_JSON_OUTPUT_FILE=out, PLAYWRIGHT_JSON_OUTPUT_NAME=out)
-    if base_url:
-        env["BASE_URL"] = base_url
+    report_dir = safe.make("gate-report")
+    out = os.path.join(report_dir, "report.json")
+    # BASE_URL is always given: a listing (--list) gets an address nothing answers, so a runner
+    # that reads it is not refused for discovery (tests-format.md, Layout).
+    values = {"PLAYWRIGHT_JSON_OUTPUT_FILE": out, "PLAYWRIGHT_JSON_OUTPUT_NAME": out,
+              "BASE_URL": base_url or "http://127.0.0.1:9"}
+    here = cwd or os.getcwd()
     t = time.time()
     try:
-        p = subprocess.run(["bash", "tests/run.sh", "--reporter=json", *args], cwd=cwd or os.getcwd(), env=env,
-                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=LIMIT)
-        tail = p.stdout[-2000:]
+        p = run.Command(["bash", "tests/run.sh"], here, values, writable=[here, report_dir],
+                        args=["--reporter=json", *args], caches=True, cache_of=ROOT,
+                        label="tests/run.sh").run(timeout=LIMIT)
+        tail = (p.stdout + p.stderr)[-2000:]
+        code = p.returncode
+    except run.Refused as e:
+        tail, code = f"tests/run.sh was refused, not run: {e}", None
     except subprocess.TimeoutExpired:
-        tail = f"stopped after {LIMIT} s"
+        tail, code = f"stopped after {LIMIT} s", None
     took = time.time() - t
     try:
-        rep = json.load(open(out))
-    except (OSError, ValueError):
-        rep = {"errors": [{"message": tail}]}
-    os.remove(out)
+        raw = run.read_child(out)  # written by the product's runner: no link, no FIFO, bounded
+        rep = json.loads(raw) if raw is not None else {"errors": [{"message": tail}]}
+        if not isinstance(rep, dict):
+            raise ValueError("the report is not a JSON object")
+    except ValueError as e:
+        rep = {"errors": [{"message": f"{tail} ({e})"}]}
+    safe.discard_quietly(report_dir)
+    rep["_exit"] = code  # the runner's status: None when it was refused or stopped
     return rep, took
 
 
@@ -226,14 +239,16 @@ def grep_for(ids):
 
 def start_script_missing(entry, root):
     """The file the app's start command runs, when it names one (`bash scripts/start.sh`,
-    `node server.js`, `./run`) and it is not in the tree yet: the app's code is not written."""
+    `node server.js`, `./run`) and it is not in the tree yet: the app's code is not written. The
+    command is read as the runner reads it (run.as_argvs); one it refuses is not "missing": the
+    start then fails with the runner's reason, and the app is never taken for absent."""
     try:
-        words = shlex.split(str(entry.get("start") or ""))
-    except ValueError:
+        argvs = run.as_argvs(entry.get("start") or "")
+    except run.Refused:
         return None
     cwd = os.path.join(root, entry.get("cwd", "."))
-    for w in words:
-        if w.startswith(("-", "$")) or "=" in w:
+    for w in argvs[0]:
+        if w.startswith(("-", "@@")) or "=" in w:
             continue
         if "/" in w or re.search(r"\.(sh|bash|[cm]?js|ts|py|rb)$", w):
             return None if os.path.exists(os.path.join(cwd, w)) else w
@@ -385,15 +400,21 @@ def standard(problems, url, reports, documents=()):
                 found.add((r["url"], f"{r['size'][0]}×{r['size'][1]}, in the state a test left it", what))
     sizes = SETTINGS["standard_sizes"]
     out = None
+    scratch = safe.make("gate-standard")
     try:
+        # It loads the product's own Playwright package (tests/node_modules): product code, so it
+        # runs through the runner, in the sandbox, with the browsers the tests' runner installed.
         # About 3 s a page and size, six at once (standard.mjs), on top of the usual limit.
-        p = subprocess.run(["node", os.path.join(HERE, "standard.mjs"), url, json.dumps(seen_pages), json.dumps(sizes)],
-                           capture_output=True, text=True, timeout=LIMIT + len(seen_pages) * len(sizes))
+        p = run.Command(["node", os.path.join(HERE, "standard.mjs")], ROOT, writable=[scratch], root=ROOT,
+                        args=[url, json.dumps(seen_pages), json.dumps(sizes)], caches=True,
+                        label="the standard checks").run(timeout=LIMIT + len(seen_pages) * len(sizes))
         if p.returncode == 0 and p.stdout.strip():
             out = json.loads(p.stdout.strip().splitlines()[-1])
-    except (subprocess.TimeoutExpired, ValueError) as e:
+    except (subprocess.TimeoutExpired, ValueError, run.Refused) as e:
         p = None
         problems.append(f"standard: the checks at every size did not run: {e}")
+    finally:
+        safe.discard_quietly(scratch)
     if out is None and p is not None:
         problems.append("standard: the checks at every size did not run: " + (p.stderr or p.stdout)[-300:])
     for x in (out or {}).get("cut", []):
@@ -415,7 +436,7 @@ def final(problems):
     entry = serve.spec("app")
     if not entry:
         problems.append(f"final: {serve.APP_YAML} has no app"); return
-    work = tempfile.mkdtemp(prefix="gate-final-")
+    work = safe.make("gate-final")
     feature_of = lambda t: next((examples[x]["file"] for x in sorted(t["tags"]) if x in examples), None)  # noqa: E731
     try:
         reporter = os.path.join(work, "page-report.js")
@@ -454,7 +475,7 @@ def final(problems):
     except (RuntimeError, FileNotFoundError) as e:
         problems.append(f"final: the app does not start: {e}")
     finally:
-        shutil.rmtree(work, ignore_errors=True)
+        safe.discard_quietly(work)
 
 
 def git(*a, cwd=None):
@@ -482,18 +503,33 @@ def kind(path, lint=frozenset()):
     return "code"
 
 
+class Discovery(Exception):
+    """The test runner could not list the tests of a tree that has them."""
+
+
 def bodies(tree):
     """Each test's (file, title) and a hash of its source lines, plus each test
     source file's hash of what is not a test (helpers, hooks, setup), in `tree`."""
+    if not os.path.isfile(os.path.join(tree, "tests", "run.sh")):
+        return {}, {}  # no tests in this tree yet (a base before the first sprint's tests)
     rep, _ = playwright(["--list"], cwd=tree)
+    if rep.get("_exit") != 0 or (rep.get("errors") or []):
+        raise Discovery(f"the tests at {os.path.relpath(tree, ROOT) if tree != ROOT else 'HEAD'} could not be "
+                        f"listed (exit {rep.get('_exit')}): {errors(rep)[:400]}")
+    real_tree = os.path.realpath(tree)
     by_file = {}
     for t in tests_of(rep):
         by_file.setdefault(t["file"], []).append(t)
     out, shared = {}, {}
     for f, ts in by_file.items():
+        # A file name the report gives is the product's word: it must name a regular file inside
+        # the tree, reached without a link (no absolute path, no '..').
+        if not isinstance(f, str) or os.path.isabs(f) or ".." in f.split("/") or any(c in f for c in "*?["):
+            raise Discovery(f"the test report names {f!r}, which is not a file of the tree")
         found = [os.path.join(tree, "tests", f), os.path.join(tree, f)] + \
-            glob.glob(os.path.join(tree, "tests", "**", f), recursive=True)
-        path = next((x for x in found if os.path.isfile(x)), None)
+            glob.glob(os.path.join(glob.escape(tree), "tests", "**", glob.escape(f)), recursive=True)
+        path = next((x for x in found if os.path.isfile(x) and not os.path.islink(x)
+                     and os.path.realpath(x).startswith(real_tree + os.sep)), None)
         if path is None:
             continue
         lines = open(path, encoding="utf-8").read().splitlines()
@@ -561,7 +597,7 @@ def added_notes(rev):
 
 
 def checkout(rev, trees):
-    d = tempfile.mkdtemp(prefix="gate-")
+    d = safe.make("gate-tree")
     trees.append(d)
     git("worktree", "add", "-q", "--detach", d, rev)
     nm, lock = os.path.join(ROOT, "tests", "node_modules"), os.path.join(ROOT, "tests", "package-lock.json")
@@ -575,7 +611,10 @@ def checkout(rev, trees):
 def drop(trees):
     for d in trees:
         subprocess.run(["git", "worktree", "remove", "--force", d], cwd=ROOT, capture_output=True)
-        shutil.rmtree(d, ignore_errors=True)
+        if os.path.isdir(d):
+            safe.discard_quietly(d)
+        else:
+            safe.release(d)
 
 
 def base():
@@ -651,6 +690,24 @@ def main():
     signal.signal(signal.SIGTERM, lambda *a: sys.exit(143))  # clean up every `with` on a SIGTERM too
     step = sys.argv[1] if len(sys.argv) > 1 else ""
     problems = []
+    try:
+        run_step(step, problems)
+    except Discovery as e:
+        problems.append(f"{step}: {e}")
+    except NoStep:
+        print(__doc__); return 2
+    for p in problems:
+        print(p)
+    if not problems:
+        print(f"tests {step}: pass")
+    return 1 if problems else 0
+
+
+class NoStep(Exception):
+    pass
+
+
+def run_step(step, problems):
     if step == "static":
         static(problems)
     elif step == "red":
@@ -672,12 +729,7 @@ def main():
     elif step == "history":
         history(problems)
     else:
-        print(__doc__); return 2
-    for p in problems:
-        print(p)
-    if not problems:
-        print(f"tests {step}: pass")
-    return 1 if problems else 0
+        raise NoStep(step)
 
 
 if __name__ == "__main__":

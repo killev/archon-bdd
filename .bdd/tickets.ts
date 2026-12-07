@@ -19,6 +19,8 @@
  */
 
 import { createHash } from 'node:crypto';
+import { lstatSync } from 'node:fs';
+import { isAbsolute, normalize, sep } from 'node:path';
 import { forge, input, item } from 'archon:script';
 import type { QualifiedPr } from '../.shared/identity.ts';
 import { viewIssue } from '../.shared/issue.ts';
@@ -245,10 +247,56 @@ function comments(issue: QualifiedPr) {
   return forge('workitem.comments', { subject: { kind: 'issue', ref: issue } }).comments;
 }
 
-/** Every section the issue's manifest lists, read from its comments and checked against the manifest. */
+/**
+ * A path a ticket may name: relative, its parts as written plain names (no empty part, no `.` or
+ * `..`), inside the checkout, never under .git/ or .archon/ in any letter case (the checkout's
+ * file system may not tell cases apart). The path comes from issue comments, so it is checked
+ * before anything is written there.
+ */
+export function safePath(path: string): string {
+  if (typeof path !== 'string' || path === '' || path.includes('\0') || path.includes('\\')) {
+    throw new Error(`the ticket names an empty or malformed path ${JSON.stringify(path)}`);
+  }
+  const parts = path.split('/');
+  if (isAbsolute(path) || parts.some(part => part === '' || part === '.' || part === '..')) {
+    throw new Error(`the ticket names ${path}, which is not a plain path inside the checkout`);
+  }
+  const top = parts[0].toLowerCase();
+  if (top === '.git' || top === '.archon') {
+    throw new Error(`the ticket names ${path}, which is outside the checkout's own files`);
+  }
+  return normalize(path);
+}
+
+/**
+ * `safePath`, and nothing on the way to it in the checkout (cwd) is a link or not a folder: a
+ * link could lead the write outside the checkout. A path not there yet is fine; any other error
+ * reading it is not.
+ */
+export function checkoutPath(path: string): string {
+  const p = safePath(path);
+  const parts = p.split(sep);
+  for (let i = 1; i <= parts.length; i += 1) {
+    const at = parts.slice(0, i).join(sep);
+    let st;
+    try {
+      st = lstatSync(at);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') break; // not there yet: nothing below it either
+      throw new Error(`the ticket names ${path}, and ${at} cannot be read: ${(error as Error).message}`);
+    }
+    if (st.isSymbolicLink()) throw new Error(`the ticket names ${path}, and ${at} in the checkout is a link`);
+    if (i < parts.length && !st.isDirectory()) throw new Error(`the ticket names ${path}, and ${at} is not a folder`);
+  }
+  return p;
+}
+
+/** Every section the issue's manifest lists, read from its comments and checked against the
+ * manifest. A manifest naming an unsafe path is refused whole. */
 export function read(issue: QualifiedPr): Section[] {
   const entries = manifestOf(retriedRead(() => viewIssue(issue).body));
   if (entries === null) return [];
+  for (const entry of entries) safePath(entry.path);
   return readEntries(issue, entries);
 }
 

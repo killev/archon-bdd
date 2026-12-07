@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Product code runs only through one runner, and folders are deleted only through one deleter
+  (`.shared/docs/safety.md`). `.shared/gates/run.py` starts the app's lifecycle commands,
+  `tests/run.sh`, the linter, the standard checks and reference scripts: argument lists (an old
+  string only as a plain command line), no other shell, a bash script scanned for variables it
+  is not given and run with `-euo pipefail`, an environment from nothing with a home of its own,
+  under macOS `sandbox-exec` (writes only in the checkout, never its `.git`; no credentials,
+  Archon's home or other `.env` read; Docker only for the app's lifecycle). `.shared/gates/safe.py`
+  deletes only below a root it allocated or this run's adopted `$ARTIFACTS_DIR`, checked at the
+  moment of deletion. Mutation keeps its control files where the app cannot write; ticket paths
+  are checked (case-insensitive `.git`/`.archon`, no links, no collisions) before any write.
+  `fakes/run` runs fakes behind a proven wall; `fakes/lint-pack.py` keeps new recursive deletes,
+  retries on deterministic nodes and non-strict bash blocks out. Fakes: `safety`, `confine`,
+  `lifecycle`, `tickets`, `lint`. Known limits: `.shared/docs/safety.md`.
+
 - `tests.py red` takes the app as not written yet (a blank page at every address) also when
   the file its start command runs is not in the tree: an app at the repository root (`cwd: .`)
   whose `start` runs `bash scripts/app/start.sh` had its folder there from the start, so the

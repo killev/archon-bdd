@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path';
 import { artifactsDir, emit, refuse } from 'archon:script';
 import { viewIssue } from '../../.shared/issue.ts';
 import { ensureLabels, setLabels } from '../../.bdd/labels.ts';
-import { manifestFull, read, thisIssue } from '../../.bdd/tickets.ts';
+import { checkoutPath, manifestFull, read, thisIssue } from '../../.bdd/tickets.ts';
 
 function put(path: string, content: string | Uint8Array): void {
   mkdirSync(dirname(path), { recursive: true });
@@ -35,6 +35,16 @@ function main(): void {
   }
   const sections = read(sprint);
   if (sections.length === 0) throw new Error(`sprint ${sprint.number} carries nothing`);
+  // Every path is checked before any is written: a ticket with one bad path writes nothing.
+  for (const section of sections) checkoutPath(section.path); // a delta reads its base from the checkout too
+  // No path may be a folder of another (one write would fail halfway), in any letter case.
+  const lower = sections.map(section => section.path.toLowerCase());
+  for (const a of lower) {
+    if (lower.filter(b => b === a).length > 1 && sections.filter(s => s.path.toLowerCase() === a && s.kind !== 'delta').length > 1)
+      throw new Error(`the ticket names ${a} twice`);
+    const clash = lower.find(b => b.startsWith(`${a}/`));
+    if (clash) throw new Error(`the ticket names ${a} as a file and ${clash} below it`);
+  }
   const art = artifactsDir();
   const deltas: string[] = [];
   const files: string[] = [];

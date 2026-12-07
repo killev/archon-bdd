@@ -69,6 +69,8 @@ import time
 sys.dont_write_bytecode = True  # no cache folder beside the gates: the pack is a frozen copy
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import serve  # noqa: E402
+import safe  # noqa: E402  the one deleter
+import run  # noqa: E402  reading what product code wrote
 import tests as T  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -419,20 +421,21 @@ def instrumenter():
     home = os.path.join(os.path.expanduser("~"), ".cache", "bdd-pack", f"stryker-instrumenter-{ver}")
     if not os.path.isfile(os.path.join(home, "node_modules", "@stryker-mutator", "instrumenter", "package.json")):
         os.makedirs(os.path.dirname(home), exist_ok=True)
-        new = tempfile.mkdtemp(prefix=f"stryker-instrumenter-{ver}-", dir=os.path.dirname(home))
+        new = safe.make("stryker-install", parent=os.path.dirname(home))
         try:
             p = subprocess.run(["npm", "install", "--prefix", new, "--no-audit", "--no-fund", "--loglevel=error",
                                 f"@stryker-mutator/instrumenter@{ver}"], capture_output=True, text=True, timeout=600)
         except (OSError, subprocess.TimeoutExpired) as e:
-            shutil.rmtree(new, ignore_errors=True)
+            safe.discard_quietly(new)
             raise Stage(f"the Stryker instrumenter {ver} could not be installed: {e}")
         if p.returncode:
-            shutil.rmtree(new, ignore_errors=True)
+            safe.discard_quietly(new)
             raise Stage(f"the Stryker instrumenter {ver} could not be installed: {p.stderr[-300:]}")
         try:
             os.rename(new, home)  # whole or not at all; another run that got there first wins
+            safe.release(new)
         except OSError:
-            shutil.rmtree(new, ignore_errors=True)
+            safe.discard_quietly(new)
     return home
 
 
@@ -472,9 +475,15 @@ def logic_run(d, only, problems):
         a, b = map(int, RANGE.match(str(r["lines"])).groups())
         spec.setdefault(r["file"], []).append([a, b])
     home = instrumenter()
-    work = tempfile.mkdtemp(prefix="gate-mutate-")
-    active, head = os.path.join(work, "active"), os.path.join(work, "head.js")
-    env = {"BDD_MUTANT_FILE": active,
+    work = safe.make("gate-mutate")
+    # The control files (which mutant is on, the phase, the page script the proxy injects) live
+    # where the app cannot write; what the app's processes report goes to `outdir`, the one folder
+    # it may write, and is read back without following links (run.read_child).
+    control, outdir = os.path.join(work, "control"), os.path.join(work, "out")
+    os.makedirs(control)
+    os.makedirs(outdir)
+    active, head = os.path.join(control, "active"), os.path.join(control, "head.js")
+    env = {"BDD_MUTANT_FILE": active, "BDD_MUTANT_OUT": outdir,
            "NODE_OPTIONS": (os.environ.get("NODE_OPTIONS", "") + f' --require "{os.path.join(HERE, "switch.cjs")}"').strip()}
     out, start, app, proxy = {}, time.time(), None, None
 
@@ -486,7 +495,7 @@ def logic_run(d, only, problems):
 
     def up():
         nonlocal app, proxy
-        app = serve.App(serve.spec("app"), env=env)
+        app = serve.App(serve.spec("app"), env=env, writable=[outdir])  # the switch writes its reports there
         app.__enter__()
         proxy = serve.Proxy(app.url, head_file=head)
         proxy.__enter__()
@@ -499,9 +508,9 @@ def logic_run(d, only, problems):
         app = proxy = None
 
     def hits_clear():
-        for name in os.listdir(work):
+        for name in os.listdir(outdir):
             if name.startswith("active.hit-"):
-                os.remove(os.path.join(work, name))
+                os.unlink(os.path.join(outdir, name))  # the entry itself, a link included
         if proxy:
             proxy.reports.pop("hit", None)
 
@@ -509,12 +518,13 @@ def logic_run(d, only, problems):
         """Whether the mutated code of mutant `raw` ran since hits_clear(), in the app's Node
         processes (switch.cjs) or in a page (the browser switch)."""
         time.sleep(0.3)  # what a process writes as the tests end
-        for name in os.listdir(work):
+        for name in os.listdir(outdir):
             if name.startswith("active.hit-"):
                 try:
-                    if raw in open(os.path.join(work, name)).read().split():
+                    data = run.read_child(os.path.join(outdir, name), 1 << 20)
+                    if data is not None and raw in data.decode("utf-8", "replace").split():
                         return True
-                except OSError:
+                except ValueError:
                     pass
         return any(str(b) == raw for b in (proxy.reports.get("hit", []) if proxy else []))
 
@@ -538,12 +548,13 @@ def logic_run(d, only, problems):
 
     def ids_in(pattern):
         found = {}
-        for name in os.listdir(work):
+        for name in os.listdir(outdir):
             m = re.fullmatch(pattern, name)
             if m:
                 try:
-                    found[m.group(1)] = set(json.load(open(os.path.join(work, name))))
-                except ValueError:
+                    data = run.read_child(os.path.join(outdir, name))
+                    found[m.group(1)] = set(json.loads(data)) if data else set()
+                except (ValueError, TypeError):
                     found[m.group(1)] = set()
         return found
 
@@ -681,7 +692,7 @@ def logic_run(d, only, problems):
         finally:
             down()
             save(d, out)
-            shutil.rmtree(work, ignore_errors=True)
+            safe.discard_quietly(work)
 
 
 def report(d):

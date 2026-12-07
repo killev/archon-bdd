@@ -14,9 +14,13 @@
 //   code in this process, so the gate knows its tests ran it (a mutant they never ran did not
 //   survive them).
 const fs = require('node:fs');
+const path = require('node:path');
 
 const HIT_LIMIT = 1000000;
 const file = process.env.BDD_MUTANT_FILE;
+// What this process reports goes to BDD_MUTANT_OUT (a folder the app may write), apart from the
+// control files (BDD_MUTANT_FILE, its .phase), which the gate keeps where the app cannot write.
+const out = file && process.env.BDD_MUTANT_OUT ? path.join(process.env.BDD_MUTANT_OUT, path.basename(file)) : file;
 let readAt = 0;
 let active;
 let hits = 0;
@@ -32,7 +36,7 @@ Object.defineProperty(ns, 'hitCount', {
     if (v > 0 && !told && active !== undefined && file) {
       told = true;
       try {
-        fs.appendFileSync(`${file}.hit-${process.pid}`, `${active}\n`);
+        fs.appendFileSync(`${out}.hit-${process.pid}`, `${active}\n`);
       } catch {}
     }
   },
@@ -68,7 +72,7 @@ if (file) {
       fs.writeFileSync(name, data);
     } catch {}
   };
-  write(`${file}.loaded-${process.pid}`, '');
+  write(`${out}.loaded-${process.pid}`, '');
   const ran = () => Object.keys((ns.mutantCoverage && ns.mutantCoverage.static) || {});
   let phase = '';
   let written = -1;
@@ -79,7 +83,7 @@ if (file) {
     } catch {}
     if (now === 'tests' && phase !== 'tests') {
       phase = 'tests';
-      write(`${file}.static-${process.pid}`, JSON.stringify(ran()));
+      write(`${out}.static-${process.pid}`, JSON.stringify(ran()));
       const seen = ns.mutantCoverage && ns.mutantCoverage.static;
       if (seen) for (const id of Object.keys(seen)) delete seen[id];
       written = -1;
@@ -87,7 +91,7 @@ if (file) {
     const ids = ran();
     if (ids.length === written) return;
     written = ids.length;
-    write(`${file}.cov-${process.pid}`, JSON.stringify(ids));
+    write(`${out}.cov-${process.pid}`, JSON.stringify(ids));
   };
   setInterval(save, 200).unref();
   process.on('exit', save);

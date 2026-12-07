@@ -17,6 +17,7 @@
 #                                            passing within budget, the pack's standard
 #                                            checks on every page the tests opened, the
 #                                            history, and the frozen set unchanged
+#   <pack>/.shared/gates/validate.sh lint           only the lint command (after its install)
 # Runs every step, printing each with "== "; exits 1 when any fails.
 # Needs python3 with PyYAML and alint; the tests install themselves (tests/run.sh).
 set -uo pipefail
@@ -26,25 +27,28 @@ export PYTHONDONTWRITEBYTECODE=1
 cd "$(git rev-parse --show-toplevel)" || exit 2
 fail=0
 run() { echo "== $*"; "$@" || fail=1; }
-# A value of the lint block of docs/architecture/code.yaml (command, install), or nothing.
+# A value of the lint block of docs/architecture/code.yaml (command, install) as JSON (a string
+# or a list of words, as written), or nothing.
 lint() {
-  python3 -c 'import sys, yaml
+  python3 -c 'import json, sys, yaml
 try:
     d = yaml.safe_load(open("docs/architecture/code.yaml")) or {}
 except (OSError, yaml.YAMLError):
     d = {}
 l = d.get("lint") if isinstance(d, dict) else None
 v = l.get(sys.argv[1]) if isinstance(l, dict) else None
-print(v if isinstance(v, str) else "")' "$1"
+print(json.dumps(v) if isinstance(v, (str, list)) and v else "")' "$1"
 }
 linter() {
   local install command
   install="$(lint install)"; command="$(lint command)"
-  if [ -n "$install" ]; then run bash -c "$install"; fi
-  if [ -n "$command" ]; then run bash -c "$command"
+  # Product commands: through run.py (no shell reads them; a sandbox; a home of its own).
+  if [ -n "$install" ]; then run python3 "$G/run.py" --caches --cmd-json "$install"; fi
+  if [ -n "$command" ]; then run python3 "$G/run.py" --caches --cmd-json "$command"
   else echo "== lint: docs/architecture/code.yaml names no lint.command"; fail=1; fi
 }
 case "${1:-all}" in
+  lint) linter ;;
   requirements) run python3 "$G/requirements.py"; run python3 "$G/architecture.py" --form-only ;;
   tests) run python3 "$G/requirements.py"; run python3 "$G/architecture.py" --form-only
          run python3 "$G/tests.py" static; run python3 "$G/tests.py" reference; run python3 "$G/tests.py" red ;;
