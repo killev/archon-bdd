@@ -21,6 +21,14 @@ start command makes):
     start: "<command>"
     ready: /
 
+app.yaml version 2 (`version: 2`): `build` runs before `start`; with `services`, the app is a
+Compose project whose name is allocated and recorded first (projects.py), `start` brings it up
+detached and exits, the gates read back the port Docker chose for the web service and wait for
+`ready.path`; at the end `stop` runs and every object with that project's label is removed,
+images too. Its commands get $NAME, $COMPOSE_PROJECT_NAME and $COMPOSE_FILE (no $PORT); its build
+also $BDD_REVISION. Without `services` it runs as version 1 (on $PORT, in the foreground) after its
+build, with no Docker.
+
 Usage: serve.py app|reference       start it, print its address, run until Ctrl+C
        serve.py test [args...]      start the app, run the UI tests against it
                                     (tests/run.sh with BASE_URL set)
@@ -52,6 +60,7 @@ import yaml
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import run  # noqa: E402  the one way product commands start (argument lists, scan, sandbox)
+import projects  # noqa: E402  version 2: the Compose project, owned by record and label
 APP_YAML = os.path.join("docs", "architecture", "app.yaml")
 SETTINGS = yaml.safe_load(open(os.path.join(HERE, "settings.yaml")))
 BLANK = b"<!doctype html><html><head><title></title></head><body></body></html>\n"
@@ -65,11 +74,16 @@ def free_port():
 
 
 def spec(name, root="."):
-    """The app.yaml entry `name` (app or reference), or None."""
+    """The app.yaml entry `name` (app or reference), or None. The app's entry carries the file's
+    version as `_version` (1, or 2: build first; with `services`, a detached start)."""
     path = os.path.join(root, APP_YAML)
     if not os.path.isfile(path):
         return None
-    return (yaml.safe_load(open(path)) or {}).get(name)
+    doc = yaml.safe_load(open(path)) or {}
+    entry = doc.get(name) if isinstance(doc, dict) else None
+    if name == "app" and isinstance(entry, dict):
+        entry = dict(entry, _version=doc.get("version", 1))
+    return entry
 
 
 def connection(url, timeout):
@@ -98,8 +112,11 @@ class App:
     the caller adds, a home of its own, and a sandbox that lets it write only in the tree (and
     in `writable`)."""
 
-    def __init__(self, entry, root=".", log=None, env=None, writable=()):
+    def __init__(self, entry, root=".", log=None, env=None, writable=(), strict_stop=False):
         self.entry, self.root, self.log = entry, root, log
+        self.strict_stop = strict_stop  # a failed stop raises (launch.py), else it is a warning
+        self.stack = None  # version 2 with services: the Compose project (projects.Stack)
+        self.docker = None
         self.extra = dict(env or {})  # added to the environment of its commands (the mutation step's switch)
         self.extra_writable = list(writable)
         self.proc, self.url, self.port = None, None, None
@@ -107,8 +124,10 @@ class App:
         self.cmd = None
         self.home = None  # one home for the app's commands, from start to stop
 
-    def _values(self):
+    def _values(self, key=None):
         v = dict(self.extra)
+        if self.v2 and key == "build":
+            v["BDD_REVISION"] = self._revision()
         if self.port:
             v["PORT"] = str(self.port)
         if self.name:
@@ -121,9 +140,10 @@ class App:
             self.home = run.safe.make("app-home")
         root = os.path.realpath(self.root)
         # Lifecycle commands may reach Docker (an app's services); nothing else the runner starts may.
-        return run.Command(self.entry[key], self.cwd, self._values(),
+        # A version 2 app without services runs no Docker: none of its commands may reach it.
+        return run.Command(self.entry[key], self.cwd, self._values(key),
                            writable=[root, *self.extra_writable], root=root, home=self.home,
-                           caches=True, allow_docker=True, label=f"the app's {key}")
+                           caches=True, allow_docker=not self.v2, label=f"the app's {key}")
 
     def _run(self, key):
         """Run the entry's `key` command; a failure (or a refusal) raises with what it printed."""
@@ -144,8 +164,91 @@ class App:
 
     def reset(self):
         """Put the data back as the tests expect it, before each run of the tests."""
-        if self.entry.get("reset"):
+        if self.stack is not None and self.entry.get("reset"):
+            try:
+                self.stack.must("reset", SETTINGS.get("launch", {}).get("command_seconds", 600))
+            except projects.StackError as e:
+                raise RuntimeError(str(e))
+        elif self.entry.get("reset"):
             self._run("reset")
+
+    @property
+    def v2(self):
+        return self.entry.get("_version") == 2
+
+    def _revision(self):
+        """The commit the tree is at, given to a version 2 app's commands as $BDD_REVISION."""
+        p = subprocess.run(["git", "-C", os.path.realpath(self.root), "rev-parse", "HEAD"],
+                           capture_output=True, text=True, timeout=60)
+        rev = p.stdout.strip()
+        return rev if p.returncode == 0 and re.fullmatch(r"[0-9a-f]{40}", rev) else "0" * 40
+
+    def _enter_stack(self):
+        """Version 2 with services: allocate and record the Compose project, build, start it
+        detached (the start exits 0), read back the port Docker chose, wait for `ready`."""
+        e = self.entry
+        self.docker = projects.Docker()
+        try:
+            self.name = projects.allocate("gate", daemon=self.docker.daemon())
+        except (projects.StackError, run.safe.Refused) as err:
+            self.docker.close()
+            self.docker = None
+            raise RuntimeError(f"the app's Docker project could not be allocated: {err}")
+        self.stack = projects.Stack(e, self.root, self.name, self.docker, self._revision(), log=self.log,
+                                    env=self.extra, writable=self.extra_writable)
+        try:
+            _, timeout = projects.ready_spec(e)
+            limit = SETTINGS.get("launch", {}).get("command_seconds", 600)
+            if e.get("build"):
+                self.stack.must("build", SETTINGS.get("launch", {}).get("build_seconds", 1800))
+            self.stack.start(limit)
+            self.stack.wait_ready(time.monotonic() + (timeout or SETTINGS.get("app_start_seconds", 180)))
+            self.port = self.stack.port
+            self.url = self.stack.url
+            return self
+        except projects.StackError as err:
+            first = RuntimeError(str(err))
+        except BaseException:
+            self.__exit__(None, None, None)
+            raise
+        try:
+            self.__exit__(None, None, None)
+        except RuntimeError as later:
+            print(f"warning: and then: {later}", file=sys.stderr)
+        raise first
+
+    def _exit_stack(self):
+        """The app's stop, then every object of its project removed by its label (images too);
+        the record released once nothing is left."""
+        problems = []
+        try:
+            if self.stack.started:
+                code, out = self.stack.stop(SETTINGS.get("launch", {}).get("command_seconds", 600))
+                if code:
+                    problems.append(f"the app's stop failed (exit {code}): {out.strip()[-400:]}")
+                else:
+                    left = self.docker.leftovers(self.name, ("container", "network", "volume"))
+                    if left:
+                        problems.append(f"the app's stop left {left} of project {self.name}")
+        except projects.StackError as err:
+            problems.append(str(err))
+        finally:
+            purge = self.docker.purge(self.name)
+            try:
+                rest = self.docker.leftovers(self.name)
+            except projects.StackError as err:
+                rest = {"?": str(err)}
+            if not purge and not rest:
+                projects.release(self.name)
+            else:
+                problems += purge + ([f"still there after removal: {rest}"] if rest else [])
+            self.stack.close()
+            self.docker.close()
+            self.stack = self.docker = None
+        if problems:
+            if self.strict_stop:
+                raise RuntimeError("; ".join(problems))
+            print(f"warning: {'; '.join(problems)}", file=sys.stderr)
 
     def __enter__(self):
         e = self.entry
@@ -155,8 +258,18 @@ class App:
             return self
         if not os.path.isdir(self.cwd):
             raise FileNotFoundError(f"the app's folder {e.get('cwd', '.')} is not in this tree")
+        if self.v2 and e.get("services"):
+            return self._enter_stack()
         self.port = free_port()
         self.name = f"gate{os.getpid()}p{self.port}"  # one per run: projects, containers, databases
+        if self.v2 and e.get("build"):
+            try:
+                self._run("build")
+            except BaseException:
+                if self.home:  # a failed __enter__ gets no __exit__: its home goes here
+                    run.safe.discard_quietly(self.home)
+                    self.home = None
+                raise
         out = open(self.log, "ab") if self.log else subprocess.DEVNULL
         try:
             self.cmd = self._command("start")
@@ -170,19 +283,22 @@ class App:
             raise RuntimeError(f"the app's start was refused, not run: {err}")
         self.url = f"http://127.0.0.1:{self.port}"
         try:
-            deadline = time.time() + SETTINGS.get("app_start_seconds", 180)
+            ready, timeout = projects.ready_spec(e)
+            deadline = time.time() + (timeout or SETTINGS.get("app_start_seconds", 180))
             while time.time() < deadline:
                 if self.proc.poll() is not None:
                     raise RuntimeError(f"the app stopped while starting (exit {self.proc.returncode}): {e['start']}")
-                if answers(self.url + e.get("ready", "/")):
+                if answers(self.url + ready):
                     return self
                 time.sleep(0.5)
-            raise RuntimeError(f"the app did not answer {e.get('ready', '/')} within the start limit: {e['start']}")
+            raise RuntimeError(f"the app did not answer {ready} within the start limit: {e['start']}")
         except BaseException:
             self.__exit__(None, None, None)
             raise
 
     def __exit__(self, *exc):
+        if self.stack is not None:
+            return self._exit_stack()
         if not self.proc:
             if self.home:
                 run.safe.discard_quietly(self.home)
@@ -214,6 +330,8 @@ class App:
         try:
             self._run("stop")
         except (RuntimeError, subprocess.TimeoutExpired) as e:
+            if self.strict_stop:
+                raise RuntimeError(f"{e}: what it started (containers, volumes) may still be there")
             print(f"warning: {e}: what it started (containers, volumes) may still be there", file=sys.stderr)
         finally:
             if self.home:

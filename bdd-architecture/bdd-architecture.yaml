@@ -32,6 +32,9 @@ inputs:
   number:
     default: ""
     description: The product issue's number, for saving into it as the block goes (the including run's item names it otherwise).
+  kind:
+    default: ""
+    description: The sprint's kind, `foundation` (the product's first sprint, no feature) or `coding` (empty is coding). A foundation's app.yaml is version 2 and complete (launch.py form).
 
 returns: { node: result }
 
@@ -120,7 +123,7 @@ nodes:
               default: { type: [string, "null"] }
               standard: { type: [string, "null"] }
     prompt: |
-      You are the system lens of an architecture interview: the parts the work is made of, their boundaries and responsibilities, where each runs, the stores, and the outside services and embeds it talks to, with what happens when one is slow or gone.
+      You are the system lens of an architecture interview: the parts the work is made of, their boundaries and responsibilities, where each runs, the stores, and the outside services and embeds it talks to, with what happens when one is slow or gone. Where it runs includes both deployments `docs/architecture/app.yaml` (version 2) describes: on this computer, the Docker services the gates start (`app.services`), and, when the brief names a hosting target, the deploy target (`deploy`: provider, wished project name, the resources it needs, the names of its secrets). How each deployment is started, checked and reset is the pack's standard (`architecture-standards.md`, deployment): never ask it.
       Your standards: the C4 model (system context and containers), arc42 sections 3, 5 and 7 (context, building blocks, deployment), and a timeout with a defined fallback on every outside call.
       Read `docs/requirements/product.brief.md` and `docs/requirements/product.parts.md` for
       what the product is, the features below for what this sprint builds, and what
@@ -187,7 +190,7 @@ nodes:
     model: ['@bdd-lens', large]
     output_format: *lens_output
     prompt: |
-      You are the tests lens of an architecture interview: how the gates start the work for the UI tests, as `docs/architecture/app.yaml` says it: what is started (a production build or a development server), what stands in for each outside service and store, and with what data; and, when the work copies something that runs and a plain `reference: {url: <the original>}` (the pack's standard T8) is not enough (several hosts, an original that refuses the gates), what `reference` starts instead. The rest of the tests' environment (state between examples, sign-in, browsers, budgets, costs, what only a review checks) is the pack's standard: never ask it.
+      You are the tests lens of an architecture interview: how the gates start the work for the UI tests, as `docs/architecture/app.yaml` says it (a new product: version 2, its services in Docker): what is started (a production build or a development server), what stands in for each outside service and store, with what data, and which of its probes needs which service; and, when the work copies something that runs and a plain `reference: {url: <the original>}` (the pack's standard T8) is not enough (several hosts, an original that refuses the gates), what `reference` starts instead. The rest of the tests' environment (state between examples, sign-in, browsers, budgets, costs, what only a review checks) is the pack's standard: never ask it.
       Your standards: ISO/IEC/IEEE 29119 (test environment and test data), and `$PACK_DIR/.shared/docs/architecture-standards.md`.
       Read `docs/requirements/product.brief.md` and `docs/requirements/product.parts.md` for
       what the product is, the features below for what this sprint builds, and what
@@ -220,7 +223,7 @@ nodes:
     model: ['@bdd-lens', large]
     output_format: *lens_output
     prompt: |
-      You are the data lens of an architecture interview: the shape and identity of each kind of data the work keeps, how it is created, carried over from an existing source or seeded, how a schema change reaches each database, and personal data.
+      You are the data lens of an architecture interview: the shape and identity of each kind of data the work keeps, how it is created, carried over from an existing source or seeded (on this computer, for the tests; on the deployment, through its seed endpoint, never from this computer), how a schema change reaches each database, and personal data.
       Your standards: ISO/IEC 25012 (data quality), and data minimisation (keep only what the work needs, GDPR article 5(1)(c)).
       Read `docs/requirements/product.brief.md` and `docs/requirements/product.parts.md` for
       what the product is, the features below for what this sprint builds, and what
@@ -254,7 +257,7 @@ nodes:
     model: ['@bdd-lens', large]
     output_format: *lens_output
     prompt: |
-      You are the security lens of an architecture interview: secrets and where they live, who may do what, input that could do harm, what is exposed to whom, and what outside code is trusted.
+      You are the security lens of an architecture interview: secrets and where they live (the deployment's by name only, in `deploy.secret_names` of `docs/architecture/app.yaml`; their values never in the repository or on this computer), who may do what (sign-in on this computer and on the deployment are separate contracts), input that could do harm, what is exposed to whom, and what outside code is trusted.
       Your standards: for a web product, OWASP ASVS level 1 and the OWASP Top 10; otherwise the security requirements of ISO/IEC 25010 (confidentiality, integrity, authenticity) and the platform's own security guidance.
       Read `docs/requirements/product.brief.md` and `docs/requirements/product.parts.md` for
       what the product is, the features below for what this sprint builds, and what
@@ -613,8 +616,19 @@ nodes:
             4. `code.yaml` names the language's linter (its `lint` block): write the
                configuration files it names, at the paths it names. `tests.yaml` holds
                the environment, the budget and the costs. `docs/architecture/app.yaml`
-               says how the gates start the work, and the source it copies when there is
-               one.
+               says how the gates build, start, check, reset and stop the work, and the
+               source it copies when there is one. For a new product (this sprint's kind:
+               `$INPUTS.kind`; a foundation, or an app.yaml not written yet) write version 2
+               as the format gives it: every service in Docker (`services`, the Compose
+               file, the web service and its port in the container), every command a list
+               of words naming a script under `ops/` (build, start, stop, reset, dirty,
+               fingerprint: the first sprint writes them), `ready`, `revision`, probes
+               (each with the text the answer must hold, and `needs` for the service it
+               proves), and `deploy` when the brief names a hosting target (the wished
+               project name, the resources, the secrets' names; never an id, an address
+               or a value). Keep an existing version 1 as it is unless the architect
+               changes it. `python3 $PACK_DIR/.shared/gates/launch.py form --kind
+               foundation` checks a foundation's app.yaml.
             5. Fix every finding of the last review that is yours to fix. One only the
                architect can settle becomes a question.
             6. Run `python3 $PACK_DIR/.shared/gates/architecture.py` until it reports nothing but
@@ -684,8 +698,10 @@ nodes:
                whatever the code does), otherwise by review?
             5. Does each `by: standard` name a practice, or an item of
                `$PACK_DIR/.shared/docs/architecture-standards.md`, that gives that answer?
-            6. Can the gates start the work from `docs/architecture/app.yaml` as written,
-               and do the environment, budget and costs of `tests.yaml` fit the brief?
+            6. Can the gates start the work from `docs/architecture/app.yaml` as written
+               (for version 2: do its services, probes and their `needs`, and its `deploy`
+               target match the decisions and the brief), and do the environment, budget
+               and costs of `tests.yaml` fit the brief?
             7. Does a decision decide what a user sees or does (that belongs to the
                features' requirements), or a question to the architect ask what the brief
                or the architect already answered?
@@ -773,17 +789,25 @@ nodes:
     loop_group:
       max_iterations: 3
       until_bash: |
+        set -euo pipefail
         f="docs/architecture/architecture.owner.md"
+        kind="${INPUTS_KIND:-}"; [ "$kind" = foundation ] || kind=coding
         [ ! -f "$ARTIFACTS_DIR/questions.yaml" ] || cp "$ARTIFACTS_DIR/questions.yaml" docs/architecture/interview/questions.yaml
-        python3 $PACK_DIR/.shared/gates/architecture.py >/dev/null &&
+        python3 "$PACK_DIR/.shared/gates/architecture.py" >/dev/null &&
+          python3 "$PACK_DIR/.shared/gates/launch.py" form --kind "$kind" >/dev/null &&
           { { [ ! -f "$ARTIFACTS_DIR/owner.md" ] && [ ! -f "$f" ]; } || cmp -s "$f" "$ARTIFACTS_DIR/owner.md"; }
       nodes:
         - id: check
           bash: |
+            set -euo pipefail
             f="docs/architecture/architecture.owner.md"
+            kind="${INPUTS_KIND:-}"; [ "$kind" = foundation ] || kind=coding
             if [ -f "$ARTIFACTS_DIR/owner.md" ]; then cp "$ARTIFACTS_DIR/owner.md" "$f"; else rm -f "$f"; fi
             [ ! -f "$ARTIFACTS_DIR/questions.yaml" ] || cp "$ARTIFACTS_DIR/questions.yaml" docs/architecture/interview/questions.yaml
-            if out=$(python3 $PACK_DIR/.shared/gates/architecture.py 2>&1); then echo pass; else printf '%s\n' "$out"; fi
+            out=""; ok=1
+            if ! a=$(python3 "$PACK_DIR/.shared/gates/architecture.py" 2>&1); then out="$a"; ok=0; fi
+            if ! l=$(python3 "$PACK_DIR/.shared/gates/launch.py" form --kind "$kind" 2>&1); then out="${out}${out:+$'\n'}${l}"; ok=0; fi
+            if [ "$ok" = 1 ]; then echo pass; else printf '%s\n' "$out"; fi
         - id: fix
           depends_on: [check]
           when: "$check.output != 'pass'"
@@ -796,9 +820,11 @@ nodes:
             `$PACK_DIR/.shared/docs/architecture-format.md` says: a quote that does not stand in its
             source is corrected to the source's words or the decision is traced to
             another source; a missing block or file is written; a broken link to
-            `.alint.yml` names a rule that exists. Never answer for the architect and
+            `.alint.yml` names a rule that exists; `docs/architecture/app.yaml` takes the form of
+            its version (a foundation's: version 2, complete). Never answer for the architect and
             never edit the architect's log. Run `python3 $PACK_DIR/.shared/gates/architecture.py`
-            until it passes (`alint list` and `alint check -c .alint.yml` may help); never
+            and `python3 $PACK_DIR/.shared/gates/launch.py form --kind $INPUTS.kind` (an empty
+            kind is `coding`) until they pass (`alint list` and `alint check -c .alint.yml` may help); never
             read the gates' source, install or run anything else, or look elsewhere on this
             computer. Do not commit.
 
@@ -807,9 +833,11 @@ nodes:
     # The architecture passes the gate and carries the architect's log as the workflow
     # wrote it. What the last review still found, after the rounds ran out, stays as notes.
     bash: |
-      set -e
+      set -euo pipefail
       f="docs/architecture/architecture.owner.md"
-      python3 $PACK_DIR/.shared/gates/architecture.py >&2
+      kind="${INPUTS_KIND:-}"; [ "$kind" = foundation ] || kind=coding
+      python3 "$PACK_DIR/.shared/gates/architecture.py" >&2
+      python3 "$PACK_DIR/.shared/gates/launch.py" form --kind "$kind" >&2
       if [ -f "$ARTIFACTS_DIR/owner.md" ]; then cmp "$f" "$ARTIFACTS_DIR/owner.md" >&2; else [ ! -f "$f" ]; fi
       [ ! -s "$ARTIFACTS_DIR/last-review.json" ] || cp "$ARTIFACTS_DIR/last-review.json" docs/architecture/interview/review-notes.json
       python3 - <<'PY'

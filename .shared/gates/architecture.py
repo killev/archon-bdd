@@ -24,8 +24,11 @@ And:
 - tests.yaml gives the `environment` every example runs in, the default `budget`
   (suite_seconds, test_seconds) and the `costs` of an example by kind, `default`
   among them, in seconds;
-- app.yaml says how the gates start the app: `app.start` and `app.ready` (a path);
-  a `reference`, when there is one, gives `start` and `ready`, or a `url`.
+- app.yaml says how the gates start the app. Version 1 (no `version`): `app.start` and
+  `app.ready` (a path). Version 2 (`version: 2`, what a new foundation writes; appform.py): every
+  command a list of words; `start` and `stop`; `ready: {path, timeout_seconds}`; with `services`,
+  the Compose file and the web service; probes; an optional `deploy` target. A `reference`, when
+  there is one, gives `start` and `ready`, or a `url`.
 
 --form-only skips the checks that need files the foundation sprint has not built yet:
 that the lint configuration files code.yaml names are on disk. Everything else,
@@ -47,9 +50,7 @@ import yaml
 sys.dont_write_bytecode = True  # before the pack's own modules: no cache beside the frozen gates
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import run  # noqa: E402  the one parser of product commands
-
-sys.dont_write_bytecode = True  # no cache folder beside the gates: the pack is a frozen copy
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import appform  # noqa: E402  the form of app.yaml version 2
 from requirements import answered_text, norm  # noqa: E402  (the owner's log, read one way)
 
 ARCH = "docs/architecture"
@@ -157,6 +158,14 @@ def app_spec(path, problems):
     doc = load(path, p)
     if doc is None:
         return
+    v = appform.version(doc)
+    if v is None:
+        return p(f"version must be 1 or 2 (it is {doc.get('version')!r}); a new foundation writes version 2")
+    if v == 2:
+        for line in appform.problems_v2(doc, "."):
+            p(line)
+        reference_spec(doc, p)
+        return
     app = doc.get("app")
     if not isinstance(app, dict):
         return p("no `app`: how the gates start the work being built")
@@ -174,6 +183,10 @@ def app_spec(path, problems):
             why = command_problem(app[key])
             if why:
                 p(f"app.{key}, when given, {why}")
+    reference_spec(doc, p)
+
+
+def reference_spec(doc, p):
     ref = doc.get("reference")
     if ref is not None:
         if not isinstance(ref, dict):

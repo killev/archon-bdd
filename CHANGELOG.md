@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+- The architecture describes both deployments, and a launch check holds the local one.
+  `docs/architecture/app.yaml` version 2 (version 1 still read for older products): every
+  command a list of words; the app's services in Docker (a Compose file, the web service and its
+  port inside); `build`, a detached `start`, `stop` (the only teardown), `reset`, `dirty`,
+  `fingerprint`, `ready`, `revision`, probes with the text each answer holds and the service each
+  `needs`; an optional `deploy` target (provider, wished project name, resources, secret names,
+  seed endpoint, probes; never an id, address or value). `appform.py` checks its form for
+  `architecture.py` and `launch.py form`; `bdd-architecture` writes it (a `kind` input; the gate
+  runs `launch.py form`). `.shared/gates/launch.py local` builds and starts two copies side by
+  side with real Docker, checks services, health, ports (127.0.0.1, chosen by Docker), the
+  revision, every probe and what it needs, the reset, the copies' isolation and the Tailscale
+  address, then stops them and leaves nothing; `remote <sha>` checks the deployment's revision
+  and probes. Docker projects are allocated and recorded first and removed only by their exact
+  label; a janitor reconciles records whose owner is gone (`projects.py`); the Tailscale mapping
+  is owned by its port, never reset. `serve.App` runs version 2 the same way for the test gates.
+  `validate.sh` takes the sprint's kind: `foundation` (architecture, form, alint, lint, the
+  foundation's history, the launch check, the frozen set with `--allow`) beside the coding
+  modes, whose `all` now also refuses fewer recorded features than the base and runs the launch
+  check when the base has a version 2 foundation; `--base` pins the base; `bdd-validate` takes
+  `kind` and `base`. `foundation_history.py`: the architecture commit first, no feature, no test.
+  `frozen.py` freezes the files app.yaml names (and what their scripts source),
+  `docs/foundation.json` and `docs/deploy.json`, refuses links and missing named files, and
+  lists them for the history's order (`paths`). Standards: a deployment section (D1-D8). Fakes:
+  `archform`, `launch` (Docker and Tailscale stand-ins), `launch-docker` (real Docker, its own
+  wall).
+
 - Every commit of a sprint is pushed at once by a direct command, not a git hook: `push_on_commit`,
   `unhook` and `bdd-ship/scripts/push-on-commit.ts` are gone. `.shared/gates/publish.py` commits
   (named paths, or what is staged), pushes the commit to the sprint's repository (`claim` gives

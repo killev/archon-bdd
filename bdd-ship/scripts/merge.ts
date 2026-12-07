@@ -43,7 +43,9 @@ function main(): void {
   const behind = (): boolean => spawnSync('git', ['merge-base', '--is-ancestor', fetchBranch(sprint.repo, pr.base), 'HEAD']).status !== 0;
   const resume = 'bring the branch up to date with it, then `archon workflow resume` this run';
   if (behind()) stop(`${pr.base} moved after the branch was cut; ${resume}`);
-  const validation = spawnSync('bash', [join(packDir(), '.shared/gates/validate.sh')], { encoding: 'utf8' });
+  // A coding sprint, validated against the base it branched from (not a guessed `main`).
+  const base = git('merge-base', fetchBranch(sprint.repo, pr.base), 'HEAD');
+  const validation = spawnSync('bash', [join(packDir(), '.shared/gates/validate.sh'), 'all', '--base', base], { encoding: 'utf8' });
   if (validation.status !== 0) {
     stop(`the full validation fails at ${head}:\n\n~~~~\n${(validation.stdout + validation.stderr).slice(-6000)}\n~~~~`);
   }
