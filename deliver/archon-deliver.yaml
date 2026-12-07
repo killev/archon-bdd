@@ -124,7 +124,9 @@ nodes:
               added, when ci.md says it fails on its own cost, fixes the cause.
               When it records a conflict with the base, merge the
               base branch into this branch with a normal merge commit, never a
-              rebase, and resolve every conflict it names. When
+              rebase, and resolve every conflict it names; when this work order
+              names a commit command, start the merge with `git merge --no-commit
+              --no-ff` and finish it through that command. When
               $ARTIFACTS_DIR/threads.json lists unresolved review threads on the
               pull request, judge each claim in it by the bar the review uses,
               whoever opened it: fix it, or decline it with the evidence that it
@@ -159,13 +161,30 @@ nodes:
               Accepted work order:
               $INPUTS.work
 
+        # Every commit of the implementer is on GitHub before anything reads the change: it
+        # commits through publish.py, which pushes at once; a commit it left unpushed is
+        # reported and pushed here (a bypass is found, not prevented).
+        - id: published
+          depends_on: [implement]
+          bash: |
+            set -euo pipefail
+            # 0: the remote holds HEAD; 1: it lacks commits a push repairs; anything else stops.
+            rc=0; out=$(python3 "$PACK_DIR/.shared/gates/publish.py" verify 2>&1) || rc=$?
+            echo "$out"
+            if [ "$rc" = 1 ]; then
+              echo "the implementer left commits unpushed (it commits through publish.py): $out; pushing them now" >&2
+              python3 "$PACK_DIR/.shared/gates/publish.py" push
+            elif [ "$rc" != 0 ]; then
+              exit "$rc"
+            fi
+
         # Once the code passes its tests, realistic mistakes are put into it and the tests
         # strengthened against those they let through, before the review reads the change.
         # It runs once under its heading; a later round finds the heading and skips, and with
         # no heading (the `mutate` input empty) it does nothing.
         - id: mutate
           include: bdd-mutate
-          depends_on: [implement]
+          depends_on: [implement, published]
           when: "$implement.output.green == true"
           with:
             heading: "$INPUTS.mutate"
@@ -173,7 +192,7 @@ nodes:
         # Red the change did not cause still goes to review; the merge queue judges CI.
         - id: pr
           include: archon-pr
-          depends_on: [implement, mutate]
+          depends_on: [implement, published, mutate]
           trigger_rule: none_failed_min_one_success
           when: "$implement.output.green == true || $implement.output.red_cause == 'inherited' || $implement.output.red_cause == 'environment'"
           with:

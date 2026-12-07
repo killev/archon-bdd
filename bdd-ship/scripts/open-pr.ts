@@ -1,14 +1,13 @@
 /**
  * Open the sprint's pull request at its first commit (the owner's rule: everything committed is
  * on GitHub at once, and the pull request shows it from the start). Pushes HEAD to the
- * checkout's branch (the post-commit hook of `push_on_commit` already does on every commit; this
- * push proves it landed) and opens a draft pull request from that branch, unless an open one
- * already has it. The delivery continues that pull request: publish-pr reuses an open pull
+ * checkout's branch (every commit node already pushed through publish.py; this proves it landed)
+ * and opens a draft pull request from that branch, unless an open one already has it. The delivery continues that pull request: publish-pr reuses an open pull
  * request with the same head, and takes it out of draft when the delivery is ready.
  */
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { artifactsDir, emit, input, refuse } from 'archon:script';
 import { createPr, findOpenPrByHead, upsertComment } from '../../.shared/pr.ts';
@@ -29,12 +28,6 @@ function main(): void {
   pushHead({ repo: sprint.repo, head_repo: null, head: branch });
   const open = findOpenPrByHead(sprint.repo, sprint.repo, branch);
   if (open) {
-    if (input('create').trim() === 'false') {
-      // After the tests' commit: the push-on-commit hook never pushes a history that rewrites
-      // the sprint's requirements and tests (this commit and what precedes it).
-      const hooks = join(artifactsDir(), 'hooks');
-      if (existsSync(hooks)) writeFileSync(join(hooks, 'floor'), `${git('rev-parse', 'HEAD')}\n`);
-    }
     emit({ number: open.pr.number, url: open.pr.url, opened: false });
     return;
   }

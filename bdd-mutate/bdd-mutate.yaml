@@ -201,6 +201,13 @@ nodes:
       set -e
       h="${INPUTS_HEADING}"
       d=$needed.output.dir
+      # Run again after its commit (a push that failed): the record is not written twice; the
+      # commit is pushed, and that is all.
+      if [ "$(git log -1 --format=%s)" = "tests: the mutation step ($h)" ]; then
+        python3 "$PACK_DIR/.shared/gates/publish.py" push >&2
+        git rev-parse --short HEAD
+        exit 0
+      fi
       python3 $PACK_DIR/.shared/gates/mutate.py restore >&2
       outside="$(git status --porcelain --untracked-files=no | grep -v ' tests/' || true)"
       if [ -n "$outside" ]; then
@@ -233,7 +240,8 @@ nodes:
       PY
       python3 $PACK_DIR/.shared/gates/tests.py static >&2
       git add -A -- tests
-      git commit -q -m "tests: the mutation step ($h)" -m "Realistic mistakes put into the code; the tests strengthened against those they let through (tests/mutations.md)."
+      python3 "$PACK_DIR/.shared/gates/publish.py" commit --staged \
+        -m "tests: the mutation step ($h)" -m "Realistic mistakes put into the code; the tests strengthened against those they let through (tests/mutations.md)." >&2
       git rev-parse --short HEAD
 
   # Nothing survived: the record says so, committed, so the step runs once.
@@ -245,6 +253,8 @@ nodes:
       h="${INPUTS_HEADING}"
       d=$needed.output.dir
       [ -f tests/mutations.md ] || printf '# Mutation step\n' > tests/mutations.md
+      # Appended once: a run again (after a failed push) finds its heading there already.
+      if ! grep -xF "## $h" tests/mutations.md >/dev/null; then
       python3 - "$d/results.json" "$h" >> tests/mutations.md <<'PY'
       import json, sys
       r = json.load(open(sys.argv[1]))
@@ -256,8 +266,10 @@ nodes:
             f"{n('not run')} not run (over the step's limits), {len(r) - n('killed') - n('not reached') - n('not run')} "
             f"not judged, of {len(r)}")
       PY
-      git add -- tests/mutations.md
-      git commit -q -m "tests: the mutation step ($h)" -m "Realistic mistakes put into the code; the tests caught every one (tests/mutations.md)."
+      fi
+      python3 "$PACK_DIR/.shared/gates/publish.py" commit \
+        -m "tests: the mutation step ($h)" -m "Realistic mistakes put into the code; the tests caught every one (tests/mutations.md)." \
+        -- tests/mutations.md >&2
       git rev-parse --short HEAD
 
   # The step's result: only when nothing failed (a failed stage, test writer or record skips

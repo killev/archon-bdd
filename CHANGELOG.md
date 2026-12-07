@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Every commit of a sprint is pushed at once by a direct command, not a git hook: `push_on_commit`,
+  `unhook` and `bdd-ship/scripts/push-on-commit.ts` are gone. `.shared/gates/publish.py` commits
+  (named paths, or what is staged), pushes the commit to the sprint's repository (`claim` gives
+  `repo`), never forces, reads it back, and reconciles a commit a stopped run left; with no hooks.
+  `commit_requirements`, `commit_tests`, the clarification recorder, the mutation step's records
+  and the implementer commit through it; a `published` node after the implementer pushes what it
+  left. Fakes: `push` (15 cases, the real commit nodes against a bare repository), `host` (a fake
+  Archon host for running the pack's scripts).
+
 - Product code runs only through one runner, and folders are deleted only through one deleter
   (`.shared/docs/safety.md`). `.shared/gates/run.py` starts the app's lifecycle commands,
   `tests/run.sh`, the linter, the standard checks and reference scripts: argument lists (an old

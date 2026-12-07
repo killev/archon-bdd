@@ -64,6 +64,7 @@ function main(): void {
     number: sprint.number,
     url: view.url,
     title: view.title,
+    repo: `${sprint.repo.host}/${sprint.repo.path}`, // where every commit of the sprint is pushed
     product: Number(marker[1]),
     features: marker[2].split('+'),
     foundation: view.labels.includes('bdd-foundation'),

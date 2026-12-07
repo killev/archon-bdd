@@ -600,6 +600,7 @@ export interface WorkflowOutputs {
     claim: {
       readonly number: number;
       readonly url: string;
+      readonly repo: string;
       readonly title: string;
       readonly product: number;
       readonly features: ReadonlyArray<string>;
@@ -607,15 +608,11 @@ export interface WorkflowOutputs {
       readonly deltas: ReadonlyArray<string>;
       readonly files: ReadonlyArray<string>;
     };
-    push_on_commit: {
-      readonly installed: boolean;
-      readonly why: string;
-      readonly pushed?: boolean;
-    };
     pack: {
       readonly engineering: string;
       readonly tests_format: string;
       readonly validate: string;
+      readonly publish: string;
     };
     fit: {
       readonly fits: boolean;

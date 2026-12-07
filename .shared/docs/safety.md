@@ -39,7 +39,24 @@ sandbox (writes only inside, no credential reads, no Docker socket, no network b
 machine's), proved before the run with positive controls outside it, canaries checked after,
 run once.
 
+## Pushes — `.shared/gates/publish.py`
+
+Every commit of a sprint is pushed right after it by a direct command, never a hook: to the remote
+whose URL names the sprint's repository (a push URL naming another is refused), the commit's own id
+to the branch's full ref, no force, no tags or submodules, read back. A commit node run again pushes
+what a stopped run left and commits nothing twice. The implementer commits through it (a merge is
+started with `--no-commit --no-ff` and finished through it); the `published` node after it finds
+and pushes what it left. Git runs there with no hooks and no filesystem monitor.
+
 ## Known limits (left on purpose, with the reason)
+
+- **Some host-side git commands still run with the checkout's configuration** (`git add` in the
+  commit nodes, `git worktree add` in the history gate). The checkout's `.git` is never writable to
+  product commands, so its hooks and config cannot be planted from inside the sandbox; a hook or
+  filter configured by the operator still runs.
+- **The fake host (`fakes/lib/fake-host.py`) is not yet faithful on comment upserts, PR creation
+  and merges** (it accepts what GitHub's adapter refuses, and does not record the landed merge as
+  Archon does). To be made so before the snapshot and merge fakes rely on it.
 
 - **The scan is a fence, not a wall.** It reads bash text with regular expressions: it pools
   assignments across branches and sourced files, takes a non-empty-looking default as non-empty,

@@ -41,43 +41,35 @@ nodes:
       properties:
         number: { type: integer }
         url: { type: string }
+        repo: { type: string }
         title: { type: string }
         product: { type: integer }
         features: { type: array, items: { type: string } }
         foundation: { type: boolean }
         deltas: { type: array, items: { type: string } }
         files: { type: array, items: { type: string } }
-      required: [number, url, title, product, features, foundation, deltas, files]
+      required: [number, url, title, repo, product, features, foundation, deltas, files]
 
-  # Everything this run commits is on GitHub at once (the owner's rule): a hook of this
-  # checkout only pushes the branch after every commit and merge, whoever makes it
-  # (scripts/push-on-commit.ts); `unhook` takes it away when the run ends.
-  - id: push_on_commit
-    depends_on: [claim]
-    script: push-on-commit
-    runtime: bun
-    output_format:
-      type: object
-      properties:
-        installed: { type: boolean }
-        why: { type: string }
-        pushed: { type: boolean }
-      required: [installed, why]
+  # Everything this run commits is on GitHub at once (the owner's rule): every commit node
+  # pushes right after its commit, by a direct command (.shared/gates/publish.py), and the
+  # implementer commits through the same command. No git hook does it.
 
   # The bdd pack's files as absolute paths of this run, for the text that goes through an
   # include's `with:` (where $PACK_DIR may not stand: it would name the included block's pack).
   - id: pack
     bash: |
-      printf '{"engineering":"%s","tests_format":"%s","validate":"%s"}\n' \
-        "$PACK_DIR/.shared/docs/engineering.md" "$PACK_DIR/.shared/docs/tests-format.md" \
-        "$PACK_DIR/.shared/gates/validate.sh"
+      set -euo pipefail
+      python3 -c 'import json, sys; d = sys.argv[1]; print(json.dumps({
+          "engineering": d + "/.shared/docs/engineering.md", "tests_format": d + "/.shared/docs/tests-format.md",
+          "validate": d + "/.shared/gates/validate.sh", "publish": d + "/.shared/gates/publish.py"}))' "$PACK_DIR"
     output_format:
       type: object
       properties:
         engineering: { type: string }
         tests_format: { type: string }
         validate: { type: string }
-      required: [engineering, tests_format, validate]
+        publish: { type: string }
+      required: [engineering, tests_format, validate, publish]
 
   - id: triage
     depends_on: [claim, pack]
@@ -177,15 +169,17 @@ nodes:
       bash $PACK_DIR/.shared/gates/validate.sh requirements
 
   - id: commit_requirements
-    depends_on: [forms, push_on_commit]
+    depends_on: [forms]
     bash: |
-      set -e
+      set -euo pipefail
       git add -A -- .
       python3 $PACK_DIR/.shared/gates/frozen.py record
       git add docs/frozen.json
       features=$claim.output.title
-      git commit -q -m "requirements: $features" -m "The sprint's requirements and quality files, frozen in docs/frozen.json."
-      git log --oneline -1
+      # Committed and pushed at once; run again, it commits nothing twice.
+      repo=$claim.output.repo
+      python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" commit --staged \
+        -m "requirements: $features" -m "The sprint's requirements and quality files, frozen in docs/frozen.json."
 
   # The UI tests of exactly this sprint's examples: written, checked by the gates (they must
   # fail first), and reviewed by the other provider for what no script can tell before
@@ -707,7 +701,7 @@ nodes:
   - id: commit_tests
     depends_on: [tests]
     bash: |
-      set -e
+      set -euo pipefail
       # What the test runner leaves behind is never committed, whatever the repository ignores.
       [ -f tests/.gitignore ] || printf 'node_modules/\ntest-results/\nplaywright-report/\n' > tests/.gitignore
       git add -A -- tests
@@ -720,16 +714,19 @@ nodes:
       features=$claim.output.title
       if git diff --cached --quiet; then
         echo "nothing new under tests/: every promise of this sprint is checked by review"
+        repo=$claim.output.repo
+        python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" push
       else
-        git commit -q -m "tests: $features" -m "The UI tests of the sprint's examples, failing first."
-        git log --oneline -1
+        repo=$claim.output.repo
+        python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" commit --staged \
+          -m "tests: $features" -m "The UI tests of the sprint's examples, failing first."
       fi
 
   # The code: the pack's delivery, round after round. When it is stuck, one question goes
   # to the product owner or the architect; the answer is applied at the start of the next
   # round. Technical failures stop the run; they are not questions for people.
-  # The tests' commit is on GitHub (the hook pushed it; this proves it) and the pull request is
-  # still open, before the code starts.
+  # The tests' commit is on GitHub (commit_tests pushed it; this proves it) and the pull request
+  # is still open, before the code starts.
   - id: push_tests
     depends_on: [commit_tests]
     script: open-pr
@@ -853,8 +850,12 @@ nodes:
               $pack.output.tests_format say; never to get green while its example still
               asks for what failed. Meet every rule of docs/requirements/ held by `verify:
               review` as its `how` says (for an operator check, all but the person's
-              observation). Never amend, rebase or reset a commit: every commit
-              is on GitHub as soon as it is made. $pack.output.engineering says how, and what done is:
+              observation). Commit through `python3 $pack.output.publish --repo
+              $claim.output.repo commit -m "<what changed>" -- <the paths you changed>`: it
+              commits and pushes at once, so every commit is on GitHub as soon as it is made; a
+              merge is started with `git merge --no-commit --no-ff` and finished through
+              `python3 $pack.output.publish --repo $claim.output.repo commit --staged -m
+              "<merge message>"`. Never amend, rebase or reset a commit. $pack.output.engineering says how, and what done is:
               `bash $pack.output.validate` passing at the head. When a requirement or a
               decision cannot be met as written, stop and say which and why.
             pull_request: "$LOOP_PREV.decide.output.pr"
@@ -953,12 +954,3 @@ nodes:
     trigger_rule: all_done
     script: labels
     runtime: bun
-
-  # The hook of push_on_commit leaves with the run, however it ended: the checkout may
-  # outlive the run's artifacts, where the hooks are.
-  - id: unhook
-    depends_on: [labels]
-    trigger_rule: all_done
-    bash: |
-      git config --worktree --unset core.hooksPath 2>/dev/null || true
-      echo "the run's push-on-commit hook is taken away"

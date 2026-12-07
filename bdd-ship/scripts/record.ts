@@ -18,6 +18,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { emit, input, packDir, refuse, runId } from 'archon:script';
+import { thisIssue } from '../../.bdd/tickets.ts';
 
 /** A gate of the bdd pack, by its path in this run. */
 const gate = (name: string): string => join(packDir(), '.shared/gates', name);
@@ -84,8 +85,13 @@ function commit(): void {
     if (run.status !== 0) throw new Error(`after the answer, ${what} fail:\n${(run.stdout + run.stderr).slice(-4000)}`);
   }
   execFileSync('python3', [gate('frozen.py'), 'record']);
-  git('add', '-A', '--', '.');
-  git('commit', '-q', '-m', `clarification: the ${input('role')}'s answer`, '-m', input('asked'));
+  // Committed and pushed at once (publish.py), with no hooks, to the sprint's repository; only the
+  // paths the answer may change (refused when anything else is staged); run again, it commits
+  // nothing twice.
+  const sprint = thisIssue();
+  const paths = [...changed, 'docs/frozen.json', ...(changed.length > 0 ? ['tests/changes.md'] : [])];
+  execFileSync('python3', [gate('publish.py'), '--repo', `${sprint.repo.host}/${sprint.repo.path}`, 'commit',
+    '-m', `clarification: the ${input('role')}'s answer`, '-m', input('asked'), '--', ...paths], { stdio: ['ignore', 'inherit', 'inherit'] });
   emit({ committed: git('rev-parse', '--short', 'HEAD'), changed, answer: input('answer') });
 }
 
