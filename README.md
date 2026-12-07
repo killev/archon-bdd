@@ -19,9 +19,10 @@ code.
 | Workflow | Started by | Does | Ends |
 |---|---|---|---|
 | `bdd-requirements` | the label `bdd-requirements` on an issue holding the brief | once per product, short: learns what the brief points to and splits the product into features (and the rules every feature holds) with the product owner, published into that issue | `ready` |
-| `bdd-split` | `bdd-requirements` ending `ready`, or a sprint's `bdd-ship` ending `merged` | the router: files only the next sprint issue (the foundation with the first feature, then up to three features) | `filed`, `complete` |
-| `bdd-sprint-requirements` | the `bdd-split` run that filed the sprint | the architecture this sprint needs with the architect, then its features' requirements with the product owner, published into the sprint issue | `ready` |
-| `bdd-ship` | the `bdd-sprint-requirements` run of the sprint | requirements committed and frozen, UI tests written and reviewed, code built, mutated (the tests strengthened against what they missed), reviewed and validated, merged | `merged` |
+| `bdd-split` | `bdd-requirements` ending `ready`, or a sprint's `bdd-ship` or `bdd-foundation` ending `merged` | the router: files only the next sprint issue (first the foundation, a sprint with no feature; then up to three features a sprint, the first being the first page a visitor sees working, built on it) | `filed`, `complete` |
+| `bdd-sprint-requirements` | the `bdd-split` run that filed the sprint | the architecture this sprint needs with the architect, then its features' requirements with the product owner (none for the foundation), published into the sprint issue | `ready` (a coding sprint), `foundation` |
+| `bdd-ship` | the `bdd-sprint-requirements` run of a coding sprint (`ready`) | requirements committed and frozen, UI tests written and reviewed, code built, mutated (the tests strengthened against what they missed), reviewed and validated, merged | `merged` |
+| `bdd-foundation` | the `bdd-sprint-requirements` run of the foundation (`foundation`) | the foundation's build. **Not built yet**: a placeholder that fails at once, so the bindings can name it | `merged` |
 | `bdd-validate` | a person | runs the gates on a project's checkout | |
 
 `bdd-requirements-feature` (one child run per feature) and `bdd-architecture` are parts of

@@ -122,15 +122,18 @@ nodes:
             $LOOP_PREV.shape.output
 
             The features are specified, built and shipped one sprint after another, one to
-            three features a sprint; the first sprint is the foundation. Split by these
-            principles:
+            three features a sprint. Before them the product gets its foundation: a sprint
+            with no feature (the architecture, and the running, deployed skeleton every
+            feature is built on). The foundation is not a feature: do not list it. Split by
+            these principles:
 
             1. A feature is a vertical slice a user (a visitor, an editor, another system)
                can see working on its own: one or more parts of product.parts.md, never a
                layer or a technical task.
-            2. The first feature is the foundation: one complete page, deployed, with its
-               edit-publish-render loop and the frame every page shares; the content model
-               and any import only as far as that page needs. No more.
+            2. The first feature is the first page a visitor sees working, built on the
+               foundation: one complete page, deployed, with its edit-publish-render loop
+               and the frame every page shares; the content model and any import only as
+               far as that page needs. No more.
             3. Then what the brief says matters most, in its order, always after the
                features a feature really depends on. A preferred order is not a dependency:
                keep `depends_on` to what cannot work without the other.

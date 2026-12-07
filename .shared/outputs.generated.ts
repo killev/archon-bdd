@@ -419,6 +419,11 @@ export interface WorkflowOutputs {
       readonly notes: number;
     };
   };
+  'bdd-foundation': {
+    not_built: {
+      readonly outcome: 'merged';
+    };
+  };
   'bdd-mutate': {
     needed: {
       readonly run: boolean;
@@ -604,7 +609,7 @@ export interface WorkflowOutputs {
       readonly title: string;
       readonly product: number;
       readonly features: ReadonlyArray<string>;
-      readonly foundation: boolean;
+      readonly kind: 'coding';
       readonly deltas: ReadonlyArray<string>;
       readonly files: ReadonlyArray<string>;
     };
@@ -709,6 +714,7 @@ export interface WorkflowOutputs {
       readonly title: string;
       readonly product: string;
       readonly sprint: string;
+      readonly partial: number | null;
     };
     choose: {
       readonly path: 'complete' | 'foundation' | 'slice';
@@ -735,8 +741,8 @@ export interface WorkflowOutputs {
     facts: {
       readonly number: number;
       readonly product: number;
+      readonly kind: 'foundation' | 'coding';
       readonly features: ReadonlyArray<string>;
-      readonly foundation: boolean;
     };
     restore: {
       readonly restored: boolean;
@@ -752,7 +758,7 @@ export interface WorkflowOutputs {
       readonly text: string;
     };
     publish: {
-      readonly outcome: 'ready';
+      readonly outcome: 'ready' | 'foundation';
       readonly number: number;
       readonly sections: number;
       readonly features: number;
@@ -864,6 +870,11 @@ export const OUTPUT_ENUMS = {
       'findings[].fix_by': ['writer', 'architect'],
     },
   },
+  'bdd-foundation': {
+    not_built: {
+      outcome: ['merged'],
+    },
+  },
   'bdd-requirements': {
     publish: {
       outcome: ['ready'],
@@ -881,6 +892,9 @@ export const OUTPUT_ENUMS = {
     },
   },
   'bdd-ship': {
+    claim: {
+      kind: ['coding'],
+    },
     fit: {
       route: ['deliver'],
     },
@@ -909,8 +923,11 @@ export const OUTPUT_ENUMS = {
     },
   },
   'bdd-sprint-requirements': {
+    facts: {
+      kind: ['foundation', 'coding'],
+    },
     publish: {
-      outcome: ['ready'],
+      outcome: ['ready', 'foundation'],
     },
   },
 } as const;

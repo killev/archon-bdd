@@ -1,15 +1,16 @@
 # The bdd package
 
-Three Archon workflows that take a product from a brief to merged, tested code, one
-sprint at a time, with GitHub issues as the orchestration and `docs/` as the truth.
+Archon workflows that take a product from a brief to merged, tested code, one sprint at
+a time, with GitHub issues as the orchestration and `docs/` as the truth.
 They are technology-neutral: nothing here names a language, framework or product.
 
 | Workflow | Started by | Does | Ends with (outcome) |
 |---|---|---|---|
 | `bdd-requirements` | the label `bdd-requirements` on an issue holding the brief | level 1, once per product and short: learns what the brief points to (product.parts.md) and splits the product into features by the split principles below, with the rules every feature holds (plan/rules.md), the product owner approving the list; writes them into that issue (the product ticket). No architecture, no feature's requirements | `ready` |
-| `bdd-split` | `bdd-requirements` ending `ready`, or a `bdd-ship` it filed ending `merged` | the router: files **only the next** sprint ticket: the foundation with the first feature while the repository lacks the quality files, then up to three features in the list's order whose dependencies are delivered or earlier in the sprint; fails, saying why on the product ticket, when a sprint is already open | `filed`, `complete` |
-| `bdd-sprint-requirements` | the `bdd-split` run that filed its ticket | level 2, just before the sprint is built: the architecture the sprint needs with the architect (the whole foundation for the first sprint; later only what `docs/architecture/` on the default branch does not decide, no interview when nothing is open), then each feature's requirements with the product owner; publishes what it changed against the default branch into the sprint ticket | `ready` |
-| `bdd-ship` | the `bdd-sprint-requirements` run of its ticket | triage, apply the ticket's deltas to `docs/`, tests, code, simplify, review, merge | `merged`, `blocked` |
+| `bdd-split` | `bdd-requirements` ending `ready`, or a `bdd-ship` or `bdd-foundation` it filed ending `merged` | the router: files **only the next** sprint ticket: the foundation, a sprint with no feature, while the default branch lacks `docs/foundation.json`; then coding sprints of up to three features in the list's order whose dependencies are delivered or earlier in the sprint; fails, saying why on the product ticket, when a sprint is already open (one it filed only in part is finished instead) | `filed`, `complete` |
+| `bdd-sprint-requirements` | the `bdd-split` run that filed its ticket | level 2, just before the sprint is built: the architecture the sprint needs with the architect (for the foundation the whole architecture, the architect seeing every feature's scope; later only what `docs/architecture/` on the default branch does not decide, no interview when nothing is open), then each feature's requirements with the product owner (none for the foundation); publishes what it changed against the default branch into the sprint ticket | `ready` (a coding sprint), `foundation` |
+| `bdd-ship` | the `bdd-sprint-requirements` run of a coding sprint ending `ready` | triage, apply the ticket's deltas to `docs/`, tests, code, simplify, review, merge; its claim refuses the foundation | `merged`, `blocked` |
+| `bdd-foundation` | the `bdd-sprint-requirements` run of the foundation ending `foundation` | the foundation's build: the architecture applied, the running skeleton, its launch check, merge. **Not built yet** (plan step 6): a placeholder that fails at once | `merged` |
 
 Internal blocks, never started by hand: `bdd-architecture` (included by
 `bdd-sprint-requirements`) and `bdd-requirements-feature` (one child run per feature).
@@ -17,18 +18,34 @@ Internal blocks, never started by hand: `bdd-architecture` (included by
 The chain closes through Archon's run-ended bindings on linked items: a sprint ticket's
 item is `part_of` the product ticket's item; `bdd-split` ending `filed` starts
 `bdd-sprint-requirements` on the sprint item; that ending `ready` starts `bdd-ship` on the
-same item; `bdd-ship` ending `merged` starts `bdd-split` on the product item. Sprints go one
-after another: the next sprint's requirements are gathered after the previous one merged.
-The chain stops when `bdd-split` ends `complete` (no feature left) or a sprint does not
-merge.
+same item, and ending `foundation` starts `bdd-foundation` there instead (an outcome starts
+exactly one build); `bdd-ship` or `bdd-foundation` ending `merged` starts `bdd-split` on the
+product item. Sprints go one after another: the next sprint's requirements are gathered
+after the previous one merged. The chain stops when `bdd-split` ends `complete` (no feature
+left) or a sprint does not merge.
+
+### Two kinds of sprint
+
+The **foundation** is a product's first sprint and carries **no feature**: the
+architecture, and the running skeleton every feature is built on (every service the
+architecture names, the framework installed in an empty configuration, how the app starts,
+stops and resets, the deploy scripts), deployed. Its marker is
+`<!-- bdd:sprint <product> @foundation -->`; its merge writes `docs/foundation.json`, and
+while the default branch lacks that file `bdd-split` files the foundation. A **coding**
+sprint carries one to three features (`<!-- bdd:sprint <product> <feature>+<feature> -->`;
+a marker filed before the two kinds existed reads as coding). The first feature is the
+first page a visitor sees working, built on the foundation. One parser reads the marker
+(`.bdd/tickets.ts`, `sprintMarker`); `bdd-ship`'s claim refuses the foundation, and
+`bdd-foundation`'s claim is to refuse a coding sprint.
 
 ### Splitting into features (bdd-requirements)
 
-A feature is a vertical slice a user can see working on its own, never a layer. The first is
-the foundation: one complete page, deployed, with its edit-publish-render loop and the frame
-every page shares. Then the brief's priorities, after real dependencies only (a preferred
-order is no dependency). Each feature can be shown alone: its main links lead to working
-pages. Every behaviour has one owning feature; qualities every page needs (speed, search
+A feature is a vertical slice a user can see working on its own, never a layer. The
+foundation comes before the features and is none of them. The first feature is the first
+page a visitor sees working, built on the foundation: one complete page, deployed, with its
+edit-publish-render loop and the frame every page shares. Then the brief's priorities,
+after real dependencies only (a preferred order is no dependency). Each feature can be
+shown alone: its main links lead to working pages. Every behaviour has one owning feature; qualities every page needs (speed, search
 engines and AI crawlers, accessibility, screen sizes, fidelity to a source, fixing a source's
 faults) are rules in `plan/rules.md` that every feature's requirements hold from the first on,
 not features; only a quality with its own deliverable (a sitemap, an API or MCP endpoint) is
@@ -151,7 +168,7 @@ paused at a question is stopped with `archon workflow abandon`, not `cancel`.
 | `bdd-sprint` | sprint ticket | the ticket is a sprint ticket |
 | `bdd-sprint-active` | sprint ticket | `bdd-ship` is working on it |
 | `bdd-sprint-blocked` | sprint ticket | the sprint stopped; its comment says why |
-| `bdd-foundation` | sprint ticket | the foundation sprint |
+| `bdd-foundation` | sprint ticket | the foundation sprint (no feature; `bdd-foundation` builds it) |
 
 Labels are state for people, derived from the facts by each workflow's last node; they
 start nothing except `bdd-requirements`.

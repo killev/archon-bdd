@@ -2,6 +2,46 @@
 
 ## Unreleased
 
+- Two kinds of sprint (plan step 5, routing). The **foundation**, a product's first sprint, carries
+  no feature (`<!-- bdd:sprint <product> @foundation -->`); a **coding** sprint carries one to
+  three (a marker filed before, with features, reads as coding). One parser, `sprintMarker` in
+  `.bdd/tickets.ts`, replaces the two regular expressions. `sprint.py choose` files the
+  foundation while the default branch lacks `docs/foundation.json` (no longer `docs/frozen.json`,
+  and no longer with the first feature); `sections` takes `--kind foundation|coding --pack
+  product|features` instead of `--foundation`, zero features only for a foundation. bdd-split
+  finishes a sprint it filed only in part (marker, manifest, both links) instead of refusing it,
+  and never files a closed one again. bdd-sprint-requirements carries the kind: for the
+  foundation the architect sees every feature's scope, the feature fan-out completes on `[]`,
+  `final_check` is an explicit join (the full architecture gate, and `launch.py form` when the
+  pack has it), and publish ends `foundation`, which starts `bdd-foundation`; `ready` still starts
+  `bdd-ship`, whose claim refuses the foundation. `bdd-foundation` merged starts bdd-split.
+  `bdd-foundation` itself is a placeholder that fails at once (step 6 builds it). The split
+  prompt: the first feature is the first page a visitor sees working, built on the foundation.
+  bdd-split's recovery: a sprint without its manifest or `depends_on` link, or holding nothing but
+  `filed` (stopped before its outcome), is filed again the same way and writes nothing; `partial`
+  is addressed by number, never created again; nothing is filed on a run with no item.
+  bdd-sprint-requirements' publish checks the live marker against its kind and features, and
+  refuses a link or other non-regular file; bdd-ship's labels node leaves a non-coding ticket
+  alone. Fake: `routing` (104 checks: sprint.py, the scripts on the fake host with stops between
+  writes, Archon's dry run, `pack bindings`, final_check's gates).
+  Known limits (Codex review, `tasks/foundation/step5-review-codex.md`):
+  - A requirements run stopped after publishing and before its outcome is recovered by resuming
+    that run (its publish rewrites the same and ends the same); a new run refuses, because it
+    cannot tell whether the build already started and would start a second one.
+  - A bdd-split run stopped before its first link is recovered by the forge's exact-marker lookup,
+    which assumes the product ticket and default branch did not change in between (nothing in
+    the chain changes them then).
+  - The final requirements publish replaces same-path comments before switching the manifest
+    (unslotted, as before this step): a stop in between leaves the ticket unreadable until the
+    run is resumed. Slotting the final publish is left to a change of `.bdd/tickets.ts` alone.
+  - `sprint.py` treats a product file no current feature owns as a product file (a feature
+    removed from the plan leaves its files to every sprint), and `choose` tests the checkout's
+    files, not the fetched commit's (the worktree is fresh; nothing untracked is there).
+  - Runs on the `number` input with no item publish requirements but start no build (Archon
+    starts run-ended bindings only on items); that is the manual mode.
+  - `final_check` runs `launch.py form` only when the pack has it (built on another branch);
+    before steps 3-8 ship together it must become unconditional for a foundation.
+
 - Every commit of a sprint is pushed at once by a direct command, not a git hook: `push_on_commit`,
   `unhook` and `bdd-ship/scripts/push-on-commit.ts` are gone. `.shared/gates/publish.py` commits
   (named paths, or what is staged), pushes the commit to the sprint's repository (`claim` gives
