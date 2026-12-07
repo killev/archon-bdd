@@ -32,7 +32,7 @@ not add its own: it proves the outer one instead, by the system's own answer (sa
 write to $BDD_OUTER_SANDBOX_PROBE that the sandbox must refuse (EPERM, in a folder the account may
 write). Either missing, the command is refused.
 
-As a module: Command, Refused, scan, read_child, legacy_argvs, as_argvs.
+As a module: Command, Refused, scan, sourced, read_child, legacy_argvs, as_argvs.
 """
 import ctypes
 import errno
@@ -225,9 +225,10 @@ _REF = re.compile(r"\$\{([#!]?)(" + _NAME + r")([^}]*)\}|\$(" + _NAME + r")")
 _SOURCE = re.compile(_START + r"(?:source|\.)\s+(\S+)", re.M)
 
 
-def _resolve_source(arg, cwd, root):
+def _resolve_source(arg, cwd, root, lexical=None):
     """Where bash finds `source <arg>`: a path with a slash from the working folder; a bare name
-    on PATH first, then in the working folder. It must lie in the checkout."""
+    on PATH first, then in the working folder. It must lie in the checkout. The path as bash
+    names it (before links are resolved) is added to `lexical` when given."""
     if "/" in arg:
         cands = [arg if os.path.isabs(arg) else os.path.join(cwd, arg)]
     else:
@@ -238,15 +239,16 @@ def _resolve_source(arg, cwd, root):
             real = os.path.realpath(c)
             if not (real + os.sep).startswith(root + os.sep):
                 raise Refused(f"sources {arg}, which bash finds at {real}, outside the checkout")
+            if lexical is not None:
+                lexical.append(os.path.abspath(c))
             return real
     raise Refused(f"sources {arg}, which is not there")
 
 
-def scan(path, given, cwd, root=None):
-    """Refuse (raise Refused) a bash script at `path` that, or a file it sources, reads a
-    variable that is not in `given`, not assigned at the start of a command in the scanned files,
-    and not one of the shell's own; or uses an empty default for a name not given; or sources a
-    path built from a variable or outside `root` (the checkout). Returns the files scanned."""
+def sourced(path, cwd, root=None, lexical=None):
+    """The files of a bash script at `path`: itself and every file it sources, as (path relative
+    to `root`, code view, bare view); Refused when one lies outside `root` or a sourced path is
+    built from a variable. `lexical`, when given, gets each sourced path as bash names it."""
     root = os.path.realpath(root or cwd)
     seen, files = set(), []
 
@@ -270,11 +272,20 @@ def scan(path, given, cwd, root=None):
             if "$" in arg or "`" in arg or "'" in arg or '"' in arg:
                 raise Refused(f"{os.path.relpath(real, root)}: sources a path built from a variable ({m.group(1)})")
             try:
-                collect(_resolve_source(arg, cwd, root), arg)
+                collect(_resolve_source(arg, cwd, root, lexical), arg)
             except Refused as e:
                 raise Refused(f"{os.path.relpath(real, root)}: {e}")
 
     collect(path, os.path.relpath(path, cwd))
+    return files
+
+
+def scan(path, given, cwd, root=None):
+    """Refuse (raise Refused) a bash script at `path` that, or a file it sources, reads a
+    variable that is not in `given`, not assigned at the start of a command in the scanned files,
+    and not one of the shell's own; or uses an empty default for a name not given; or sources a
+    path built from a variable or outside `root` (the checkout). Returns the files scanned."""
+    files = sourced(path, cwd, root)
     assigned = set()
     for _, code, bare in files:
         for rx in _ASSIGN:
@@ -651,10 +662,11 @@ class Command:
         return subprocess.Popen(wrapped, cwd=self.cwd, env=self.env, stdout=stdout, stderr=stderr,
                                 stdin=subprocess.DEVNULL, start_new_session=True)
 
-    def run(self, timeout=600):
+    def run(self, timeout=600, on_start=None):
         """Run to the end, an `&&` chain one command after the other, stopping at the first that
         fails; a command past the deadline is stopped with its whole process group. Returns a
-        CompletedProcess with what they printed."""
+        CompletedProcess with what they printed. `on_start(pid)` is called as each command starts
+        (its process group has that number), and `on_start(None)` when it has ended."""
         out, err, code = [], [], 0
         deadline = time.monotonic() + timeout
         try:
@@ -665,10 +677,14 @@ class Command:
                     raise subprocess.TimeoutExpired(a, timeout)
                 p = self._launch(a, subprocess.PIPE, subprocess.PIPE)
                 try:
+                    if on_start:
+                        on_start(p.pid)
                     o, e = p.communicate(timeout=left)
                 except BaseException:  # a timeout, a cancel (SIGTERM), anything: its group goes too
                     stop_group(p)
                     raise
+                if on_start:
+                    on_start(None)
                 out.append(o.decode("utf-8", "replace"))
                 err.append(e.decode("utf-8", "replace"))
                 code = p.returncode

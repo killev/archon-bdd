@@ -1,17 +1,27 @@
 name: bdd-validate
 description: |
   The bdd package's validation of a project, in the checkout it is launched in: the gates of
-  this pack (.shared/gates/validate.sh). A person runs it to check a project by hand:
-  `archon workflow run killev/bdd:bdd-validate --cwd <project>` (all gates), or with
-  `--input mode=requirements` or `--input mode=tests` for the gates before the code.
+  this pack (.shared/gates/validate.sh), bound to the kind of sprint the tree is. A person runs
+  it to check a project by hand:
+  `archon workflow run killev/bdd:bdd-validate --cwd <project>` (a coding sprint, all gates),
+  `--input mode=requirements` or `--input mode=tests` for the gates before the code,
+  `--input kind=foundation` for a foundation sprint (the architecture, the lint, the
+  foundation's history, the launch check, the frozen set), and `--input base=<ref>` for the
+  base the sprint was pinned to.
 
   Use when: checking a bdd project by hand.
   NOT for: the chain's own runs, which run the gates themselves.
 
 inputs:
+  kind:
+    default: "coding"
+    description: The kind of sprint the tree is, never guessed from the tree - `coding` or `foundation`.
   mode:
     default: ""
-    description: Empty for the full validation; `requirements` or `tests` for one stage.
+    description: For a coding sprint, empty for the full validation; `requirements` or `tests` for one stage.
+  base:
+    default: ""
+    description: The base the sprint was pinned to (a commit or ref); empty for the merge base with main.
 
 worktree:
   enabled: false
@@ -19,4 +29,22 @@ worktree:
 nodes:
   - id: validate
     bash: |
-      PYTHONDONTWRITEBYTECODE=1 bash "$PACK_DIR/.shared/gates/validate.sh" ${INPUTS_MODE:-}
+      set -euo pipefail
+      kind="${INPUTS_KIND:-coding}"
+      mode="${INPUTS_MODE:-}"
+      base="${INPUTS_BASE:-}"
+      args=()
+      case "$kind" in
+        foundation)
+          [ -z "$mode" ] || { echo "a foundation has one mode: leave mode empty" >&2; exit 2; }
+          args+=(foundation) ;;
+        coding)
+          case "$mode" in
+            ""|all) args+=(all) ;;
+            requirements|tests|lint) args+=("$mode") ;;
+            *) echo "mode must be empty (or all), requirements, tests or lint" >&2; exit 2 ;;
+          esac ;;
+        *) echo "kind must be coding or foundation, not $kind" >&2; exit 2 ;;
+      esac
+      if [ -n "$base" ]; then args+=(--base "$base"); fi
+      PYTHONDONTWRITEBYTECODE=1 bash "$PACK_DIR/.shared/gates/validate.sh" "${args[@]}"

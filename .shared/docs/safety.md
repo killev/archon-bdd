@@ -32,6 +32,27 @@ into quarantine. `fakes/lint-pack.py` fails on any other recursive delete, `git 
 a retry on a deterministic node, or a bash block whose first line is not `set -euo pipefail`
 (existing cases: `fakes/lint-allow.txt`, which only shrinks).
 
+## Docker projects and the launch check — `.shared/gates/projects.py`, `launch.py`
+
+An app of `app.yaml` version 2 runs its services in Docker. The gates never find what is theirs
+by a name pattern: before anything starts, a project name no one else uses (`bdd-gate-<hex>`,
+`bdd-launch-<hex>-a|b`) is allocated and recorded (with the owning process's number and start
+time, from the kernel) under `~/.cache/bdd-pack/projects/`. What Docker holds of it is removed
+only by the exact label `com.docker.compose.project=<that name>`, each object read back before
+its removal; never `prune`, never a pattern. The janitor (`launch.py janitor`, and the start of
+every `launch.py local`) reconciles only those records whose owner is gone (no such process, or
+a reused number); a live owner's project and a kept copy (`bdd-live-*`, never recorded there) are
+left alone. A record also names the Docker daemon it was made on (the janitor leaves a record
+of another daemon alone) and the lifecycle command running for it (a gone owner's command is
+ended, by its recorded process identity, before anything is removed); it is released only once
+nothing of its project is left. A container is removed without `-v`; an anonymous volume it used
+is removed only when no container uses it and no other project's label is on it; an image with
+`--no-prune`. The Tailscale mapping of the launch check is a foreground `tailscale serve`
+session on a port no mapping uses: it lives as long as that process (Tailscale drops it however
+the process ends); no `off`, never `tailscale serve reset`. The app's commands still run only
+through `run.py`, with Docker allowed because they are its lifecycle (a version 2 app without
+services gets none); the pack's own Docker and Tailscale calls are fixed argument lists.
+
 ## Fakes — `fakes/run <scenario>`
 
 The only way to run a fake: a disposable folder and home, an environment from nothing, an outer
@@ -75,3 +96,28 @@ and pushes what it left. Git runs there with no hooks and no filesystem monitor.
 - **Agent nodes retry at least once** on a transient error (Archon 0.17.1 allows no fewer); so no
   agent node performs a side effect: deterministic nodes deploy, seed, stop and delete.
 - **Linux has no sandbox here**: the runner refuses product code there.
+- **A lifecycle command reaches the whole Docker daemon** (Codex step 3-4 review, blocking 1):
+  `docker` from an app's `stop` or `dirty` can act on any project of Docker Desktop's daemon,
+  a kept copy's included, and bind-mount host folders. A per-run daemon, or a broker that allows
+  only the recorded project, the declared Compose file and in-tree mounts, is plan question
+  4.10; until then the sandbox bounds the command's own files only.
+- **Inline Python in workflow nodes imports the checkout first.** A `python3 -c` or `python3 -`
+  started in a checkout puts that checkout at the head of `sys.path`, so a planted `yaml.py`
+  would run on the host. `validate.sh` and `bdd-ship`'s quality-files check now read code.yaml
+  through the pack's own script (`frozen.py lint-value`); the other inline blocks of the
+  workflows (about a dozen: `bdd-architecture`, `bdd-requirements`, `bdd-sprint-requirements`,
+  `bdd-ship`) are still to be moved into pack scripts.
+- **The history reads today's named files.** `tests.py history` and the clarification's commit
+  classify a path as frozen by the files app.yaml names now, not at each commit.
+- **The launch check trusts the Docker daemon's labels.** A product's own Compose file decides
+  the labels its objects carry; a lifecycle command could label an object of its own with the
+  gates' project name only by knowing it (it is given `$NAME`, so it can). The removal is still
+  bounded to that one name; the daemon itself remains outside the sandbox (above).
+- **A killed check leaves its product command running until the next janitor run.** Each runs
+  in a session of its own (step 1), so a SIGKILL of the node does not reach it; the janitor ends
+  it (it is recorded with its start time) before removing the project.
+- **The real-Docker fake (`launch-docker`) uses Docker Desktop's daemon** (no disposable daemon
+  yet, plan question 4.10): it runs outside the wall (`OWN_WALL`), creates only its own
+  projects and a canary volume of a literal name, and checks that every object that was there
+  before is still there; with Tailscale running, it uses the real `tailscale serve` and checks
+  the whole serve configuration is as it was.

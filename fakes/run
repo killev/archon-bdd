@@ -81,7 +81,7 @@ PROBES = {
 
 
 # The scenarios that test run.py's own sandbox, as a real run has it (see the docstring).
-OWN_WALL = {"confine"}
+OWN_WALL = {"confine", "launch-docker"}
 
 
 def scenarios():

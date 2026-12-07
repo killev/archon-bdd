@@ -70,6 +70,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import serve  # noqa: E402
 import run  # noqa: E402  product commands: argument lists, scan, sandbox
 import safe  # noqa: E402  the one deleter
+import frozen  # noqa: E402  the frozen set's named files (the order requirements, tests, code)
 
 ROOT = os.getcwd()
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -491,9 +492,10 @@ def lint_config(root="."):
 
 def kind(path, lint=frozenset()):
     """What a changed path is, for the order requirements, tests, code: the
-    requirements and the architecture (docs/, .alint.yml, the lint configuration in
-    `lint`) come first, then the tests (tests/); .archon/ (the project's own Archon
-    settings), *.md and .gitignore are none of them; everything else is code."""
+    requirements and the architecture (docs/, .alint.yml, the other named files of the frozen
+    set in `lint`: the lint configuration, the files app.yaml names) come first, then the tests
+    (tests/); .archon/ (the project's own Archon settings), *.md and .gitignore are none of them;
+    everything else is code."""
     if path.startswith("docs/") or path == ".alint.yml" or os.path.normpath(path) in lint:
         return "requirements"
     if path.startswith("tests/"):
@@ -631,8 +633,9 @@ def base():
 def history(problems):
     b = base()
     commits = git("rev-list", "--reverse", f"{b}..HEAD").split()
-    lint = lint_config()
-    kinds = [{kind(f, lint) for f in git("diff-tree", "--no-commit-id", "--name-only", "-r", c).split()} for c in commits]
+    lint = lint_config() | {os.path.normpath(p) for p in frozen.extra_paths()}
+    kinds = [{kind(f, lint) for f in git("diff-tree", "--no-commit-id", "--name-only", "-r", "-m", "-z", c).split("\0") if f}
+             for c in commits]
     first_code = next((i for i, k in enumerate(kinds) if "code" in k), None)
     if first_code is None:
         print("history: no code on the branch, nothing to check before it"); return
@@ -677,7 +680,7 @@ def history(problems):
                                 f"and no line tests/changes.md gained since gives why: - `{f}`: <why>")
         late = [c for c, k in zip(commits[first_code:], kinds[first_code:]) if "requirements" in k]
         if late and not requirements_noted:
-            problems.append(f"history: requirements or architecture (docs/, .alint.yml, the lint configuration) changed "
+            problems.append(f"history: requirements or architecture (docs/, .alint.yml, the frozen set's named files) changed "
                             f"after the code started ({', '.join(c[:8] for c in late)}), "
                             "and tests/changes.md has no 'requirements:' line saying why")
         print(f"history: requirements and tests before code at {before[:8]}; {len(new)} new or changed tests; "

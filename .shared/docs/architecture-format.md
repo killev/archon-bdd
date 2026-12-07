@@ -87,7 +87,80 @@ costs:                              # estimated seconds per example, by kind (st
 budget, and no example that needs another environment (a key, a secret, another start)
 unless its rule is `verify: review`.
 
-## `app.yaml`: how the gates start the app
+## `app.yaml`: how the gates build, start, check and stop the app
+
+A new product's foundation writes **version 2**; an older product keeps version 1 (below).
+
+```yaml
+version: 2
+app:
+  cwd: .                         # its folder, from the repository root (default .)
+  compose: compose.yaml          # the Compose file, from the repository root
+  services: [web, db]            # every service the app runs, each in Docker
+  web: { service: web, container_port: 3000 }   # the service that answers, and its port inside
+  build: [bash, ops/build.sh]    # builds the images; run before every start of a new tree
+  start: [bash, ops/start.sh]    # brings every service up DETACHED and exits 0
+  stop: [bash, ops/stop.sh]      # required: the only teardown (containers, networks, volumes)
+  reset: [bash, ops/reset.sh]    # puts the data back as the tests expect it
+  dirty: [bash, ops/dirty.sh]    # changes the data, so the reset has something to undo
+  fingerprint: [bash, ops/fingerprint.sh]   # prints one line that changes when the data does
+  ready: { path: /__bdd/ready, timeout_seconds: 180 }   # answers 2xx once everything is up
+  revision: /__bdd/revision      # answers the 40-character commit the app was built from
+  helpers: [ops/lib.py, web/Dockerfile]   # optional: other files the commands rely on (frozen with them)
+  probes:                        # what the launch check asks; each answer must hold `contains`
+    - { path: /, status: 200, contains: "<a marker the framework's page holds>" }
+    - { path: /admin, status: 200, contains: "<a marker of the admin>" }
+    - { path: /__bdd/ready, status: 200, contains: '"database":"ok"', needs: [db] }
+deploy:                          # absent: the product has no deploy target
+  provider: vercel
+  project: <the wished project name>   # lower case, digits, . _ -
+  resources: [{ id: db, integration: neon, plan: <plan> }]
+  secret_names: [DATABASE_URL, APP_SECRET]   # names only; the values live with the provider
+  build: vercel                  # the build runs on the provider, never here
+  seed: { endpoint: /__bdd/seed }   # the deployment loads its test content itself
+  probes:
+    - { path: /, status: 200, contains: "<a marker>" }
+reference:                       # optional, as in version 1
+  url: https://example.com
+```
+
+- **Every command is a list of words** (`[bash, ops/start.sh]`); a string is refused. The script
+  a command runs, the Compose file, the `cwd` and each helper are paths inside the repository
+  (relative, no `..`, no link).
+- **The start contract.** With `services`, `start` brings every service up detached (`docker
+  compose up -d`) and exits 0; a non-zero exit is the failure. The gates then wait for
+  `ready.path` to answer 2xx for at most `ready.timeout_seconds`. `stop` is the only teardown:
+  it removes the project's containers, networks and volumes (`docker compose down -v`). Without
+  `services`, `start` serves on `$PORT` in the foreground, as in version 1.
+- **The commands' variables.** Each command runs with `$NAME` and `$COMPOSE_PROJECT_NAME` (the
+  Compose project, a name no other run uses: pass it as `-p "$NAME"`) and `$COMPOSE_FILE` (the
+  declared Compose file; every service must be started from it). `build` alone also gets
+  `$BDD_REVISION`, the commit the tree is at: build it into the image (a build argument), so
+  `revision` answers the commit the running images were built from. Nothing else, never a
+  secret. Without `services` the commands reach no Docker.
+- **Ports.** Only the web service publishes a port, on `127.0.0.1` only, and Docker chooses it
+  (`ports: ["127.0.0.1::3000"]`); the gates read it back. A fixed host port is refused: two
+  copies of the app run side by side.
+- **Probes.** Each answers `status` with `contains` in its body: a 200 alone proves nothing. A
+  probe that `needs` a service fails while that service is stopped and passes once it is
+  started again.
+- **Reset.** `fingerprint`, `dirty`, the fingerprint differs, `reset`, the fingerprint is as
+  before; `dirty` on one copy leaves another copy's fingerprint as it was.
+- **`deploy`.** Only what the architecture decides: the provider, the wished project name, the
+  resources and plans, the secrets' names, the seed endpoint, the probes. The provider's ids,
+  the team and the real address are not architecture: `docs/deploy.json` holds them, written
+  by the provision step, never by an agent. `launch.py form` refuses any other key.
+- **Frozen.** The files `app.yaml` names (the Compose file, each command's script and every
+  file it sources, the helpers) are frozen with the architecture (`frozen.py`), as are
+  `docs/foundation.json` and `docs/deploy.json` once there: a later change to one needs its
+  `requirements:` line in `tests/changes.md`, like a change to `docs/`.
+- A foundation's `app.yaml` gives every part above but `helpers`, `deploy` and `reference`
+  (`python3 <pack>/.shared/gates/launch.py form`); each lifecycle command runs a script in the
+  repository (`[bash, ops/<name>.sh]`), and every service but the web one is named in some
+  probe's `needs` (standards D5). The launch check also wants `restart: unless-stopped` on
+  every service (D2).
+
+**Version 1** (no `version`), read as before for older products:
 
 ```yaml
 app:                       # the work being built
@@ -110,6 +183,14 @@ Everything a writer needs from the gates is here; their source is not to be read
   whitespace becomes one space, `**` and backticks are dropped, case is ignored, ends are
   trimmed. `by: brief` must be a part of `docs/requirements/product.brief.md`; `by: architect`
   a part of an answer (the text under `### Answered`) in `architecture.owner.md`.
+- **`app.yaml` version 2.** The test gates (`serve.py`) allocate a Compose project name and
+  record it, run `build`, then `start`, read back the port Docker chose, wait for `ready`, run
+  `reset` before the tests, and at the end run `stop` and remove every container, network,
+  volume and image carrying that project's label (`com.docker.compose.project`), and only
+  those. The launch check (`launch.py local`) runs two copies side by side (A and B) and checks
+  everything the list above says, the Tailscale address included, and that after each copy's
+  own `stop` nothing of it is left. Every command runs as the next item says, with Docker
+  allowed (they are the app's lifecycle commands).
 - **`app.yaml`.** A command is a list of words (`[bash, scripts/start.sh]`); an older plain
   string is accepted when it is a plain command line (words, quotes, `$PORT`, `$NAME`, `&&`
   between commands), and anything else (`;`, a pipe, a redirect, another variable, `$(…)`)

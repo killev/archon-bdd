@@ -156,7 +156,7 @@ nodes:
         [ -f "$p" ] || missing="$missing $p"
       done
       if [ -f docs/architecture/code.yaml ]; then
-        for p in $(python3 -c 'import yaml; print(" ".join(((yaml.safe_load(open("docs/architecture/code.yaml")) or {}).get("lint") or {}).get("config") or []))'); do
+        for p in $(python3 "$PACK_DIR/.shared/gates/frozen.py" lint-value config | python3 -I -c 'import json, sys; t = sys.stdin.read().strip(); print(" ".join(json.loads(t)) if t else "")'); do
           [ -f "$p" ] || missing="$missing $p"
         done
       fi

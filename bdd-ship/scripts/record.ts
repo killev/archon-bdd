@@ -61,13 +61,22 @@ function log(answer: string): void {
 }
 
 function commit(): void {
-  const read = spawnSync('python3', ['-c', 'import json, yaml\ntry:\n    d = yaml.safe_load(open("docs/architecture/code.yaml")) or {}\nexcept OSError:\n    d = {}\nprint(json.dumps(((d.get("lint") or {}).get("config")) or []))'], { encoding: 'utf8' });
-  const lint = read.status === 0 ? (JSON.parse(read.stdout) as string[]) : [];
+  // The frozen set's named files (the lint configuration, the files app.yaml names,
+  // docs/foundation.json and docs/deploy.json): a change to one is the requirements' too.
+  const read = spawnSync('python3', [gate('frozen.py'), 'paths'], { encoding: 'utf8' });
+  if (read.status !== 0) throw new Error(`frozen.py paths fails: ${read.stdout}${read.stderr}`);
+  const lint = JSON.parse(read.stdout) as string[];
   // Not trimmed: a porcelain line starts with its status columns, a space among them.
-  const changed = execFileSync('git', ['status', '--porcelain', '--untracked-files=all'], { encoding: 'utf8' })
-    .split('\n')
-    .filter(line => line.length > 3)
-    .map(line => line.slice(3))
+  // -z: names as they are (no quoting of spaces), a rename's new name then its old one.
+  const entries = execFileSync('git', ['status', '--porcelain', '-z', '--untracked-files=all'], { encoding: 'utf8' }).split('\0');
+  const names: string[] = [];
+  for (let i = 0; i < entries.length; i++) {
+    const line = entries[i];
+    if (line.length <= 3) continue;
+    names.push(line.slice(3));
+    if (line[0] === 'R' || line[0] === 'C') names.push(entries[++i]);
+  }
+  const changed = names
     .filter(path => path.startsWith('docs/') || path === '.alint.yml' || lint.includes(path))
     .filter(path => path !== 'docs/frozen.json');
   if (changed.length > 0) {

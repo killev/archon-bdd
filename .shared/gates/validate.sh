@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# The project's full validation, and its gates one at a time (<pack>/.shared/docs/README.md):
+# The project's full validation, and its gates one at a time (<pack>/.shared/docs/README.md),
+# bound to the sprint's kind: the caller says which kind of sprint the tree is, never inferred.
+# A coding sprint:
 #   <pack>/.shared/gates/validate.sh requirements   the form of docs/requirements/*.yaml and of
 #                                            docs/architecture/*.yaml (before the
 #                                            foundation has built the lint configuration)
@@ -8,37 +10,61 @@
 #                                            tests of the source's examples passing on
 #                                            the reference, and every new or changed
 #                                            test failing on a check
-#   <pack>/.shared/gates/validate.sh                the full validation: the requirements, the
-#                                            architecture (its form, then `alint check`),
-#                                            the lint command of docs/architecture/code.yaml
-#                                            (after its install, when it names one), the
-#                                            tests' form, the tests of the source's
-#                                            examples on the reference, every test
-#                                            passing within budget, the pack's standard
-#                                            checks on every page the tests opened, the
-#                                            history, and the frozen set unchanged
+#   <pack>/.shared/gates/validate.sh [all]          the full validation: the requirements, the
+#                                            architecture (its form, app.yaml's form, then
+#                                            `alint check`), the lint command of
+#                                            docs/architecture/code.yaml (after its install,
+#                                            when it names one), the tests' form, the tests of
+#                                            the source's examples on the reference, every test
+#                                            passing within budget, the pack's standard checks
+#                                            on every page the tests opened, the history, every
+#                                            feature the base recorded still recorded, the
+#                                            launch check when the base has a version 2
+#                                            foundation, and the frozen set unchanged
 #   <pack>/.shared/gates/validate.sh lint           only the lint command (after its install)
+# A foundation sprint (a product's first: no feature):
+#   <pack>/.shared/gates/validate.sh foundation [--allow <path>]...
+#                                            the architecture (its form, app.yaml version 2
+#                                            complete, `alint check`), the lint command, the
+#                                            foundation's history (architecture first, no
+#                                            feature, no test), the launch check (launch.py
+#                                            local), and the frozen set unchanged but the paths
+#                                            named after --allow (the deploy files before the
+#                                            seal)
+# Each mode takes `--base <ref>`, the base the sprint was pinned to (else $BASE, else the merge
+# base with origin/main or main).
 # Runs every step, printing each with "== "; exits 1 when any fails.
-# Needs python3 with PyYAML and alint; the tests install themselves (tests/run.sh).
+# Needs python3 with PyYAML and alint; the tests install themselves (tests/run.sh); the launch
+# check needs Docker (and Tailscale, unless settings.yaml says launch.tailscale: false).
 set -uo pipefail
 # The gates beside this script; the project is the checkout it runs in.
 G="$(cd "$(dirname "$0")" && pwd)"
 export PYTHONDONTWRITEBYTECODE=1
 cd "$(git rev-parse --show-toplevel)" || exit 2
+mode=all
+mode_given=""
+allow=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --base) [ $# -ge 2 ] && [ -n "$2" ] || { echo "validate.sh: --base needs a ref"; exit 2; }
+            export BASE="$2"; shift 2 ;;
+    --allow) [ $# -ge 2 ] && [ -n "$2" ] || { echo "validate.sh: --allow needs a path"; exit 2; }
+             allow+=("$2"); shift 2 ;;
+    lint|requirements|tests|all|foundation)
+      [ -z "$mode_given" ] || { echo "validate.sh: one mode only"; exit 2; }
+      mode="$1"; mode_given=1; shift ;;
+    *) sed -n '2,37p' "$G/validate.sh"; exit 2 ;;
+  esac
+done
+if [ "${#allow[@]}" -gt 0 ] && [ "$mode" != foundation ]; then
+  echo "validate.sh: --allow is for the foundation only"; exit 2
+fi
 fail=0
 run() { echo "== $*"; "$@" || fail=1; }
 # A value of the lint block of docs/architecture/code.yaml (command, install) as JSON (a string
-# or a list of words, as written), or nothing.
-lint() {
-  python3 -c 'import json, sys, yaml
-try:
-    d = yaml.safe_load(open("docs/architecture/code.yaml")) or {}
-except (OSError, yaml.YAMLError):
-    d = {}
-l = d.get("lint") if isinstance(d, dict) else None
-v = l.get(sys.argv[1]) if isinstance(l, dict) else None
-print(json.dumps(v) if isinstance(v, (str, list)) and v else "")' "$1"
-}
+# or a list of words, as written), or nothing; read by the pack's own script (no `python3 -c` in
+# the checkout, which would import the checkout's own modules first).
+lint() { python3 "$G/frozen.py" lint-value "$1"; }
 linter() {
   local install command
   install="$(lint install)"; command="$(lint command)"
@@ -47,16 +73,32 @@ linter() {
   if [ -n "$command" ]; then run python3 "$G/run.py" --caches --cmd-json "$command"
   else echo "== lint: docs/architecture/code.yaml names no lint.command"; fail=1; fi
 }
-case "${1:-all}" in
+# The launch check in a coding sprint: when the base has a version 2 foundation.
+launch_if_base_v2() {
+  local v2
+  if v2="$(python3 "$G/foundation_history.py" base-v2)"; then
+    if [ "$v2" = yes ]; then run python3 "$G/launch.py" local
+    else echo "== launch: the base has no version 2 foundation; no launch check"; fi
+  else echo "== launch: the base cannot be read: $v2"; fail=1; fi
+}
+case "$mode" in
   lint) linter ;;
   requirements) run python3 "$G/requirements.py"; run python3 "$G/architecture.py" --form-only ;;
   tests) run python3 "$G/requirements.py"; run python3 "$G/architecture.py" --form-only
          run python3 "$G/tests.py" static; run python3 "$G/tests.py" reference; run python3 "$G/tests.py" red ;;
-  all) run python3 "$G/requirements.py"; run python3 "$G/architecture.py"; run alint check -c .alint.yml
+  all) run python3 "$G/frozen.py" check
+       run python3 "$G/requirements.py"; run python3 "$G/architecture.py"; run python3 "$G/launch.py" form --kind coding
+       run alint check -c .alint.yml
        linter
        run python3 "$G/tests.py" static; run python3 "$G/tests.py" reference; run python3 "$G/tests.py" final
-       run python3 "$G/tests.py" history; run python3 "$G/frozen.py" check ;;
-  *) sed -n '2,18p' "$G/validate.sh"; exit 2 ;;
+       run python3 "$G/tests.py" history; run python3 "$G/foundation_history.py" features
+       launch_if_base_v2 ;;
+  foundation) run python3 "$G/frozen.py" check --allow ${allow[@]+"${allow[@]}"}
+       run python3 "$G/architecture.py"; run python3 "$G/launch.py" form --kind foundation
+       run alint check -c .alint.yml
+       linter
+       run python3 "$G/foundation_history.py" foundation
+       run python3 "$G/launch.py" local ;;
 esac
 [ "$fail" = 0 ] && echo "== all gates pass" || echo "== a gate fails"
 exit "$fail"
