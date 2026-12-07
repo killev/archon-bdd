@@ -270,7 +270,10 @@ nodes:
             (`Tn: by review`), change `docs/requirements/<feature>.yaml` exactly so, as
             `$PACK_DIR/.shared/docs/requirements-format.md` says: quote the owner's words from the log
             (`by: owner`), and give a promise moved to review a rule with `verify: review`
-            and `how`, without the examples it had. Change nothing else: where
+            and `how`, without the examples it had. When part of that check only a person can
+            make (listening to a sound or a screen reader's speech, a physical device), that part is a rule of its own, an operator
+            check after deployment as that file says; the review rule's `how` holds only what a
+            reviewer can read, or see in a browser. Change nothing else: where
             the answer is only about how a test checks an example, change nothing.
             `bash $PACK_DIR/.shared/gates/validate.sh requirements` must pass. Read only this
             checkout's `docs/` and `$PACK_DIR/.shared/docs/`; never write a log of answers. Do not commit.
@@ -524,8 +527,10 @@ nodes:
           mutates_checkout: false
           output_format:
             type: object
-            required: [findings]
+            required: [reviewed, not_reviewed_reason, findings]
             properties:
+              reviewed: { type: boolean }
+              not_reviewed_reason: { type: string }
               findings:
                 type: array
                 items:
@@ -541,7 +546,12 @@ nodes:
           prompt: |
             Review the UI tests under `tests/` against the examples of
             `docs/requirements/<feature>.yaml` for the features $claim.output.features, and
-            `$PACK_DIR/.shared/docs/tests-format.md`. Change no file and run nothing. What the gates
+            `$PACK_DIR/.shared/docs/tests-format.md`. Read every file you need, with any command
+            that only reads (cat, sed -n, grep, ls, git show, git diff); change no file, and run
+            nothing that writes, installs, builds or starts anything. Reply `reviewed: true` when
+            you read the tests and the examples; when you could not, `reviewed: false` with
+            `not_reviewed_reason` (empty when you reviewed), never an empty list of findings for a review you did not do.
+            What the gates
             (`bash $PACK_DIR/.shared/gates/validate.sh tests`) said:
 
             $check_tests.output
@@ -566,7 +576,8 @@ nodes:
             example in a way a user would notice passes the test, or, for question 2, how a
             page that keeps every example fails it. One the owner answered goes as the answer
             says. A finding still open keeps its id; a new one takes the next free `T<n>`. On
-            a later round, raise a new finding only on what changed since your last review,
+            a later round, raise a new finding only on what changed since your last completed
+            review (when the last round says `reviewed: false`, review everything),
             in the tests or in the examples (an answer of the owner, or the source the example
             was looked at on, may change an example).
 
@@ -609,7 +620,10 @@ nodes:
             import yaml
             art = sys.argv[1]
             n = json.loads(os.environ["ARCHON_NODE_EXECUTION"])["invocation"]["loopPath"][-1]["iteration"]
-            found = json.load(open(f"{art}/tests-review.json"))["findings"]
+            reviewed = json.load(open(f"{art}/tests-review.json"))
+            found = reviewed["findings"]
+            # A review not done is not a clean one: the loop stays open, and the next round reviews everything.
+            undone = 0 if reviewed.get("reviewed", True) else 1
             try:
                 replies = {r["id"]: r for r in json.load(open(f"{art}/tests-replies.json"))["replies"]}
             except (ValueError, KeyError, TypeError):
@@ -657,7 +671,7 @@ nodes:
                                if f["example_id"].split(".")[0] in owner})
             if ask_now and not features:
                 features = sorted(sprint)
-            print(json.dumps({"open_count": len(found), "ask": bool(ask_now),
+            print(json.dumps({"open_count": len(found) + undone, "ask": bool(ask_now),
                               "asked": "\n".join(map(line, ask_now)), "features": ",".join(features)}))
             PY
           output_format:
@@ -814,7 +828,18 @@ nodes:
             route: "$fit.output.route"
             work: >-
               Deliver the code of the sprint issue $claim.output.url
-              ("$claim.output.title"). Its requirements (docs/requirements/) and
+              ("$claim.output.title"). This delivery's contract is that sprint: every rule and
+              example of its features ($claim.output.features) as their frozen requirements
+              state them, the architecture, every rule of docs/requirements/plan/rules.md that
+              applies to them (none when that file does not exist), and what earlier sprints already made work, which keeps working.
+              The product issue the sprint is part of is context, not this delivery's contract:
+              this work order, as the product owner approved, defers its parts owned by other
+              features (docs/requirements/plan/features.yaml) to the later sprints that deliver
+              them. A rule whose `how` begins "operator check after deployment" is built and
+              checked here like any other; only the person's observation it names is deferred
+              to that person: list it in the pull request, and do not stop on it. So is a step of
+              any review rule's `how` that only a person can carry out (listening to a sound or a screen reader's speech, a physical device), whatever its words.
+              Its requirements (docs/requirements/) and
               architecture (docs/architecture/, .alint.yml, the linter's configuration) are
               committed and frozen in docs/frozen.json: change none of them. Its UI tests
               (tests/) are committed before the code: write the code that makes every test
@@ -822,7 +847,8 @@ nodes:
               with its reason in tests/changes.md, as $pack.output.engineering and
               $pack.output.tests_format say; never to get green while its example still
               asks for what failed. Meet every rule of docs/requirements/ held by `verify:
-              review` as its `how` says. Never amend, rebase or reset a commit: every commit
+              review` as its `how` says (for an operator check, all but the person's
+              observation). Never amend, rebase or reset a commit: every commit
               is on GitHub as soon as it is made. $pack.output.engineering says how, and what done is:
               `bash $pack.output.validate` passing at the head. When a requirement or a
               decision cannot be met as written, stop and say which and why.

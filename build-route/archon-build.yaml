@@ -117,8 +117,8 @@ nodes:
       work: >-
         Deliver the work prepared by this run. When present,
         $ARTIFACTS_DIR/plan.md or $ARTIFACTS_DIR/investigation.md is the detailed
-        work order and must be read in full; otherwise the work item named below
-        is the verified work order. When it says this run continues an open pull
+        plan and must be read in full; it narrows nothing and defers nothing: the
+        work item named below, and this work order's own words, are the contract. When it says this run continues an open pull
         request, the work is to finish that pull request.
 
         $INPUTS.work

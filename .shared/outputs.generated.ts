@@ -488,6 +488,11 @@ export interface WorkflowOutputs {
       readonly briefed: boolean;
       readonly catalogue: boolean;
       readonly interviewed: boolean;
+      readonly sourced: boolean;
+    };
+    reference: {
+      readonly kind: 'url' | 'local' | 'none';
+      readonly where: string;
     };
     route: {
       readonly content: boolean;
@@ -556,6 +561,34 @@ export interface WorkflowOutputs {
         readonly fix_by: 'writer' | 'owner';
       }>;
     };
+    source_ready: {
+      readonly ok: boolean;
+      readonly why: string;
+    };
+    source_check: {
+      readonly examples: ReadonlyArray<{
+        readonly id: string;
+        readonly verdict: 'holds' | 'differs' | 'not_seen';
+        readonly seen: string;
+        readonly at: string;
+      }>;
+    };
+    source_record: {
+      readonly examples: number;
+      readonly holds: number;
+      readonly differs: number;
+      readonly not_seen: number;
+      readonly missing?: number;
+      readonly unknown?: number;
+    };
+    source_fix: {
+      readonly rewritten: ReadonlyArray<string>;
+      readonly unmarked: ReadonlyArray<{
+        readonly id: string;
+        readonly by: string;
+        readonly quote: string;
+      }>;
+    };
     result: {
       readonly feature: string;
       readonly rules: number;
@@ -601,7 +634,39 @@ export interface WorkflowOutputs {
       }>;
       readonly summary: string;
     };
+    source_fails: {
+      readonly count: number;
+      readonly ids: string;
+      readonly lines: string;
+    };
+    source_recheck: {
+      readonly examples: ReadonlyArray<{
+        readonly id: string;
+        readonly verdict: 'holds' | 'differs' | 'not_seen';
+        readonly seen: string;
+        readonly at: string;
+      }>;
+    };
+    source_record: {
+      readonly examples: number;
+      readonly holds: number;
+      readonly differs: number;
+      readonly not_seen: number;
+      readonly missing?: number;
+      readonly unknown?: number;
+    };
+    amend_from_source: {
+      readonly rewritten: ReadonlyArray<string>;
+      readonly unmarked: ReadonlyArray<{
+        readonly id: string;
+        readonly by: string;
+        readonly quote: string;
+      }>;
+      readonly summary: string;
+    };
     review_tests: {
+      readonly reviewed: boolean;
+      readonly not_reviewed_reason: string;
       readonly findings: ReadonlyArray<{
         readonly id: string;
         readonly kind: 'test' | 'example';
@@ -808,8 +873,14 @@ export const OUTPUT_ENUMS = {
     },
   },
   'bdd-requirements-feature': {
+    reference: {
+      kind: ['url', 'local', 'none'],
+    },
     review: {
       'findings[].fix_by': ['writer', 'owner'],
+    },
+    source_check: {
+      'examples[].verdict': ['holds', 'differs', 'not_seen'],
     },
   },
   'bdd-ship': {
@@ -818,6 +889,9 @@ export const OUTPUT_ENUMS = {
     },
     write_tests: {
       'replies[].done': ['fixed', 'declined'],
+    },
+    source_recheck: {
+      'examples[].verdict': ['holds', 'differs', 'not_seen'],
     },
     review_tests: {
       'findings[].kind': ['test', 'example'],

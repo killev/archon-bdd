@@ -109,6 +109,18 @@ questions: []
   Or it is restated, with the owner's words or a named standard as its source, as what a
   test observes. One answer may so make two rules: the part a test observes, with its
   examples, and the part review checks.
+- **A promise only a person can observe** (what a screen reader says when listened to, how
+  it is on a physical device, a figure that exists only on the live deployment) is checked in
+  two parts. What a test or the review can establish stays an example or a `verify: review`
+  rule. Only the person's observation is an operator check after deployment: a rule with
+  `verify: review`, no examples, and a `how` that begins `operator check after deployment:`
+  and says what the person does, its source the owner's words or a named standard. Missing
+  tools, a browser the gates do not run, or a test not written do not make a promise one: it
+  stays an example or a review rule. The delivery builds what the rule needs and lists the
+  person's check in its pull request; that observation never blocks the delivery. A rule
+  written before this form, or one whose `how` mixes the two, keeps its words: a step of its
+  `how` only a person can carry out (listening to a sound or a screen reader's speech, a physical device, what exists only on the
+  live deployment) is that person's observation all the same.
 - **A promise a test cannot hold has no example.** An example and a rule checked by review
   may both hold one promise only when each checks a part the other cannot (the test
   browser makes no request for a tab icon; the reviewer reads that the page names one

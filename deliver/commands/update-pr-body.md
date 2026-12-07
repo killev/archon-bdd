@@ -43,7 +43,10 @@ answer: report it, and never repeat it through another tool.
    `Resolves` and their variants), and a short "Left open" section listing each
    item left open, saying no review judged coverage, or naming the ruling that
    keeps the issue open. An item left open as an operator check names the check
-   the operator runs. Keep at most one "Left open" section, current, and remove
+   the operator runs. Every rule of the features the work order names, in `docs/requirements/`,
+   whose `how` begins `operator check after deployment:`, and every step of their review rules' `how` that only a
+   person can carry out (listening to a sound or a screen reader's speech, a physical device), is listed under a heading "Operator checks after
+   deployment", each with the rule's id and what the person does. Keep at most one "Left open" section, current, and remove
    it on `Closes`. When that issue's body has a `Delivered together` section, each
    issue it lists gets the same reference as the issue, beside it, except `Refs`
    when its own body's dated ruling keeps it open. Change no other

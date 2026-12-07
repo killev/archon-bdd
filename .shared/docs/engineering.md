@@ -19,7 +19,11 @@ then code. `docs/` is the truth.
   held by `verify: {alint: <rule>}` is checked by `alint check -c .alint.yml`; one held by
   `verify: {review: ...}` is checked by the review, which says met or not met.
 - **Requirements no test can hold.** A rule of `docs/requirements/` held by
-  `verify: review` is met as its `how` says; the review says met or not met.
+  `verify: review` is met as its `how` says; the review says met or not met. A rule whose
+  `how` begins `operator check after deployment:` is built and reviewed like any other;
+  only the person's observation it names waits for that person after the deployment, listed
+  in the pull request, and never blocks the delivery. So does a step of any review rule's
+  `how` that only a person can carry out (listening to a sound or a screen reader's speech, a physical device), whatever its words.
 - **The linter.** `lint.command` of `docs/architecture/code.yaml` must pass, after its
   `lint.install`.
 - **How the app runs** is `docs/architecture/app.yaml`: the gates start it themselves.

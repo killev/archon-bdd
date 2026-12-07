@@ -217,6 +217,8 @@ def check(path, catalog, seen, problems, questions):
         for q in r.get("source") or []:
             if not in_brief(q):
                 p(f"{where}: source quote not found in the brief: {norm(q)[:80]!r}")
+        if str(r.get("how", "")).strip().lower().startswith("operator check after deployment") and r.get("verify") != "review":
+            p(f"{where}: an operator check after deployment is a rule with verify: review and no examples")
         if r.get("verify") == "review":
             if not str(r.get("how", "")).strip():
                 p(f"{where}: verify: review needs 'how' it is checked")

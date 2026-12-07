@@ -57,6 +57,11 @@ them, not only the one they seem to concern.
 - **What review checks.** Report as met or not met, each with its evidence: every rule of
   the sprint's features in `docs/requirements/` held by `verify: review`, against its
   `how`; and every decision of `docs/architecture/` held by `verify: {review: ...}` that
-  the change touches. One not met is blocking.
+  the change touches. One not met is blocking. A rule whose `how` begins `operator check
+  after deployment:` is judged for what the change and a browser can show of it; the
+  person's observation it names is deferred to that person, neither met nor not met, never
+  a finding. So is a step of any such rule's `how` that only a person can carry out, without
+  that prefix: listening to a sound or a screen reader's speech, a physical device, what exists only on the live deployment.
+  Missing tools, a browser not configured, or a test not written never make a step one.
 - **About the page and the tests,** what no user (a visitor, or someone who edits the
   content) would notice is not a finding.
