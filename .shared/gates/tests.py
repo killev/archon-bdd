@@ -10,8 +10,9 @@ in BASE_URL; it stops everything after.
                       app only through its public interface, and they take their
                       address from BASE_URL;
   tests.py red        the new or changed tests fail on a check against the app as it
-                      is now (a blank page at every address while the app's folder
-                      is not there yet; an app that is there and does not start is
+                      is now (a blank page at every address while the app's folder,
+                      or the file its start command runs, is not there yet; an app
+                      that is there and does not start is
                       a failure, not a blank): the tests of a change, before code;
   tests.py reference  the tests of every example marked `on_reference` pass on the
                       reference, the source the work copies: run before any code,
@@ -54,6 +55,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -222,13 +224,31 @@ def grep_for(ids):
     return "|".join("@" + re.escape(i).replace("\\.", "\\.") + "(?![\\w.-])" for i in sorted(ids))
 
 
+def start_script_missing(entry, root):
+    """The file the app's start command runs, when it names one (`bash scripts/start.sh`,
+    `node server.js`, `./run`) and it is not in the tree yet: the app's code is not written."""
+    try:
+        words = shlex.split(str(entry.get("start") or ""))
+    except ValueError:
+        return None
+    cwd = os.path.join(root, entry.get("cwd", "."))
+    for w in words:
+        if w.startswith(("-", "$")) or "=" in w:
+            continue
+        if "/" in w or re.search(r"\.(sh|bash|[cm]?js|ts|py|rb)$", w):
+            return None if os.path.exists(os.path.join(cwd, w)) else w
+    return None
+
+
 @contextlib.contextmanager
 def app_or_blank(root):
     """The app as the tree at `root` starts it, or a blank page at every address
-    while the app is not there yet (no app in docs/architecture/app.yaml, or its folder
-    not in the tree). An app that is there and does not start raises: a broken app is
-    never taken for an absent one."""
+    while the app is not there yet (no app in docs/architecture/app.yaml, its folder not in
+    the tree, or the file its start command runs not in the tree). An app that is there and
+    does not start raises: a broken app is never taken for an absent one."""
     entry = serve.spec("app", root)
+    if entry and start_script_missing(entry, root):
+        entry = None
     if entry:
         try:
             a = serve.App(entry, root)

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `tests.py red` takes the app as not written yet (a blank page at every address) also when
+  the file its start command runs is not in the tree: an app at the repository root (`cwd: .`)
+  whose `start` runs `bash scripts/app/start.sh` had its folder there from the start, so the
+  tests of the first sprint, before any code, were refused as "the app is there and does not
+  start" three rounds running, and the delivery failed. A start script that is there and fails
+  is still a failure, never a blank. Fake: `fakes/gates/appblank.py` (5 cases).
+
 - The feature requirements know the source the work copies and look at it. In a real sprint the
   requirements writer wrote an example marked `on_reference` that said the hero's side text was
   "level with the heading": nobody had measured that (the parts held only its horizontal span);

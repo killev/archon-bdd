@@ -68,8 +68,8 @@ A change of the requirements after the code started has a line `requirements: <w
   looked at on the source again before the next round and corrected from it, as
   requirements-format.md says, and its test then follows the example: a test is never
   loosened below its example to pass there); `tests.py red` (every new or changed
-  test fails on a check against the app as it is now: a blank page while the app's folder
-  does not exist yet).
+  test fails on a check against the app as it is now: a blank page while the app's folder,
+  or the file its start command runs, does not exist yet).
 - `bash <pack>/.shared/gates/test.sh [args]` runs the tests against the app now, for a writer to
   see them run.
 - Once the code passes the tests, the mutation step (`<pack>/.shared/docs/mutation.md`) puts
