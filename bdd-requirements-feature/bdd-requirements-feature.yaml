@@ -761,7 +761,8 @@ nodes:
     trigger_rule: none_failed_min_one_success
     when: "$reference.output.kind != 'none' && $baseline.output.sourced != 'true'"
     bash: |
-      ready=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import serve; r = serve.spec("reference") or {}; print(r.get("ready") or "/")' "$PACK_DIR/.shared/gates")
+      # -B: no cache folder beside the gates (the pack is a frozen copy Archon checks).
+      ready=$(python3 -B -c 'import sys; sys.dont_write_bytecode = True; sys.path.insert(0, sys.argv[1]); import serve; r = serve.spec("reference") or {}; print(r.get("ready") or "/")' "$PACK_DIR/.shared/gates")
       if out=$(python3 $PACK_DIR/.shared/gates/look.py page "$ready" 1280x800 --out "$ARTIFACTS_DIR/source-ready.json" 2>&1) &&
          python3 -c 'import json, sys; sys.exit(0 if json.load(open(sys.argv[1]))["sizes"][0]["seen"] else 1)' "$ARTIFACTS_DIR/source-ready.json"; then
         echo '{"ok": true, "why": ""}'
