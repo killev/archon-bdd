@@ -1,0 +1,40 @@
+# PLACEHOLDER (plan step 5): bdd-foundation is built in plan step 6. It exists so the pack's
+# run-ended bindings can name it (Archon refuses a binding to a workflow the pack does not
+# provide, or to an outcome it does not declare). Every run of it fails at once, saying so,
+# and changes nothing. Replace this whole file in step 6.
+name: bdd-foundation
+description: |
+  NOT BUILT YET (a placeholder; plan step 6 builds it). The bdd package's build of the
+  foundation sprint, a product's first, with no feature: the architecture and the running,
+  deployed skeleton every feature is built on. A run of this placeholder fails at once and
+  changes nothing. Will end `merged`; a run-ended binding then starts bdd-split on the
+  product.
+
+  Use when: bdd-sprint-requirements ends `foundation` on the sprint (a run-ended binding on
+  the sprint item).
+  NOT for: a coding sprint (bdd-ship builds those).
+
+inputs:
+  number:
+    default: ""
+    description: The sprint issue's number, when the run is on no item `issue-<n>`.
+  repo_host:
+    default: ""
+    description: The forge host; empty reads it from the checkout's remote.
+  repo_path:
+    default: ""
+    description: The owner/name path; empty reads it from the checkout's remote.
+
+returns: { node: not_built, outcome: outcome, ends: [merged] }
+
+nodes:
+  - id: not_built
+    bash: |
+      set -euo pipefail
+      echo "bdd-foundation is not built yet (plan step 6): this placeholder only lets the pack's bindings name it; nothing was done" >&2
+      exit 1
+    output_format:
+      type: object
+      properties:
+        outcome: { type: string, enum: [merged] }
+      required: [outcome]

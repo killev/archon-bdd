@@ -1,8 +1,9 @@
 /**
  * Claim the sprint this run is on and unpack what its ticket carries.
  *
- * Refuses a closed sprint and one with nothing in it. The sprint's marker names its
- * product and features. `file` and `file64` sections are written to their paths in the
+ * Refuses a closed sprint, one with nothing in it, and the foundation (a sprint with no
+ * feature: bdd-foundation builds it, never bdd-ship). The sprint's marker names its product
+ * and features. `file` and `file64` sections are written to their paths in the
  * checkout; each `delta` is saved under $ARTIFACTS_DIR/delta/<path>, with the default
  * branch's file (if any) under $ARTIFACTS_DIR/base/<path>, for the merge step and
  * delta.py. Labels the sprint `bdd-sprint-active`.
@@ -13,7 +14,7 @@ import { dirname, join } from 'node:path';
 import { artifactsDir, emit, refuse } from 'archon:script';
 import { viewIssue } from '../../.shared/issue.ts';
 import { ensureLabels, setLabels } from '../../.bdd/labels.ts';
-import { checkoutPath, manifestFull, read, thisIssue } from '../../.bdd/tickets.ts';
+import { checkoutPath, manifestFull, read, sprintMarker, thisIssue } from '../../.bdd/tickets.ts';
 
 function put(path: string, content: string | Uint8Array): void {
   mkdirSync(dirname(path), { recursive: true });
@@ -24,8 +25,11 @@ function main(): void {
   const sprint = thisIssue();
   const view = viewIssue(sprint);
   if (view.state !== 'open') throw new Error(`sprint issue ${sprint.number} is closed`);
-  const marker = /^<!-- bdd:sprint (\d+) (\S+) -->/.exec(view.body);
+  const marker = sprintMarker(view.body);
   if (marker === null) throw new Error(`issue ${sprint.number} is no sprint: its body does not begin with a bdd:sprint marker`);
+  if (marker.kind !== 'coding') {
+    throw new Error(`sprint ${sprint.number} is the ${marker.kind} sprint, which bdd-foundation builds, not bdd-ship`);
+  }
   // Its requirements must be published (bdd-sprint-requirements: progress `requirements`); a
   // sprint ticket from before that stage (no progress at all) carried them when it was filed.
   const manifest = manifestFull(view.body);
@@ -65,9 +69,9 @@ function main(): void {
     url: view.url,
     title: view.title,
     repo: `${sprint.repo.host}/${sprint.repo.path}`, // where every commit of the sprint is pushed
-    product: Number(marker[1]),
-    features: marker[2].split('+'),
-    foundation: view.labels.includes('bdd-foundation'),
+    product: marker.product,
+    features: marker.features,
+    kind: marker.kind,
     deltas,
     files,
   });

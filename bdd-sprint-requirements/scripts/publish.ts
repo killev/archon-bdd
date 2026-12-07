@@ -1,24 +1,31 @@
 /**
- * Publish the sprint's requirements into its ticket, in the form bdd-ship takes: what this run
+ * Publish the sprint's requirements into its ticket, in the form its build takes: what this run
  * changed against the default branch (the architecture the sprint added or changed, the
- * features' requirements, and for the foundation the product's files), packed by sprint.py
+ * features' requirements, and the product's files), packed by sprint.py for the sprint's kind
  * (new files whole, YAML changes as deltas by id), replacing what the run saved as it went.
- * The manifest is then complete with the stage `requirements`; the run-ended binding starts
- * bdd-ship on this sprint.
+ * The foundation carries no feature: only the architecture and the product's files. The
+ * manifest is then complete with the stage `requirements`; the outcome, `ready` for a coding
+ * sprint and `foundation` for the foundation, picks which build a run-ended binding starts on
+ * this sprint (bdd-ship or bdd-foundation), never both. Run again after it published (a run
+ * stopped before its outcome was recorded), it publishes the same and ends the same.
  */
 
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { emit, input, packDir, refuse } from 'archon:script';
 import { viewIssue } from '../../.shared/issue.ts';
-import { manifestFull, publish, type Section, thisIssue } from '../../.bdd/tickets.ts';
+import { manifestFull, publish, type Section, sprintMarker, thisIssue } from '../../.bdd/tickets.ts';
 import { retriedRead } from '../../.bdd/retry.ts';
 
 function changedFiles(): string[] {
   const out = execFileSync('git', ['ls-files', '-z', '--others', '--modified', '--exclude-standard'], { encoding: 'utf8' });
-  return [...new Set(out.split('\0'))].filter(path => path !== '' && existsSync(path) && !path.startsWith('.archon/'));
+  const paths = [...new Set(out.split('\0'))].filter(path => path !== '' && existsSync(path) && !path.startsWith('.archon/'));
+  // Only regular files go into the ticket: a link could carry bytes from outside the checkout.
+  const odd = paths.filter(path => !lstatSync(path).isFile());
+  if (odd.length > 0) throw new Error(`the run left ${odd.join(', ')}, which is no regular file (a link?); a sprint ticket carries files only`);
+  return paths;
 }
 
 function main(): void {
@@ -30,6 +37,16 @@ function main(): void {
     throw new Error(`the run deleted ${deleted.join(', ')}, which the default branch has; a sprint ticket cannot carry a removal: keep the file (emptied or rewritten) and run again`);
   }
   const features = JSON.parse(input('features')) as string[];
+  const kind = input('kind');
+  if (kind !== 'foundation' && kind !== 'coding') throw new Error(`unknown sprint kind ${JSON.stringify(kind)}`);
+  if (kind === 'foundation' ? features.length !== 0 : features.length === 0) {
+    throw new Error(`a ${kind} sprint with ${features.length} features: the foundation carries none, a coding sprint one to three`);
+  }
+  // The ticket as it is now must be the sprint this run gathered: its outcome picks the build.
+  const live = sprintMarker(retriedRead(() => viewIssue(sprint)).body);
+  if (live === null || live.kind !== kind || JSON.stringify(live.features) !== JSON.stringify(features)) {
+    throw new Error(`sprint ${sprint.number}'s marker no longer names this run's ${kind} sprint (${JSON.stringify(features)}); nothing is published`);
+  }
   const work = mkdtempSync(join(tmpdir(), 'bdd-sprint-'));
   const product = join(work, 'product');
   const base = join(work, 'base');
@@ -45,7 +62,7 @@ function main(): void {
   }
   // The default branch as this run started from it, for sprint.py to pack against.
   execFileSync('bash', ['-c', `git archive HEAD | tar -x -C "${base}"`]);
-  execFileSync('python3', [join(packDir(), '.shared/gates/sprint.py'), 'sections', product, out, '--foundation', ...features], {
+  execFileSync('python3', [join(packDir(), '.shared/gates/sprint.py'), 'sections', product, out, '--kind', kind, '--pack', 'product', ...features], {
     cwd: base,
     stdio: ['ignore', 'pipe', 'inherit'],
   });
@@ -58,7 +75,7 @@ function main(): void {
   const before = manifestFull(retriedRead(() => viewIssue(sprint).body));
   const progress = [...(before?.progress ?? []).filter(stage => stage !== 'requirements'), 'requirements'];
   const entries = publish(sprint, sections, { complete: true, progress });
-  emit({ outcome: 'ready', number: sprint.number, sections: entries.length, features: features.length });
+  emit({ outcome: kind === 'foundation' ? 'foundation' : 'ready', number: sprint.number, sections: entries.length, features: features.length });
 }
 
 try {

@@ -13,6 +13,7 @@
     "bdd-split": "bdd-split/bdd-split.yaml",
     "bdd-sprint-requirements": "bdd-sprint-requirements/bdd-sprint-requirements.yaml",
     "bdd-ship": "bdd-ship/bdd-ship.yaml",
+    "bdd-foundation": "bdd-foundation/bdd-foundation.yaml",
     "bdd-validate": "bdd-validate/bdd-validate.yaml"
   }
 }

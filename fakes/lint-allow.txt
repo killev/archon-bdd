@@ -44,8 +44,5 @@ bdd-ship/bdd-ship.yaml | bash without set -euo pipefail | source_unmarked | pre-
 bdd-ship/bdd-ship.yaml | until_bash without set -euo pipefail | build_loop | pre-existing before the safety step (7 Dec 2026); to be made strict or routed through safe.py
 bdd-ship/bdd-ship.yaml | until_bash without set -euo pipefail | merge_deltas | pre-existing before the safety step (7 Dec 2026); to be made strict or routed through safe.py
 bdd-ship/bdd-ship.yaml | until_bash without set -euo pipefail | tests | pre-existing before the safety step (7 Dec 2026); to be made strict or routed through safe.py
-bdd-sprint-requirements/bdd-sprint-requirements.yaml | bash without set -euo pipefail | final_check | pre-existing before the safety step (7 Dec 2026); to be made strict or routed through safe.py
-bdd-sprint-requirements/bdd-sprint-requirements.yaml | bash without set -euo pipefail | scopes | pre-existing before the safety step (7 Dec 2026); to be made strict or routed through safe.py
-bdd-sprint-requirements/bdd-sprint-requirements.yaml | bash without set -euo pipefail | todo | pre-existing before the safety step (7 Dec 2026); to be made strict or routed through safe.py
 deliver/archon-deliver.yaml | until_bash without set -euo pipefail | rounds | pre-existing before the safety step (7 Dec 2026); to be made strict or routed through safe.py
 .shared/gates/tests.py | git worktree remove | "worktree", "remove", "--force", d | git removes only a worktree it registered (made by checkout() with `git worktree add` for this gate run, in a safe.make root); the root is then discarded or released through safe.py
