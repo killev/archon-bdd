@@ -1,0 +1,523 @@
+name: bdd-deliver
+description: |
+  The delivery of one sprint order (C4), the same for a foundation and for a feature sprint:
+  rounds of write -> check -> review -> ask, until the validation passes at the head, the
+  reviewer of the order's kind finds the sprint ready, no review thread is open and the pull
+  request is marked ready. Included by bdd-foundation-ship and bdd-sprint-ship, after the order's
+  files are committed and frozen and the draft pull request is open.
+
+  One loop of rounds. A round after a person's answer starts with the amendment (C6, plan R7):
+  record the answer word for word in its log -> apply it to the order's files -> check by script
+  (only the order's paths, the kind's gates; the ids it changed) -> write the order again
+  (revision + 1) -> save it into the sprint ticket -> commit and push. Then archon-implement (the
+  task text of the kind and the order; from round 2, what the last round left); every commit
+  published; bdd-mutate (a feature sprint, once); the full validation of the order's `done` (for
+  a foundation with a deploy target, with the rehearsal on the test environment); a failing
+  validation ends the round with no review. Then archon-pr; the reviewer of the order's kind
+  (bdd-review-foundation or bdd-review-sprint); the review threads; the pull request marked ready.
+  The round script decides: done, another round, a question for a person (asked last, every
+  question at once, only when nothing fixable is left), or a technical stop. At most 6 rounds;
+  each answer permits one more. After the rounds the description is brought in line with the
+  final change.
+
+  Use when: a ship includes it with its order.
+  NOT for: running by hand; deciding what to build.
+
+inputs:
+  order:
+    default: "docs/order.yaml"
+    description: The sprint order (C4) the ship committed and froze, from the checkout's root.
+  repo:
+    description: >-
+      The sprint's repository, `<host>/<owner>/<name>`, as the ship's claim gives it: every
+      commit of the delivery is pushed there at once (publish.py).
+  pull_request:
+    default: ""
+    description: >-
+      The number of the sprint's draft pull request the ship opened. The rehearsal of a
+      foundation with a deploy target needs it.
+  since:
+    default: ""
+    description: >-
+      The commit the writer starts from, after the ship froze the order: the reviewers' first
+      diff starts there. Empty: the order's base.
+  mutate:
+    default: ""
+    description: >-
+      The heading of tests/mutations.md under which bdd-mutate runs, once, in a feature sprint
+      (`Sprint #<n>`). Empty: no mutation step (a foundation has no tests).
+
+returns: { node: report, outcome: outcome, summary: summary }
+
+nodes:
+  - id: rounds
+    loop_group:
+      # The bound (plan, step 6): 6 rounds; each answer to the terminal wait permits one more
+      # (the engine's rule for a wait that ends a loop's body). Running out fails the run: a
+      # technical stop, never a question.
+      max_iterations: 6
+      on_exhausted: fail
+      fresh_context: true
+      until_bash: |
+        set -euo pipefail
+        done=$round.output.done
+        [ "$done" = true ]
+      nodes:
+        # The round's number and folder, and the order's kind: the only place a delivery learns
+        # which reviewer and which validation apply.
+        - id: start
+          script: start
+          runtime: bun
+          display: { label: "Start the round" }
+          with:
+            order: "$INPUTS.order"
+            previous: "$LOOP_PREV.round.output.rounds"
+            asked: "$LOOP_PREV.round.output.ask"
+          output_format:
+            type: object
+            properties:
+              round: { type: integer, minimum: 1 }
+              kind: { type: string, enum: [foundation, coding] }
+              dir: { type: string, minLength: 1 }
+              order: { type: string, minLength: 1 }
+              features: { type: string }
+              amend: { type: boolean }
+              task: { type: string, minLength: 1 }
+            required: [round, kind, dir, order, features, amend, task]
+
+        # --- The amendment (C6, plan R7), only in a round after a person's answer. Each step is
+        # safe to run twice (plan E1): a resumed round runs again in full.
+
+        # 1. The answer, word for word, into the log of each role that was asked.
+        - id: record
+          depends_on: [start]
+          when: "$start.output.amend == 'true'"
+          script: record
+          runtime: bun
+          display: { label: "Record the answer" }
+          with:
+            answer: "$LOOP_PREV.ask.output.text"
+            questions: "$LOOP_PREV.round.output.questions"
+            asks: "$LOOP_PREV.round.output.asks"
+            kind: "$start.output.kind"
+            features: "$start.output.features"
+            round: "$start.output.round"
+          output_format:
+            type: object
+            properties:
+              key: { type: string, minLength: 1 }
+              committed: { type: boolean }
+              logged: { type: array, items: { type: string } }
+            required: [key, committed, logged]
+
+        # 2. The answer applied to the order's files, and nothing else.
+        - id: apply
+          depends_on: [record]
+          when: "$record.output.committed == 'false'"
+          model: ['@bdd-writer', large]
+          display: { label: "Apply the answer" }
+          output_format:
+            type: object
+            properties:
+              summary: { type: string }
+            required: [summary]
+          prompt: |
+            A person answered a question this sprint's delivery asked. The questions and the
+            answer are logged, word for word, in $record.output.logged; the answer is the last
+            round of each log. The questions were:
+
+            $LOOP_PREV.round.output.questions
+
+            The answer:
+
+            $LOOP_PREV.ask.output.text
+
+            Make the sprint's files say what the answer decides, and nothing more. The files you
+            may change are the ones the sprint order `$start.output.order` lists under `files`,
+            in their formats (bdd pack: `.shared/docs/`, at $PACK_DIR in this run only). For a
+            feature sprint (`kind: coding` in the order), a test whose example the answer changed
+            is rewritten to check the changed example, and each test you change gets its line in
+            `tests/changes.md` as `$PACK_DIR/.shared/docs/tests-format.md` ("After the code") says.
+            Where the answer decides a question and changes no text (it settles a finding, or
+            confirms what is written), change nothing: the log already holds it.
+
+            This step may be running again after an interruption: read `git diff` first. What the
+            answer decides may already be in the files; then it is not applied twice.
+
+            Never touch the answer logs, `docs/order.yaml`, `docs/frozen.json`, the code, or any
+            file the order does not list (a script after you refuses the change otherwise and the
+            run stops). Do not commit. Reply with `summary`: what you changed, by file and id, or
+            that the answer changes no text.
+
+        # 3. Checked by script: only the order's paths, the answer logs (and a feature sprint's
+        #    tests); the kind's gates; the frozen record written again. Lists the ids it changed.
+        - id: check
+          depends_on: [record, apply]
+          when: "$record.output.committed == 'false'"
+          display: { label: "Check the amendment" }
+          bash: |
+            set -euo pipefail
+            kind=$start.output.kind
+            n=$start.output.round
+            python3 "$PACK_DIR/.shared/gates/amend.py" check --kind "$kind" --round "$n"
+          output_format:
+            type: object
+            properties:
+              changed: { type: array, items: { type: string } }
+              reopened: { type: array, items: { type: string } }
+            required: [changed, reopened]
+
+        # 4. The order written again: revision + 1 over the committed one, new hashes.
+        - id: reorder
+          depends_on: [check]
+          when: "$record.output.committed == 'false'"
+          display: { label: "Write the order again" }
+          bash: |
+            set -euo pipefail
+            n=$start.output.round
+            python3 "$PACK_DIR/.shared/gates/amend.py" order --round "$n"
+          output_format:
+            type: object
+            properties:
+              amended: { type: boolean }
+              revision: { type: integer }
+              reopened: { type: array, items: { type: string } }
+              paths: { type: array, items: { type: string } }
+              paths_text: { type: string }
+            required: [amended, revision, reopened, paths, paths_text]
+
+        # 5. Saved into the sprint ticket before the commit (C6: save before commit).
+        - id: save
+          depends_on: [reorder]
+          when: "$reorder.output.amended == 'true'"
+          script: checkpoint
+          runtime: bun
+          display: { label: "Save the amendment" }
+          with:
+            stage: ""
+            paths: "$reorder.output.paths_text"
+            number: ""
+
+        # 6. Committed and pushed at once, with the answer's key, which marks it done.
+        - id: commit
+          depends_on: [record, reorder, save]
+          when: "$reorder.output.amended == 'true'"
+          display: { label: "Commit the amendment" }
+          bash: |
+            set -euo pipefail
+            repo=$INPUTS.repo
+            key=$record.output.key
+            paths=$reorder.output.paths_text
+            # shellcheck disable=SC2086 # the paths are words: the order's files, with no space
+            python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" commit \
+              -m "clarification: a person's answer, applied to the sprint order" \
+              -m "bdd-deliver-amendment: $key" -- $paths
+
+        # --- The writer.
+
+        # The writer's input: the task text and the order; from round 2, what the last round left.
+        - id: brief
+          depends_on: [start, commit]
+          trigger_rule: none_failed_min_one_success
+          script: brief
+          runtime: bun
+          display: { label: "The writer's input" }
+          with:
+            round: "$start.output.round"
+            kind: "$start.output.kind"
+            dir: "$start.output.dir"
+            order: "$start.output.order"
+            repo: "$INPUTS.repo"
+            report: "$LOOP_PREV.round.output.report"
+            validation: "$LOOP_PREV.round.output.validation_red"
+            reopened: { from: "$reorder.output.reopened", if_skipped: "[]" }
+            logged: { from: "$record.output.logged", if_skipped: "[]" }
+          output_format:
+            type: object
+            properties:
+              work: { type: string, minLength: 1 }
+              writer: { type: string, minLength: 1 }
+            required: [work, writer]
+
+        - id: implement
+          depends_on: [brief]
+          include: archon-implement
+          with:
+            work: "$brief.output.work"
+
+        # What the writer handed back: answers, conflicts, machine failures; whether it changed anything.
+        - id: writer
+          depends_on: [brief, implement]
+          script: writer
+          runtime: bun
+          display: { label: "Read the writer's answers" }
+          with:
+            writer: "$brief.output.writer"
+            dir: "$start.output.dir"
+            before: "$brief.execution.checkoutStart"
+          output_format:
+            type: object
+            properties:
+              changed: { type: boolean }
+              answered: { type: boolean }
+              answers: { type: string }
+              conflicts: { type: string }
+              machine: { type: string }
+            required: [changed, answered, answers, conflicts, machine]
+
+        # Every commit of the writer is on GitHub before anything reads the change: it commits
+        # through publish.py, which pushes at once; a commit left unpushed is pushed here.
+        - id: published
+          depends_on: [writer]
+          display: { label: "Every commit published" }
+          bash: |
+            set -euo pipefail
+            repo=$INPUTS.repo
+            rc=0; out=$(python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" verify 2>&1) || rc=$?
+            echo "$out"
+            if [ "$rc" = 1 ]; then
+              echo "the writer left commits unpushed (it commits through publish.py): $out; pushing them now" >&2
+              python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" push
+            elif [ "$rc" != 0 ]; then
+              exit "$rc"
+            fi
+
+        # A feature sprint only, once (its heading in tests/mutations.md): realistic mistakes put
+        # into the code, the tests strengthened against those they let through.
+        - id: mutate
+          depends_on: [implement, published]
+          when: "$start.output.kind == 'coding' && $implement.output.green == true"
+          include: bdd-mutate
+          with:
+            heading: "$INPUTS.mutate"
+
+        # The full validation the order's `done` names, at this head; for a foundation with a
+        # deploy target, with the rehearsal on the test environment (plan R5). A failing
+        # validation ends the round here: no review of a red tree.
+        - id: validate
+          depends_on: [published, mutate]
+          trigger_rule: none_failed_min_one_success
+          display: { label: "Validate the head" }
+          bash: |
+            set -euo pipefail
+            order=$start.output.order
+            dir=$start.output.dir
+            repo=$INPUTS.repo
+            pr=$INPUTS.pull_request
+            if [ -n "$pr" ]; then
+              python3 "$PACK_DIR/.shared/gates/deliver_check.py" --order "$order" --out "$dir/validation.txt" --repo "$repo" --pr "$pr"
+            else
+              python3 "$PACK_DIR/.shared/gates/deliver_check.py" --order "$order" --out "$dir/validation.txt"
+            fi
+          output_format:
+            type: object
+            properties:
+              verdict: { type: string, enum: [pass, repair, stop] }
+              head: { type: string }
+              reason: { type: string }
+              output: { type: string }
+            required: [verdict, head, reason, output]
+
+        - id: pr
+          depends_on: [validate]
+          when: "$validate.output.verdict == 'pass'"
+          include: archon-pr
+          with:
+            draft: "true"
+            pull_request: "$INPUTS.pull_request"
+            branch: ""
+            publish_description: "true"
+
+        # The reviewer of the order's kind; the other is skipped.
+        - id: review_foundation
+          depends_on: [writer, validate, pr]
+          when: "$start.output.kind == 'foundation' && $validate.output.verdict == 'pass'"
+          include: bdd-review-foundation
+          with:
+            validation: "$validate.output.output"
+            order: "$start.output.order"
+            since: "$INPUTS.since"
+            answers: "$writer.output.answers"
+            reopened: { from: "$reorder.output.reopened", if_skipped: "[]" }
+            pr: "$pr.output"
+
+        - id: review_sprint
+          depends_on: [writer, validate, pr]
+          when: "$start.output.kind == 'coding' && $validate.output.verdict == 'pass'"
+          include: bdd-review-sprint
+          with:
+            validation: "$validate.output.output"
+            order: "$start.output.order"
+            since: "$INPUTS.since"
+            answers: "$writer.output.answers"
+            reopened: { from: "$reorder.output.reopened", if_skipped: "[]" }
+            pr: "$pr.output"
+
+        # Review threads are work too, whoever opened them: the writer judged the threads the
+        # last round read; this agent checks each disposition at the head and writes the replies.
+        - id: settle-threads
+          command: settle-threads
+          model: ['@settle-threads', medium]
+          context: fresh
+          mutates_checkout: false
+          depends_on: [pr, review_foundation, review_sprint]
+          trigger_rule: none_failed_min_one_success
+          when: "$validate.output.verdict == 'pass' && $LOOP_PREV.round.output.threads_open > 0"
+          with:
+            pr: "$pr.output"
+            task: "$start.output.task"
+          output_format:
+            type: object
+            properties:
+              answers:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    thread: { type: string, pattern: '\S' }
+                    reply: { type: string, pattern: '\S' }
+                  required: [thread, reply]
+              ask: { type: boolean }
+              summary: { type: string, pattern: '\S' }
+            required: [answers, ask, summary]
+
+        # Posts and resolves the settled answers, then counts what is still open.
+        - id: threads
+          script: threads
+          runtime: bun
+          depends_on: [pr, review_foundation, review_sprint, settle-threads]
+          trigger_rule: none_failed_min_one_success
+          when: "$validate.output.verdict == 'pass'"
+          with:
+            pr: "$pr.output"
+            answers: { from: "$settle-threads.output.answers", if_skipped: null }
+          output_format:
+            type: object
+            properties:
+              open: { type: integer, minimum: 0 }
+              summary: { type: string }
+            required: [open, summary]
+
+        # Ready (design, section 5): the review's verdict is ready, no thread is open, the
+        # validation ran at this head. The script decides and flips the draft; otherwise it
+        # says not ready and touches nothing.
+        - id: ready
+          depends_on: [validate, pr, review_foundation, review_sprint, threads]
+          trigger_rule: none_failed_min_one_success
+          when: "$validate.output.verdict == 'pass'"
+          script: ready
+          runtime: bun
+          display: { label: "Mark the pull request ready" }
+          with:
+            pr: "$pr.output"
+            validated: "$validate.output.head"
+            foundation_verdict: { from: "$review_foundation.output.verdict", if_skipped: null }
+            sprint_verdict: { from: "$review_sprint.output.verdict", if_skipped: null }
+            open: { from: "$threads.output.open", if_skipped: null }
+          output_format:
+            type: object
+            properties:
+              ready: { type: boolean }
+              head: { type: string }
+              url: { type: string }
+            required: [ready, head, url]
+
+        # The round's ending, from its typed results: done, another round, a question, or a
+        # technical stop (the script fails the run).
+        - id: round
+          depends_on: [start, record, reorder, writer, validate, pr, review_foundation, review_sprint, settle-threads, threads, ready]
+          trigger_rule: none_failed_min_one_success
+          script: round
+          runtime: bun
+          display: { label: "Decide the round" }
+          with:
+            round: "$start.output.round"
+            kind: "$start.output.kind"
+            machine: "$writer.output.machine"
+            conflicts: "$writer.output.conflicts"
+            changed: "$writer.output.changed"
+            answered: "$writer.output.answered"
+            amended: { from: "$reorder.output.amended", if_skipped: null }
+            validation_verdict: "$validate.output.verdict"
+            validation_reason: "$validate.output.reason"
+            validation_output: "$validate.output.output"
+            foundation_verdict: { from: "$review_foundation.output.verdict", if_skipped: null }
+            sprint_verdict: { from: "$review_sprint.output.verdict", if_skipped: null }
+            foundation_report: { from: "$review_foundation.output.report", if_skipped: null }
+            sprint_report: { from: "$review_sprint.output.report", if_skipped: null }
+            foundation_report_json: { from: "$review_foundation.output.report_json", if_skipped: null }
+            sprint_report_json: { from: "$review_sprint.output.report_json", if_skipped: null }
+            foundation_asks: { from: "$review_foundation.output.asks", if_skipped: null }
+            sprint_asks: { from: "$review_sprint.output.asks", if_skipped: null }
+            threads_open: { from: "$threads.output.open", if_skipped: null }
+            settle_ask: { from: "$settle-threads.output.ask", if_skipped: null }
+            settle_summary: { from: "$settle-threads.output.summary", if_skipped: null }
+            ready: { from: "$ready.output.ready", if_skipped: null }
+            pr_url: { from: "$pr.output.url", if_skipped: null }
+            prev_report: "$LOOP_PREV.round.output.report"
+            prev_report_json: "$LOOP_PREV.round.output.report_json"
+            prev_pr_url: "$LOOP_PREV.round.output.pr_url"
+            prev_threads_open: "$LOOP_PREV.round.output.threads_open"
+          output_format:
+            type: object
+            properties:
+              done: { type: boolean }
+              ask: { type: boolean }
+              reason: { type: string }
+              summary: { type: string }
+              rounds: { type: integer }
+              report: { type: string }
+              report_json: { type: string }
+              validation_red: { type: string }
+              pr_url: { type: string }
+              threads_open: { type: integer }
+              verdict: { type: string }
+              questions: { type: string }
+              asks: { type: string }
+            required: [done, ask, reason, summary, rounds, report, report_json, validation_red, pr_url, threads_open, verdict, questions, asks]
+
+        # Asked last, every question at once, only when nothing fixable is left. The next round
+        # begins with the amendment.
+        - id: ask
+          depends_on: [round]
+          when: "$round.output.ask == 'true'"
+          wait:
+            form: message
+            attention: |
+              The delivery of this sprint needs a decision. Answer each question by its number
+              (Q1: ...). Your answer is logged word for word and applied to the sprint's files.
+
+              $round.output.questions
+
+  # The description brought in line with the final change, once the rounds end.
+  - id: update-pr-body
+    command: update-pr-body
+    model: ['@update-pr-body', medium]
+    depends_on: [rounds]
+    when: "$rounds.output.pr_url != ''"
+    with:
+      pr: "$rounds.output.pr_url"
+      report: "$rounds.output.report_json"
+    output_format:
+      type: object
+      properties:
+        changed: { type: boolean }
+        summary: { type: string, pattern: '\S' }
+      required: [changed, summary]
+
+  - id: report
+    depends_on: [rounds, update-pr-body]
+    trigger_rule: none_failed_min_one_success
+    script: report
+    runtime: bun
+    with:
+      rounds: "$rounds.output"
+    output_format:
+      type: object
+      properties:
+        outcome: { type: string, enum: [delivered] }
+        ready: { type: boolean }
+        reason: { type: string }
+        pr_url: { type: string }
+        summary: { type: string }
+      required: [outcome, ready, reason, pr_url, summary]

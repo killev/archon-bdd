@@ -1,0 +1,205 @@
+#!/usr/bin/env python3
+"""The amendment (C6, plan R7): what an answer during a delivery changed, checked and written into
+the sprint order, by script. bdd-deliver runs it after the answer was logged and applied, before
+the order and the changed files are saved into the ticket and committed.
+
+  amend.py check --kind foundation|coding --round <n>
+      Checks what the working tree changed against HEAD (the last commit, before the answer):
+      only the order's files, the answer logs, and for a feature sprint the tests. Then, for a
+      feature sprint whose requirements or architecture changed, one `requirements:` line in
+      tests/changes.md (before the gates: the tests' form reads it); the kind's gates
+      (foundation: the architecture and app.yaml's form; coding: the requirements' and the
+      architecture's forms, the tests' form); the frozen record written again. Prints JSON
+      {changed: [paths], reopened: [ids]} and exits 0; exits 1 with the problems when a path
+      outside those, or a failing gate, is found.
+  amend.py order --round <n>
+      Writes docs/order.yaml again from the order committed at HEAD: `revision` one above HEAD's,
+      every hashed file hashed again, the answer logs and any new file of the requirements or the
+      architecture added, `review` and `operator` read again against the order's base. Prints
+      JSON {amended, revision, reopened, paths, paths_text}: `paths` (and the same, space-separated,
+      as `paths_text`) is what the save and the commit carry.
+
+Both are safe to run twice (plan E1; Archon 0.18 runs a resumed round again in full): they
+compare with HEAD, which the amendment's commit moves only once, so a second run before the
+commit writes the same order and the same line, and none after it (bdd-deliver skips the
+amendment once its commit is made).
+
+Usage: run from the repository root.
+"""
+import json
+import os
+import subprocess
+import sys
+
+sys.dont_write_bytecode = True  # no cache folder beside the gates: the pack is a frozen copy
+
+import yaml  # noqa: E402
+
+GATES = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, GATES)
+import order as orders  # noqa: E402
+
+ORDER = orders.ORDER_PATH
+FROZEN = "docs/frozen.json"
+CHANGES = "tests/changes.md"
+ARCH_LOG = "docs/architecture/architecture.owner.md"
+
+
+def git(*args, check=True):
+    return subprocess.run(["git", *args], capture_output=True, text=True, check=check).stdout
+
+
+def committed_order():
+    r = subprocess.run(["git", "show", f"HEAD:{ORDER}"], capture_output=True, text=True)
+    if r.returncode != 0:
+        raise SystemExit(f"amend.py: HEAD holds no {ORDER}; the ship commits the order before the delivery")
+    doc = yaml.safe_load(r.stdout)
+    if not isinstance(doc, dict) or not isinstance(doc.get("files"), list):
+        raise SystemExit(f"amend.py: HEAD's {ORDER} is not a sprint order")
+    return doc
+
+
+def changed_paths():
+    """Every path the working tree adds, changes or deletes against HEAD (outside .archon/)."""
+    out = git("status", "--porcelain", "-z", "--untracked-files=all").split("\0")
+    paths, i = [], 0
+    while i < len(out):
+        line = out[i]
+        i += 1
+        if len(line) <= 3:
+            continue
+        paths.append(line[3:])
+        if line[0] in "RC" and i < len(out):
+            paths.append(out[i])
+            i += 1
+    return sorted({p for p in paths if not p.startswith(".archon/")})
+
+
+def is_log(path):
+    return path == ARCH_LOG or (path.startswith(f"{orders.REQ}/") and path.endswith(".owner.md") and path.count("/") == 2)
+
+
+def allowed(path, order, kind):
+    files = {f.get("path") for f in order["files"] if isinstance(f, dict)}
+    if path in files or path in (ORDER, FROZEN) or is_log(path):
+        return True
+    return kind == "coding" and path.startswith("tests/")
+
+
+def run_gate(cmd):
+    p = subprocess.run(cmd, capture_output=True, text=True)
+    return p.returncode, (p.stdout + p.stderr)[-4000:]
+
+
+def gates(kind):
+    if kind == "foundation":
+        cmds = [[sys.executable, "-B", os.path.join(GATES, "architecture.py")],
+                [sys.executable, "-B", os.path.join(GATES, "launch.py"), "form", "--kind", "foundation"]]
+    else:
+        cmds = [["bash", os.path.join(GATES, "validate.sh"), "requirements"],
+                [sys.executable, "-B", os.path.join(GATES, "tests.py"), "static"]]
+    problems = []
+    for cmd in cmds:
+        code, out = run_gate(cmd)
+        if code:
+            problems.append(f"{' '.join(os.path.basename(c) for c in cmd[1:3])} fails after the answer:\n{out}")
+    return problems
+
+
+def reopened_ids():
+    ids = orders.changed_ids("HEAD")
+    return ids["decisions"] + ids["rules"]
+
+
+def changes_line(n, paths):
+    return f"requirements: the answer in round {n} of this delivery changed {', '.join(paths)}"
+
+
+def check(argv):
+    kind = argv[argv.index("--kind") + 1] if "--kind" in argv else ""
+    n = argv[argv.index("--round") + 1] if "--round" in argv else ""
+    if kind not in ("foundation", "coding") or not n.isdigit():
+        print("amend.py check: --kind foundation|coding --round <n>", file=sys.stderr)
+        return 2
+    order = committed_order()
+    if order.get("kind") != kind:
+        print(f"amend.py check: the order is a {order.get('kind')} sprint, not {kind}", file=sys.stderr)
+        return 1
+    changed = changed_paths()
+    outside = [p for p in changed if not allowed(p, order, kind)]
+    if outside:
+        print("amend.py check: the answer was applied outside the order's files: " + ", ".join(outside), file=sys.stderr)
+        return 1
+    if kind == "coding":
+        reqs = [p for p in changed if p.startswith("docs/") and not is_log(p) and p not in (ORDER, FROZEN)]
+        if reqs:
+            line = changes_line(n, reqs)
+            text = open(CHANGES).read() if os.path.isfile(CHANGES) else ""
+            if line not in text.splitlines():
+                os.makedirs("tests", exist_ok=True)
+                with open(CHANGES, "a") as f:
+                    f.write(("" if text == "" or text.endswith("\n") else "\n") + line + "\n")
+    problems = gates(kind)
+    if problems:
+        print("\n\n".join(problems), file=sys.stderr)
+        return 1
+    rec = ["record", "--unsealed"] if kind == "foundation" else ["record"]
+    code, out = run_gate([sys.executable, "-B", os.path.join(GATES, "frozen.py"), *rec])
+    if code:
+        print(f"amend.py check: frozen.py {' '.join(rec)} fails:\n{out}", file=sys.stderr)
+        return 1
+    print(json.dumps({"changed": changed_paths(), "reopened": reopened_ids()}))
+    return 0
+
+
+def write_order(argv):
+    n = argv[argv.index("--round") + 1] if "--round" in argv else ""
+    if not n.isdigit():
+        print("amend.py order: --round <n>", file=sys.stderr)
+        return 2
+    head = committed_order()
+    changed = [p for p in changed_paths() if p != ORDER]
+    if not [p for p in changed if p != FROZEN]:
+        print(json.dumps({"amended": False, "revision": int(head.get("revision") or 1), "reopened": [], "paths": [],
+                          "paths_text": ""}))
+        return 0
+    files = []
+    for entry in head["files"]:
+        e = dict(entry)
+        if "sha256" in e and os.path.isfile(e["path"]):
+            e["sha256"] = orders.sha256(e["path"])
+        files.append(e)
+    known = {e["path"] for e in files}
+    for p in changed:
+        if p in known or p == FROZEN or not p.startswith("docs/") or not os.path.isfile(p):
+            continue
+        files.append({"path": p, "sha256": orders.sha256(p)})
+        known.add(p)
+    ids = orders.changed_ids(head["base"])
+    new = dict(head)
+    new["revision"] = int(head.get("revision") or 1) + 1
+    new["files"] = files
+    new["review"] = ids["review"]
+    new["operator"] = ids["operator"]
+    with open(ORDER, "w") as f:
+        yaml.safe_dump(new, f, allow_unicode=True, sort_keys=False, width=100)
+    paths = sorted(set(changed) | {ORDER})
+    print(json.dumps({"amended": True, "revision": new["revision"], "reopened": reopened_ids(), "paths": paths,
+                      "paths_text": " ".join(paths)}))
+    return 0
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help"):
+        print(__doc__)
+        return 0 if argv else 2
+    if argv[0] == "check":
+        return check(argv[1:])
+    if argv[0] == "order":
+        return write_order(argv[1:])
+    print(f"amend.py: unknown command {argv[0]!r}", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

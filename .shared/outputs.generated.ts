@@ -330,6 +330,96 @@ export interface WorkflowOutputs {
       readonly published: boolean;
     };
   };
+  'bdd-deliver': {
+    start: {
+      readonly round: number;
+      readonly kind: 'foundation' | 'coding';
+      readonly dir: string;
+      readonly order: string;
+      readonly features: string;
+      readonly amend: boolean;
+      readonly task: string;
+    };
+    record: {
+      readonly key: string;
+      readonly committed: boolean;
+      readonly logged: ReadonlyArray<string>;
+    };
+    apply: {
+      readonly summary: string;
+    };
+    check: {
+      readonly changed: ReadonlyArray<string>;
+      readonly reopened: ReadonlyArray<string>;
+    };
+    reorder: {
+      readonly amended: boolean;
+      readonly revision: number;
+      readonly reopened: ReadonlyArray<string>;
+      readonly paths: ReadonlyArray<string>;
+      readonly paths_text: string;
+    };
+    brief: {
+      readonly work: string;
+      readonly writer: string;
+    };
+    writer: {
+      readonly changed: boolean;
+      readonly answered: boolean;
+      readonly answers: string;
+      readonly conflicts: string;
+      readonly machine: string;
+    };
+    validate: {
+      readonly verdict: 'pass' | 'repair' | 'stop';
+      readonly head: string;
+      readonly reason: string;
+      readonly output: string;
+    };
+    'settle-threads': {
+      readonly answers: ReadonlyArray<{
+        readonly thread: string;
+        readonly reply: string;
+      }>;
+      readonly ask: boolean;
+      readonly summary: string;
+    };
+    threads: {
+      readonly open: number;
+      readonly summary: string;
+    };
+    ready: {
+      readonly ready: boolean;
+      readonly head: string;
+      readonly url: string;
+    };
+    round: {
+      readonly done: boolean;
+      readonly ask: boolean;
+      readonly reason: string;
+      readonly summary: string;
+      readonly rounds: number;
+      readonly report: string;
+      readonly report_json: string;
+      readonly validation_red: string;
+      readonly pr_url: string;
+      readonly threads_open: number;
+      readonly verdict: string;
+      readonly questions: string;
+      readonly asks: string;
+    };
+    'update-pr-body': {
+      readonly changed: boolean;
+      readonly summary: string;
+    };
+    report: {
+      readonly outcome: 'delivered';
+      readonly ready: boolean;
+      readonly reason: string;
+      readonly pr_url: string;
+      readonly summary: string;
+    };
+  };
   'bdd-foundation-requirements': {
     facts: {
       readonly number: number;
@@ -1303,6 +1393,17 @@ export const OUTPUT_ENUMS = {
       'item.anyOf[1].number': [0],
       'report.type': ['archon_artifact'],
       'report.path': ['triage.md'],
+    },
+  },
+  'bdd-deliver': {
+    start: {
+      kind: ['foundation', 'coding'],
+    },
+    validate: {
+      verdict: ['pass', 'repair', 'stop'],
+    },
+    report: {
+      outcome: ['delivered'],
     },
   },
   'bdd-foundation-requirements': {

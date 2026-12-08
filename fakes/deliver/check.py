@@ -1,0 +1,327 @@
+#!/usr/bin/env python3
+"""bdd-deliver's plumbing, model-free: its scripts (bdd-deliver/scripts/*.ts) run through Bun with
+the real script API, and the amendment gate (.shared/gates/amend.py), on a scratch repository.
+
+What must hold (plan step 6, R2, R3, R6, R7, R9, E1):
+- the round script: findings for the writer and a question give another round and no ask
+  (fixable work outranks a question); only questions give one ask, every question at once, who is
+  asked by the ids; a failing validation gives another round with no review, and carries the last
+  report and the failing output; a ready review with no thread open and a pull request marked
+  ready is done; a writer that changed nothing and answered nothing, after no amendment, is a
+  technical stop, unless it names a conflict, which is asked; a machine failure, a validation
+  that cannot run, a conflict with the task text or the pack's format: technical stops;
+- the answer is logged once in the right logs, and a round run again logs nothing twice; once the
+  amendment is committed, the steps after the log are skipped;
+- the amendment refuses a change outside the order's files; written twice before its commit, the
+  order is the same (revision one above the committed one) and the `requirements:` line is
+  written once; after its commit, nothing is amended;
+- the writer's file: absent reads as nothing; a wrong shape refuses; a moved head is a change;
+- the start of a round: its number from the last round; an amendment only after a question;
+- the writer's input: the first text on round 1, the second after, every placeholder filled;
+- the workflow: at most 6 rounds and a failure when they run out; mutation only for a feature
+  sprint; the ask is the body's last step.
+"""
+import json
+import os
+import subprocess
+import sys
+
+ROOT = os.environ["FAKE_ROOT"]
+PACK = os.environ["PACK"]
+FAKES = os.environ["FAKES"]
+BUN = os.environ.get("BDD_BUN", "bun")
+if os.path.isdir(BUN):
+    BUN = os.path.join(BUN, "bin", "bun") if os.path.isfile(os.path.join(BUN, "bin", "bun")) else os.path.join(BUN, "bun")
+SCRIPTS = os.path.join(PACK, "bdd-deliver", "scripts")
+GATES = os.path.join(PACK, ".shared", "gates")
+PRELOAD = os.path.join(FAKES, "lib", "archon-script.preload.ts")
+fails = 0
+
+
+def ok(msg):
+    print(f"ok   {msg}")
+
+
+def bad(msg):
+    global fails
+    fails += 1
+    print(f"FAIL {msg}")
+
+
+def check(cond, msg, detail=""):
+    if cond:
+        ok(msg)
+    else:
+        bad(f"{msg}{': ' + str(detail)[:600] if detail else ''}")
+
+
+GITCFG = os.path.join(ROOT, "gitconfig")
+open(GITCFG, "w").write("[user]\n\tname = fake\n\temail = fake@example.invalid\n[init]\n\tdefaultBranch = main\n")
+GITENV = dict(os.environ, GIT_CONFIG_GLOBAL=GITCFG)
+
+
+def git(repo, *args):
+    return subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, check=True, env=GITENV).stdout.strip()
+
+
+def write(repo, path, text):
+    p = os.path.join(repo, path)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    open(p, "w").write(text)
+
+
+def script(name, cwd, artifacts, at=None, **inputs):
+    env = {k: v for k, v in GITENV.items() if not k.startswith("INPUTS_")}
+    env.update({f"INPUTS_{k.upper()}": v for k, v in inputs.items()})
+    env["ARTIFACTS_DIR"] = artifacts
+    env["WORKFLOW_ID"] = "run-fake-1"
+    env["PACK_DIR"] = PACK
+    commit = at or git(cwd, "rev-parse", "HEAD")
+    env["ARCHON_NODE_EXECUTION"] = json.dumps({"attempt": {"checkoutStart": {"kind": "git", "commit": commit}}})
+    p = subprocess.run([BUN, "--preload", PRELOAD, os.path.join(SCRIPTS, f"{name}.ts")], cwd=cwd, env=env,
+                       capture_output=True, text=True, timeout=120)
+    try:
+        out = json.loads(p.stdout.strip().splitlines()[-1]) if p.returncode == 0 else None
+    except (ValueError, IndexError):
+        out = None
+    return p.returncode, out, p.stderr.strip()
+
+
+def gate(repo, *args):
+    p = subprocess.run([sys.executable, "-B", os.path.join(GATES, "amend.py"), *args], cwd=repo, capture_output=True,
+                       text=True, env=GITENV, timeout=120)
+    return p.returncode, p.stdout.strip(), p.stderr.strip()
+
+
+A = os.path.join(ROOT, "artifacts")
+os.makedirs(A)
+repo = os.path.join(ROOT, "repo")
+os.makedirs(repo)
+git(repo, "init", "-q")
+write(repo, "README.md", "product\n")
+git(repo, "add", "-A")
+git(repo, "commit", "-qm", "base")
+base = git(repo, "rev-parse", "HEAD")
+
+# ------------------------------------------------------------------ the round script
+DIR = os.path.join(A, "bdd-deliver", "round-1")
+os.makedirs(DIR)
+report_json = os.path.join(DIR, "report.json")
+json.dump({"findings": [{"id": "F1", "ids": ["A12"]}, {"id": "F2", "ids": ["counter/R3"]}]}, open(report_json, "w"))
+ROUND = dict(round="1", kind="foundation", machine="[]", conflicts="[]", changed="true", answered="false",
+             amended="null", validation_verdict="pass", validation_reason="", validation_output=os.path.join(DIR, "validation.txt"),
+             foundation_verdict="null", foundation_report="null", foundation_report_json="null", foundation_asks="null",
+             sprint_verdict="null", sprint_report="null", sprint_report_json="null", sprint_asks="null",
+             threads_open="null", settle_ask="null", settle_summary="null", ready="null", pr_url="null",
+             prev_report="", prev_report_json="", prev_pr_url="", prev_threads_open="")
+
+
+def decide(**over):
+    return script("round", repo, A, **{**ROUND, **over})
+
+
+ASK_F1 = json.dumps([{"finding": "F1", "role": "architect", "question": "A12 and A14 cannot both hold."}])
+rc, out, err = decide(foundation_verdict="correct", foundation_report="r.md", foundation_report_json=report_json,
+                      foundation_asks=ASK_F1, threads_open="0", conflicts=json.dumps([{"ids": ["A3", "A4"], "why": "x"}]))
+check(rc == 0 and out["ask"] is False and out["done"] is False and out["reason"] == "another_round",
+      "findings for the writer and a question: another round, nobody is asked (R6)", (rc, out, err))
+
+rc, out, err = decide(foundation_verdict="ask", foundation_report="r.md", foundation_report_json=report_json,
+                      foundation_asks=ASK_F1, threads_open="0", conflicts=json.dumps([{"ids": ["counter/R3"], "why": "y"}]),
+                      kind="coding")
+asks = json.loads(out["asks"]) if out else []
+check(rc == 0 and out["ask"] is True and len(asks) == 2 and asks[0]["role"] == "architect" and asks[0]["ids"] == ["A12"]
+      and asks[1]["role"] == "owner" and "**Q1**" in out["questions"] and "**Q2**" in out["questions"],
+      "only questions: one ask, every question at once, who is asked by the ids", (rc, out, err))
+
+rc, out, err = decide(validation_verdict="repair", prev_report="/r/prev.md", prev_report_json="/r/prev.json", round="2")
+check(rc == 0 and out["ask"] is False and out["done"] is False and out["validation_red"].endswith("validation.txt")
+      and out["report"] == "/r/prev.md" and out["verdict"] == "red",
+      "a failing validation: another round, no review, the last report and the failing output carried", (rc, out, err))
+
+rc, out, err = decide(foundation_verdict="ready", foundation_report="r.md", foundation_report_json=report_json,
+                      foundation_asks="[]", threads_open="0", ready="true", pr_url="https://x/pull/3")
+check(rc == 0 and out["done"] is True and out["reason"] == "delivered" and out["pr_url"] == "https://x/pull/3",
+      "a ready review, no open thread, the pull request marked ready: done", (rc, out, err))
+
+rc, out, err = decide(foundation_verdict="ready", foundation_report="r.md", foundation_report_json=report_json,
+                      foundation_asks="[]", threads_open="2", prev_threads_open="0")
+check(rc == 0 and out["done"] is False and out["ask"] is False, "an open review thread: another round", (rc, out, err))
+
+rc, out, err = decide(foundation_verdict="correct", foundation_report="r.md", foundation_report_json=report_json,
+                      foundation_asks="[]", threads_open="0", changed="false", answered="false", round="3")
+check(rc != 0 and "changed nothing and answered nothing" in err, "no change, no answer, no amendment: a technical stop", (rc, err))
+
+rc, out, err = decide(validation_verdict="repair", changed="false", answered="false",
+                      conflicts=json.dumps([{"ids": ["A7"], "why": "A7 asks for X, A9 forbids it"}]))
+check(rc == 0 and out["ask"] is True and json.loads(out["asks"])[0]["role"] == "architect",
+      "no change but a conflict named: the conflict is asked", (rc, out, err))
+
+rc, out, err = decide(foundation_verdict="correct", foundation_report="r.md", foundation_report_json=report_json,
+                      foundation_asks="[]", threads_open="0", changed="false", answered="false", amended="true", round="3")
+check(rc == 0 and out["reason"] == "another_round", "no change after an amendment: another round (the review reads the reopened ids)", (rc, out, err))
+
+rc, out, err = decide(machine=json.dumps(["Docker is not running"]))
+check(rc != 0 and "machine failed" in err, "a machine failure: a technical stop", err)
+rc, out, err = decide(validation_verdict="stop", validation_reason="the provider refused the credential")
+check(rc != 0 and "could not run" in err, "a validation that cannot run: a technical stop", err)
+rc, out, err = decide(conflicts=json.dumps([{"ids": ["task", "A3"], "why": "the task text forbids what A3 needs"}]))
+check(rc != 0 and "pack's own text" in err, "a conflict with the task text: a technical stop (R9)", err)
+
+rc, out, err = decide(sprint_verdict="ask", sprint_report="s.md", sprint_report_json=report_json, kind="coding",
+                      sprint_asks=json.dumps([{"finding": "F2", "role": "owner", "question": "R3 or R4?"}]), threads_open="0")
+check(rc == 0 and out["ask"] is True and json.loads(out["asks"])[0]["ids"] == ["counter/R3"] and out["report"] == "s.md",
+      "the sprint reviewer's result is read when the foundation's was skipped", (rc, out, err))
+
+# ------------------------------------------------------------------ the order and the amendment
+arch = "area: system\ndecisions:\n  - id: A1\n    decision: one\n    verify: {review: read it}\n"
+write(repo, "docs/architecture/system.yaml", arch)
+write(repo, "docs/architecture/architecture.owner.md", "# The answers\n")
+sha = lambda p: __import__("hashlib").sha256(open(os.path.join(repo, p), "rb").read()).hexdigest()  # noqa: E731
+order = {"order": 1, "revision": 1, "sprint": 2, "product": 1, "kind": "foundation", "features": [], "base": base,
+         "files": [{"path": "docs/architecture/system.yaml", "sha256": sha("docs/architecture/system.yaml")},
+                   {"path": "docs/architecture/architecture.owner.md", "sha256": sha("docs/architecture/architecture.owner.md")}],
+         "done": "foundation", "review": ["A1"], "operator": []}
+write(repo, "docs/order.yaml", json.dumps(order))
+git(repo, "add", "-A")
+git(repo, "commit", "-qm", "the order, frozen")
+
+rc, out, err = script("start", repo, A, order="docs/order.yaml", previous="", asked="")
+check(rc == 0 and out["round"] == 1 and out["kind"] == "foundation" and out["amend"] is False and out["task"].endswith("foundation.md"),
+      "start: round 1 of a foundation, no amendment", (rc, out, err))
+rc, out, err = script("start", repo, A, order="docs/order.yaml", previous="2", asked="true")
+check(rc == 0 and out["round"] == 3 and out["amend"] is True and out["dir"].endswith("round-3"),
+      "start: a round after a question begins with the amendment", (rc, out, err))
+
+rec = dict(answer="Q1: keep A1, but say one or two.", questions="**Q1** (for the architect; A1): one?",
+           asks=json.dumps([{"role": "architect", "ids": ["A1"], "question": "one?"}]), kind="foundation", features="", round="3")
+rc, out1, err = script("record", repo, A, **rec)
+rc2, out2, err2 = script("record", repo, A, **rec)
+log = open(os.path.join(repo, "docs/architecture/architecture.owner.md")).read()
+check(rc == 0 and rc2 == 0 and out1["committed"] is False and log.count("Q1: keep A1") == 1 and log.count("## Round") == 1
+      and out1["logged"] == ["docs/architecture/architecture.owner.md"],
+      "the answer is logged once in the architect's log; a round run again logs nothing twice (E1)", (rc, out1, err, err2))
+
+rc, out, err = script("record", repo, A, **{**rec, "kind": "coding", "features": "counter,hist",
+                                             "asks": json.dumps([{"role": "owner", "ids": ["hist/R2"], "question": "q"}])})
+check(rc == 0 and out["logged"] == ["docs/requirements/hist.owner.md"], "an owner's answer goes to the log of the feature its ids name", (rc, out, err))
+os.remove(os.path.join(repo, "docs/requirements/hist.owner.md"))
+os.rmdir(os.path.join(repo, "docs/requirements"))
+
+# The answer applied: A1 changed.
+write(repo, "docs/architecture/system.yaml", arch.replace("decision: one", "decision: one or two"))
+write(repo, "src/app.py", "print(1)\n")
+rc, so, se = gate(repo, "check", "--kind", "foundation", "--round", "3")
+check(rc == 1 and "outside the order's files: src/app.py" in se, "the amendment refuses a change outside the order's files", (rc, se))
+os.remove(os.path.join(repo, "src/app.py"))
+os.rmdir(os.path.join(repo, "src"))
+rc, so, se = gate(repo, "check", "--kind", "foundation", "--round", "3")
+check(rc == 1 and "architecture.py" in se, "the amendment runs the kind's gates (here they fail: no complete architecture)", (rc, se[-300:]))
+
+rc, o1, e1 = gate(repo, "order", "--round", "3")
+first = open(os.path.join(repo, "docs/order.yaml")).read()
+rc2, o2, e2 = gate(repo, "order", "--round", "3")
+second = open(os.path.join(repo, "docs/order.yaml")).read()
+j1 = json.loads(o1) if rc == 0 else {}
+check(rc == 0 and rc2 == 0 and first == second and j1.get("revision") == 2 and j1.get("reopened") == ["A1"]
+      and "docs/architecture/architecture.owner.md" in j1.get("paths", []) and "docs/order.yaml" in j1.get("paths", []),
+      "the order written twice before its commit is the same: revision 2, A1 reopened (E1)", (rc, o1, e1, rc2, e2))
+import yaml  # noqa: E402  (the gates' own dependency)
+new = yaml.safe_load(second)
+check(new["files"][0]["sha256"] == sha("docs/architecture/system.yaml") and new["review"] == ["A1"],
+      "the order's hashes are the files' as amended, its review list read again", new)
+
+git(repo, "add", "-A")
+git(repo, "commit", "-qm", "clarification", "-m", "bdd-deliver-amendment: run-fake-1:round-2")
+rc, o3, e3 = gate(repo, "order", "--round", "3")
+check(rc == 0 and json.loads(o3)["amended"] is False, "after the amendment's commit, nothing is amended again", (rc, o3, e3))
+rc, out, err = script("record", repo, A, **rec)
+check(rc == 0 and out["committed"] is True, "once its commit is made, the amendment is known as done (its key)", (rc, out, err))
+
+# A feature sprint: the `requirements:` line, once, before the gates.
+corder = dict(order, kind="coding", features=["counter"], done="all")
+write(repo, "docs/order.yaml", json.dumps(corder))
+write(repo, "docs/requirements/counter.yaml", "feature: counter\nrules: []\n")
+corder["files"] = corder["files"] + [{"path": "docs/requirements/counter.yaml", "sha256": sha("docs/requirements/counter.yaml")}]
+write(repo, "docs/order.yaml", json.dumps(corder))
+git(repo, "add", "-A")
+git(repo, "commit", "-qm", "a feature sprint's order")
+write(repo, "docs/requirements/counter.yaml", "feature: counter\nrules: []\nnote: changed\n")
+gate(repo, "check", "--kind", "coding", "--round", "4")
+gate(repo, "check", "--kind", "coding", "--round", "4")
+lines = [ln for ln in open(os.path.join(repo, "tests/changes.md")).read().splitlines() if ln.startswith("requirements:")]
+check(len(lines) == 1 and "docs/requirements/counter.yaml" in lines[0],
+      "a feature sprint's amendment writes its `requirements:` line once, run twice (E1)", lines)
+git(repo, "checkout", "-q", "--", ".")
+subprocess.run(["git", "clean", "-qfd", "--", "tests"], cwd=repo, env=GITENV)
+
+# ------------------------------------------------------------------ the writer's file
+D2 = os.path.join(A, "w")
+os.makedirs(D2)
+before = json.dumps({"kind": "git", "commit": git(repo, "rev-parse", "HEAD")})
+rc, out, err = script("writer", repo, A, writer=os.path.join(D2, "writer.json"), dir=D2, before=before)
+check(rc == 0 and out["changed"] is False and out["answered"] is False and out["conflicts"] == "[]",
+      "no writer's file and no commit: nothing answered, nothing changed", (rc, out, err))
+json.dump({"answers": [{"finding": "F1", "answer": "declined", "evidence": "ops/reset.sh:3 already drops it"}],
+           "conflicts": [], "machine": []}, open(os.path.join(D2, "writer.json"), "w"))
+write(repo, "src/x.py", "x = 1\n")
+git(repo, "add", "-A")
+git(repo, "commit", "-qm", "the writer's fix")
+rc, out, err = script("writer", repo, A, writer=os.path.join(D2, "writer.json"), dir=D2, before=before)
+check(rc == 0 and out["changed"] is True and out["answered"] is True and "F1" in open(out["answers"]).read(),
+      "a moved head is a change; the answers are written for the reviewer (R2)", (rc, out, err))
+json.dump({"answers": [{"finding": "F1", "answer": "maybe"}]}, open(os.path.join(D2, "writer.json"), "w"))
+rc, out, err = script("writer", repo, A, writer=os.path.join(D2, "writer.json"), dir=D2, before=before)
+check(rc != 0 and "an answer is" in err, "a writer's file of the wrong shape refuses", err)
+
+# ------------------------------------------------------------------ the writer's input
+rc, out, err = script("brief", repo, A, round="1", kind="foundation", dir=D2, order="docs/order.yaml",
+                      repo="github.com/acme/counter", report="", validation="", reopened="[]", logged="[]")
+check(rc == 0 and "You deliver one task" in out["work"] and "{{" not in out["work"]
+      and open(os.path.join(PACK, ".shared/tasks/foundation.md")).read().strip() in out["work"],
+      "round 1: the first text, the task text word for word, every placeholder filled", (rc, err))
+rc, out, err = script("brief", repo, A, round="2", kind="coding", dir=D2, order="docs/order.yaml",
+                      repo="github.com/acme/counter", report="/a/report.md", validation="/a/validation.txt",
+                      reopened='["counter/R3"]', logged='["docs/requirements/counter.owner.md"]')
+check(rc == 0 and "You continue one task" in out["work"] and "/a/report.md" in out["work"] and "/a/validation.txt" in out["work"]
+      and "counter/R3" in out["work"] and "{{" not in out["work"],
+      "a later round: the second text, with the last report, the failing validation and the reopened ids", (rc, err))
+
+# ------------------------------------------------------------------ the validation of a round
+def deliver_check(order_doc, *extra):
+    write(repo, "docs/order.yaml", json.dumps(order_doc))
+    out = os.path.join(ROOT, "validation.txt")
+    p = subprocess.run([sys.executable, "-B", os.path.join(GATES, "deliver_check.py"), "--order", "docs/order.yaml", "--out", out, *extra],
+                       cwd=repo, capture_output=True, text=True, env=GITENV, timeout=600)
+    try:
+        return p.returncode, json.loads(p.stdout.strip().splitlines()[-1]), open(out).read()
+    except (ValueError, IndexError, OSError):
+        return p.returncode, {}, p.stderr
+
+
+rc, res, text = deliver_check(dict(order, done="bogus"))
+check(rc == 0 and res.get("verdict") == "stop", "a validation the order cannot name: stop, not a writer's repair", (rc, res))
+rc, res, text = deliver_check(dict(order, kind="coding", features=["counter"], done="all"))
+check(rc == 0 and res.get("verdict") == "repair" and "a gate fails" in text and res.get("head") == git(repo, "rev-parse", "HEAD"),
+      "a failing full validation: repair, its output written for the writer and the reviewer, at this head", (rc, res, text[-300:]))
+write(repo, "docs/architecture/app.yaml", "version: 2\napp:\n  start: [bash, s.sh]\ndeploy:\n  provider: vercel\n  files: [vercel.json]\n")
+rc, res, text = deliver_check(order)
+check(rc == 0 and res.get("verdict") == "stop" and "needs" in res.get("reason", ""),
+      "a foundation with a deploy target and no pull request: the rehearsal cannot run, a stop", (rc, res))
+os.remove(os.path.join(repo, "docs/architecture/app.yaml"))
+git(repo, "checkout", "-q", "--", ".")
+
+# ------------------------------------------------------------------ the workflow's shape
+wf = yaml.safe_load(open(os.path.join(PACK, "bdd-deliver", "bdd-deliver.yaml")))
+loop = wf["nodes"][0]["loop_group"]
+body = {n["id"]: n for n in loop["nodes"]}
+check(loop["max_iterations"] == 6 and loop["on_exhausted"] == "fail", "at most 6 rounds; running out fails the run", loop)
+check("kind == 'coding'" in body["mutate"]["when"], "the mutation step runs only in a feature sprint", body["mutate"]["when"])
+needed = {d for n in loop["nodes"] for d in n.get("depends_on", [])}
+sinks = [i for i in body if i not in needed]
+check(sinks == ["ask"] and "wait" in body["ask"], "the ask is the body's only last step (asked last)", sinks)
+check("validate.output.verdict == 'pass'" in body["review_foundation"]["when"] and
+      "validate.output.verdict == 'pass'" in body["review_sprint"]["when"], "no review of a red tree", "")
+
+print(f"== {fails} failed")
+sys.exit(1 if fails else 0)
