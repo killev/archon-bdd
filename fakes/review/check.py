@@ -8,7 +8,8 @@ What must hold (design 1.1, plan R2, E2, "who is asked"):
   records and the order's frozen files; a reviewer of the other kind, or a head that does not
   descend from the head judged last, is refused;
 - the verdict comes from the findings alone: writer, correct; else person, ask; else ready;
-- a `not met` with no finding is refused; a broken machine (`stopped`) ends the run;
+- a `not met` with no finding, or an id of the order's `review` list with no line, is refused;
+  a broken machine (`stopped`) ends the run;
 - the verify step drops a finding it could not repeat or found outside the task; no vote keeps it;
 - who is asked follows from the ids: a decision, the architect; only rules, the owner;
 - a finding the writer answered and the reviewer kept two rounds goes to a person;
@@ -129,7 +130,7 @@ def round_of(kind, head, review_reply=None, use="", brk="", verify="", artifacts
     if rc:
         return ("pin", err)
     rc, col, err = script("review-collect", repo, head, artifacts, kind=kind, dir=pin["dir"],
-                          rerun="true" if pin["rerun"] else "false",
+                          rerun="true" if pin["rerun"] else "false", review_ids=json.dumps(pin["review_ids"]),
                           review=(review_reply or "") if pin["rerun"] else "", use=use if pin["rerun"] else "",
                           **{"break": brk if pin["rerun"] else ""})
     if rc:
@@ -233,6 +234,8 @@ B = os.path.join(ROOT, "artifacts-b")
 os.makedirs(B)
 r = round_of("foundation", head1, reply([], [line("A1", "not met"), line("A2")]), artifacts=B)
 ok("a `not met` that names no finding is refused") if r[0] == "collect" and "not met and names no finding" in r[1] else bad(f"not met: {r}")
+r = round_of("foundation", head1, reply([], [line("A1")]), artifacts=B)
+ok("a report that leaves an id of the order's review list out is refused") if r[0] == "collect" and "no line for A2" in r[1] else bad(f"missing id: {r}")
 r = round_of("foundation", head1, reply([], [], stopped="docker: no daemon"), artifacts=B)
 ok("a broken machine ends the run with its reason") if r[0] == "collect" and "machine is broken" in r[1] else bad(f"stopped: {r}")
 

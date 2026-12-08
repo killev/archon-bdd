@@ -149,8 +149,8 @@ nodes:
       ## Your part, and how to use the app
 
       You are `use`: you open every page this sprint built, in a browser, as its users do, and
-      you report each id of the order's `review` list. `break` reads the code beside you; you do
-      not need to. Run the app and the browser as `$PACK_DIR/.shared/policy/ui-check.md` says.
+      you report each rule of the order's `review` list (the ids written `<feature>/<id>`).
+      `break` reads the code beside you and reports the decisions; you do not need to. Run the app and the browser as `$PACK_DIR/.shared/policy/ui-check.md` says.
       The checkout (the current folder) is the code at this head: change nothing, commit
       nothing; scratch files go under `$ARTIFACTS_DIR/bdd-review/scratch/use/`. If the browser
       itself will not start, set `stopped` and stop.
@@ -230,7 +230,8 @@ nodes:
 
       You are `break`: you follow, in the code, what the change touches: what it logs, stores
       and lets someone call, and what happens when it fails. `use` opens the pages in a browser
-      beside you; you do not need to, and you may leave `review_ids` empty. The checkout (the
+      beside you and reports the rules; you do not need to. In `review_ids` you report each
+      decision of the order's `review` list (the ids with no `/`), and leave the rules out. The checkout (the
       current folder) is the code at this head: change nothing, commit nothing; scratch files go
       under `$ARTIFACTS_DIR/bdd-review/scratch/break/`. A test you write to show a failure is
       scratch, never committed.
@@ -245,6 +246,7 @@ nodes:
       kind: coding
       dir: "$pin.output.dir"
       rerun: "$pin.output.rerun"
+      review_ids: "$pin.output.review_ids"
       review: ""
       use: { from: "$use.output", if_skipped: "" }
       break: { from: "$break.output", if_skipped: "" }

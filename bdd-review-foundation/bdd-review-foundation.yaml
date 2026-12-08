@@ -76,7 +76,9 @@ nodes:
         verify_text: { type: string, minLength: 1 }
       required: [kind, head, cursor, continuation, unchanged, rerun, round, dir, given, review_ids, principles, report_form, verify_text]
 
-  # The two copies the reviewer runs, owned by a holder outside the agent's sandbox (plan R8).
+  # The two copies the reviewer runs (plan R8): their project names allocated and recorded, owned
+  # by the engine process running this workflow ($PPID), and the head checked out apart. Nothing
+  # keeps running; the agent runs its copies itself.
   - id: skeleton_open
     depends_on: [pin]
     when: "$pin.output.rerun == true"
@@ -84,7 +86,7 @@ nodes:
     bash: |
       set -euo pipefail
       head=$pin.output.head
-      python3 "$PACK_DIR/.shared/gates/skeleton.py" open --session "$ARTIFACTS_DIR/bdd-review/skeleton" --revision "$head"
+      python3 "$PACK_DIR/.shared/gates/skeleton.py" open --session "$ARTIFACTS_DIR/bdd-review/skeleton" --revision "$head" --owner "$PPID"
 
   - id: review
     depends_on: [pin, skeleton_open]
@@ -171,7 +173,8 @@ nodes:
         - `compose <ps|logs|stop|start|restart|kill|pause|unpause|exec|port|top|images> ...`:
           Docker Compose for that copy alone (`compose stop db` takes its database away;
           `compose exec -T db ...` runs a command in that service).
-        Never call `docker` any other way. The pack removes both copies after the review.
+        Commands may run side by side. Never call `docker` any other way. The pack removes
+        both copies after the review.
       - Never deploy, never call a provider, never read a credential or anything under
         `~/.bdd-pack`.
 
@@ -185,6 +188,7 @@ nodes:
       kind: foundation
       dir: "$pin.output.dir"
       rerun: "$pin.output.rerun"
+      review_ids: "$pin.output.review_ids"
       review: { from: "$review.output", if_skipped: "" }
       use: ""
       break: ""
@@ -245,12 +249,13 @@ nodes:
         - `compose <ps|logs|stop|start|restart|kill|pause|unpause|exec|port|top|images> ...`:
           Docker Compose for that copy alone (`compose stop db` takes its database away;
           `compose exec -T db ...` runs a command in that service).
-        Never call `docker` any other way. The pack removes both copies after the review.
+        Commands may run side by side. Never call `docker` any other way. The pack removes
+        both copies after the review.
       - Never deploy, never call a provider, never read a credential or anything under
         `~/.bdd-pack`.
 
-  # Both copies go, whatever happened to the review: their own stop, then whatever still carries
-  # their label.
+  # Both copies go, whatever happened to the review or the verify step: their own stop, then
+  # whatever still carries their label; the records and the apart checkout released.
   - id: skeleton_close
     depends_on: [skeleton_open, review, verify]
     trigger_rule: all_done

@@ -116,17 +116,19 @@ def process_start(pid):
         return None
 
 
-def allocate(kind, suffix="", daemon=""):
-    """A new project name, recorded (with this process as its owner, and the daemon it is made on)
-    before anything starts. Refused when this process's start time cannot be read: without it the
-    janitor could not tell this owner from a later process with the same number."""
+def allocate(kind, suffix="", daemon="", owner=None):
+    """A new project name, recorded (with this process as its owner, or the living process
+    `owner` names, and the daemon it is made on) before anything starts. Refused when the owner's
+    start time cannot be read: without it the janitor could not tell this owner from a later
+    process with the same number."""
     if kind not in KINDS:
         raise safe.Refused(f"kind {kind!r}")
-    me = process_start(os.getpid())
+    pid = os.getpid() if owner is None else int(owner)
+    me = process_start(pid)
     if not me:
-        raise safe.Refused("the kernel gives no start time for this process: a record could not be told apart")
+        raise safe.Refused(f"the kernel gives no start time for process {pid}: a record could not be told apart")
     name = f"bdd-{kind}-{secrets.token_hex(5)}{suffix}"
-    rec = {"project": name, "kind": kind, "pid": os.getpid(), "pid_start": me, "daemon": daemon,
+    rec = {"project": name, "kind": kind, "pid": pid, "pid_start": me, "daemon": daemon,
            "run": os.environ.get("WORKFLOW_ID") or os.environ.get("ARCHON_RUN_ID") or "",
            "created": time.time(), "tailscale": None, "workers": {}}
     fd = os.open(_path(name), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)

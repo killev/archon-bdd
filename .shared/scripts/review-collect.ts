@@ -5,11 +5,14 @@
  *
  * - A reviewer that says the machine is broken (`stopped`) ends the run with that reason: a
  *   technical stop, never a question (principle 6 of the feature reviewer; a dead browser).
- * - A `not met` line that names no finding of the report is refused (design 1.1).
+ * - A `not met` line that names no finding of the report is refused (design 1.1), and so is a
+ *   report in which an id of the order's `review` list has no line: an id left out would
+ *   otherwise read as nothing shown to fail.
  * - A round the pin judged unchanged, with nothing reopened and no answer (no agent ran), carries
  *   the last published report forward as this round's.
  *
- * Bound inputs: kind, dir (the round's folder), rerun ("true" | "false"), and the replies:
+ * Bound inputs: kind, dir (the round's folder), rerun ("true" | "false"), review_ids (the
+ * order's `review` list, JSON), and the replies:
  * review (foundation), use and break (coding); a skipped one is empty.
  */
 
@@ -41,6 +44,12 @@ try {
     throw new Error(`kind is foundation or coding, not ${JSON.stringify(kind)}`);
   }
   if (report.stopped !== '') throw new Error(`the machine is broken, not the product: ${report.stopped}`);
+  if (input('rerun') === 'true') {
+    const asked = JSON.parse(input('review_ids') || '[]') as string[];
+    const lines = new Set(report.review_ids.map(line => line.id));
+    const missing = asked.filter(id => !lines.has(id));
+    if (missing.length > 0) throw new Error(`the report gives no line for ${missing.join(', ')} of the order's review list`);
+  }
   const unbacked = unbackedNotMet(report);
   if (unbacked.length > 0) {
     throw new Error(`the report marks ${unbacked.join(', ')} not met and names no finding that shows it`);

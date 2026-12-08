@@ -3,12 +3,14 @@
 against the Docker stand-in (fakes/lib/docker-shim.py): a product with a web service and a db.
 
 What must hold:
-- `open` allocates two projects, owned by the holder, and checks the head out apart;
+- `open` allocates two projects, recorded with the owner it is given (the engine process, in a
+  run), checks the head out apart, and leaves nothing running;
 - the reviewer's commands reach only its copies: lifecycle commands, the web address, one HTTP
   request, a few compose commands; `compose up` and a session outside the artifacts are refused;
+- two commands run side by side;
 - `compose stop db` takes the database away, and the copy says so;
 - `close` stops both copies and leaves nothing with their label, no record and no checkout;
-- after `close`, a command says the holder is not running (exit 3), not a product failure.
+- after `close`, a command says the copy is closed (exit 3), not a product failure.
 """
 import json
 import os
@@ -112,20 +114,26 @@ sys.path.insert(0, G)
 import projects  # noqa: E402
 
 # 0. A session outside the run's artifacts is refused.
-rc, out = run(["open", "--session", os.path.join(os.path.dirname(ROOT), "elsewhere"), "--revision", head], prod)
+OWNER = str(os.getpid())
+rc, out = run(["open", "--session", os.path.join(os.path.dirname(ROOT), "elsewhere"), "--revision", head, "--owner", OWNER], prod)
 ok("a session outside the artifacts is refused") if rc == 2 and "not under this run's artifacts" in out else bad(f"outside: {rc} {out}")
 
-# 1. open: two projects, recorded, owned by the holder.
-rc, out = run(["open", *S, "--revision", head], prod)
+# 1. open: two projects, recorded with the given owner; nothing left running.
+rc, out = run(["open", *S, "--revision", head, "--owner", OWNER], prod)
 state = json.load(open(os.path.join(sess, "session.json"))) if os.path.isfile(os.path.join(sess, "session.json")) else {}
 pa, pb = (state.get("projects") or {}).get("a", ""), (state.get("projects") or {}).get("b", "")
 recs = {r["project"]: r for r in projects.records()}
-if rc == 0 and pa.startswith("bdd-launch-") and pa.endswith("-a") and pb.endswith("-b") and recs.get(pa, {}).get("pid") == state.get("pid"):
-    ok(f"open: copies {pa} and {pb}, recorded and owned by the holder")
+running = subprocess.run(["pgrep", "-f", "skeleton.py"], capture_output=True, text=True).stdout.strip()
+if (rc == 0 and pa.startswith("bdd-launch-") and pa.endswith("-a") and pb.endswith("-b")
+        and recs.get(pa, {}).get("pid") == os.getpid() and recs.get(pb, {}).get("pid") == os.getpid()
+        and os.path.isdir(state.get("tree", "")) and not running):
+    ok(f"open: copies {pa} and {pb}, recorded with the owner given, the head apart; nothing left running")
 else:
-    bad(f"open: {rc} {out} {state} {list(recs)}")
+    bad(f"open: {rc} {out} {state} {list(recs)} running {running!r}")
+rc, out = run(["open", *S, "--revision", head, "--owner", OWNER], prod)
+ok("a second open of the same session is refused") if rc == 1 and "already open" in out else bad(f"second open: {rc} {out}")
 
-# 2. The lifecycle, the address and a request, through the holder.
+# 2. The lifecycle, the address and a request, run by the agent directly.
 steps = [(["a", "build"], 0), (["a", "start"], 0), (["b", "build"], 0), (["b", "start"], 0)]
 for args, want in steps:
     rc, out = run([*S, *args], prod)
@@ -140,7 +148,13 @@ run([*S, "b", "dirty"], prod)
 rc2, out2 = run([*S, "a", "fingerprint"], prod)
 ok("dirty on b leaves a's fingerprint as it was") if rc == 0 and rc2 == 0 and out2.strip() == fp else bad(f"isolation: {fp!r} {out2!r}")
 
-# 3. compose: allowed commands for that copy only; others refused before the holder.
+# Two commands side by side (one may hold what the other needs).
+procs = [subprocess.Popen([sys.executable, SK, *S, c, "fingerprint"], cwd=prod, env=ENV, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, text=True) for c in ("a", "b")]
+outs = [p.communicate(timeout=300)[0] for p in procs]
+ok("two commands side by side") if all(p.returncode == 0 for p in procs) else bad(f"side by side: {outs}")
+
+# 3. compose: allowed commands for that copy only; others refused.
 rc, out = run([*S, "a", "compose", "ps"], prod)
 ok("a compose ps") if rc == 0 else bad(f"compose ps: {rc} {out}")
 rc, out = run([*S, "a", "compose", "up", "-d"], prod)
@@ -149,7 +163,7 @@ rc, out = run([*S, "a", "compose", "stop", "db"], prod)
 rc2, out2 = run([*S, "a", "http", "GET", "/__bdd/ready"], prod)
 ok("compose stop db: the database is away, and ready says so") if rc == 0 and "HTTP 200" not in out2 else bad(f"db away: {rc} {out} / {out2}")
 
-# 4. close: nothing left, records and checkout released; later commands say the holder is gone.
+# 4. close: nothing left, records and checkout released; later commands say the copy is closed.
 rc, out = run(["close", *S], prod)
 left = ours()
 recs = {r["project"] for r in projects.records()}
@@ -158,9 +172,11 @@ if rc == 0 and "nothing left" in out and not left and pa not in recs and pb not 
 else:
     bad(f"close: {rc} {out} left {left} records {recs}")
 wt = subprocess.run(["git", "worktree", "list"], cwd=prod, capture_output=True, text=True, env=ENV).stdout.strip().splitlines()
-ok("the apart checkout is gone") if len(wt) == 1 else bad(f"worktrees left: {wt}; " + open(os.path.join(sess, "holder.log")).read()[-1500:])
+ok("the apart checkout is gone") if len(wt) == 1 and not os.path.isdir(state.get("tree", "")) else bad(f"worktrees left: {wt}")
 rc, out = run([*S, "a", "url"], prod)
-ok("after close: the holder is not running (exit 3)") if rc == 3 and "holder is not running" in out else bad(f"after close: {rc} {out}")
+ok("after close: the copy is closed (exit 3)") if rc == 3 and "is closed" in out else bad(f"after close: {rc} {out}")
+rc, out = run(["close", *S], prod)
+ok("a second close says nothing is left") if rc == 0 and "nothing left" in out else bad(f"second close: {rc} {out}")
 
 print(f"== {fails} failed")
 sys.exit(1 if fails else 0)
