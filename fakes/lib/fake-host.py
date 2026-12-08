@@ -14,7 +14,7 @@ forge, so a scenario runs real pack scripts with no Archon, no GitHub and no net
     FAKE_FORGE_LOG    the call log, one JSON line per call (default: forge.log beside the
                       state). Must lie inside the state's folder.
 
-Use it through fakes/lib/host.sh, which sets ARCHON_CLI_COMMAND to this file, points TMPDIR
+Use it through host() in fakes/lib/fake.py, which sets ARCHON_CLI_COMMAND to this file, points TMPDIR
 into the state's folder (where `archon:script` writes its request files) and runs one
 script with Archon's Bun and fakes/lib/archon-script.preload.ts. That preload is Archon's
 own `archon:script` module, written by Archon; regenerate it after an Archon upgrade:
@@ -1179,7 +1179,7 @@ def main(argv):
                 why = "--data-file is required"
             elif not inside(os.path.realpath(data), folder):
                 # Read nothing outside the folder: the request counts as not given.
-                why = "the request file is outside the fake's folder (host.sh points TMPDIR there)"
+                why = "the request file is outside the fake's folder (fake.host() points TMPDIR there)"
             else:
                 try:
                     with open(os.path.realpath(data)) as f:

@@ -67,6 +67,14 @@ sandbox (writes only inside, no credential reads, no Docker socket, no network b
 machine's), proved before the run with positive controls outside it, canaries checked after,
 run once.
 
+A scenario is `fakes/<scenario>/run.py`, in Python with the standard library only. It imports
+`fakes/lib/fake.py` for what every scenario shares: the `ok`/`FAIL` lines and their count
+(`finish()` exits non-zero when anything failed), running a command, git with a fixed identity,
+and `host()`, which runs one pack script against the fake host as Archon runs a `script:` node.
+The pack's own bash (a node's body, a product's lifecycle scripts) is still run by bash, because
+that is what is tested. (Two scenarios that drive the real Docker daemon, `launch-docker` and
+`mutate-docker`, are still bash until they are converted.)
+
 ## The deploy token and the provider operations — `.shared/deploy/vercel.py`
 
 The Vercel token is held by one file of the pack and nothing else. `vercel.py` reads it as data

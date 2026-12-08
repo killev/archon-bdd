@@ -296,15 +296,17 @@ state = {"repos": [{"host": "github.com", "path": "acme/shop", "default_branch":
                                         + manifest + "\n~~~~\n"}]}],
          "items": [{"key": "issue-7", "projectKey": "acme/shop", "runs": ["fake-run"]}]}
 json.dump(state, open(os.path.join(FH, "state.json"), "w"))
-p = subprocess.run(["bash", os.path.join(FAKES, "lib", "host.sh"), "-C", repo, "-i", "paths=docs/order.yaml",
-                    "-i", "repo_host=github.com", "-i", "repo_path=acme/shop", ".shared/scripts/amend-save.ts"],
-                   env=dict(GITENV, FAKE_FORGE_STATE=os.path.join(FH, "state.json")), capture_output=True, text=True, timeout=120)
+sys.path.insert(0, os.path.join(FAKES, "lib"))
+from fake import host  # noqa: E402  (fakes/lib/fake.py: a pack script against the fake host)
+p = host(".shared/scripts/amend-save.ts", state=os.path.join(FH, "state.json"), cwd=repo,
+         inputs={"paths": "docs/order.yaml", "repo_host": "github.com", "repo_path": "acme/shop"},
+         env_extra={"GIT_CONFIG_GLOBAL": GITENV["GIT_CONFIG_GLOBAL"]})
 after = json.load(open(os.path.join(FH, "state.json")))["repos"][0]["issues"][0]["body"]
 saved = json.loads(after.split("~~~~json\n", 1)[1].split("\n~~~~", 1)[0]) if "~~~~json" in after else {}
-check(p.returncode == 0 and saved.get("complete") is True and saved.get("progress") == ["requirements"]
+check(p.rc == 0 and saved.get("complete") is True and saved.get("progress") == ["requirements"]
       and [e["path"] for e in saved.get("entries", [])] == ["docs/order.yaml"],
       "the amendment's save keeps the sprint ticket complete, its progress as it was (a new run can take the order)",
-      (p.returncode, p.stderr[-800:], saved))
+      (p.rc, p.err[-800:], saved))
 
 # ------------------------------------------------------------------ the writer's file
 D2 = os.path.join(A, "w")

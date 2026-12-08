@@ -167,15 +167,16 @@ def jdump(path, data):
     write(path, json.dumps(data, indent=2) + "\n")
 
 
-def host(script, *args, state, cwd=None, inputs=None, engine=None, log=None, env_extra=None):
+def host(script, *args, state, cwd=None, inputs=None, engine=None, log=None, env_extra=None, pack=None):
     """Run one pack script against the fake host, as Archon would run it in a `script:` node, with
-    no Archon and no forge (what fakes/lib/host.sh did).
+    no Archon and no forge.
 
     state     the fake forge's state.json; everything else lives in its folder
     cwd       where the script runs (the checkout); default: the current folder
     inputs    {name: value}: workflow inputs, read by input('name') (INPUTS_NAME)
     engine    {NAME: value}: engine variables, such as BASE_BRANCH or NODE_OUTCOMES_FILE
     script    relative to the pack unless absolute
+    pack      the pack to run from (default: $PACK), also given as PACK_DIR
 
     Defaults in the state's folder: FAKE_FORGE_LOG=forge.log, ARTIFACTS_DIR=artifacts, TMPDIR=tmp,
     WORKFLOW_ID=fake-run, PACK_DIR=$PACK. No INPUTS_* of the caller passes through. Returns a
@@ -187,7 +188,8 @@ def host(script, *args, state, cwd=None, inputs=None, engine=None, log=None, env
     if not os.path.isfile(state):
         raise SystemExit(f"host: no state file {state}")
     state_dir = os.path.dirname(os.path.abspath(state))
-    path = script if os.path.isabs(script) else os.path.join(PACK, script)
+    pack = pack or PACK
+    path = script if os.path.isabs(script) else os.path.join(pack, script)
     if not os.path.isfile(path):
         raise SystemExit(f"host: no script {path}")
     env = {k: v for k, v in os.environ.items() if not k.startswith("INPUTS_")}
@@ -197,7 +199,8 @@ def host(script, *args, state, cwd=None, inputs=None, engine=None, log=None, env
         "TMPDIR": os.path.join(state_dir, "tmp"),
         "ARTIFACTS_DIR": os.path.join(state_dir, "artifacts"),
         "WORKFLOW_ID": "fake-run",
-        "PACK_DIR": PACK,
+        "PACK_DIR": pack,
+        "PACK": pack,
         "ARCHON_CLI_COMMAND": json.dumps([sys.executable, os.path.join(LIB, "fake-host.py")]),
     })
     os.makedirs(env["TMPDIR"], exist_ok=True)
