@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""The reviewer's skeleton runner (.shared/gates/skeleton.py, plan R8), inside fakes/run's wall,
+against the Docker stand-in (fakes/lib/docker-shim.py): a product with a web service and a db.
+
+What must hold:
+- `open` allocates two projects, owned by the holder, and checks the head out apart;
+- the reviewer's commands reach only its copies: lifecycle commands, the web address, one HTTP
+  request, a few compose commands; `compose up` and a session outside the artifacts are refused;
+- `compose stop db` takes the database away, and the copy says so;
+- `close` stops both copies and leaves nothing with their label, no record and no checkout;
+- after `close`, a command says the holder is not running (exit 3), not a product failure.
+"""
+import json
+import os
+import subprocess
+import sys
+
+ROOT = os.environ["FAKE_ROOT"]
+PACK = os.environ["PACK"]
+FAKES = os.environ["FAKES"]
+G = os.path.join(PACK, ".shared", "gates")
+SK = os.path.join(G, "skeleton.py")
+DS = os.path.join(ROOT, "docker-state.json")
+fails = 0
+
+
+def ok(msg):
+    print(f"ok   {msg}")
+
+
+def bad(msg):
+    global fails
+    fails += 1
+    print(f"FAIL {msg}")
+
+
+def run(args, cwd, env=None):
+    p = subprocess.run([sys.executable, SK, *args], cwd=cwd, capture_output=True, text=True, env=env or ENV, timeout=600)
+    return p.returncode, p.stdout + p.stderr
+
+
+# The Docker stand-in, on PATH, as a Python script of its own.
+bindir = os.path.join(ROOT, "bin")
+os.makedirs(bindir, exist_ok=True)
+shim = os.path.join(bindir, "docker")
+with open(shim, "w") as f:
+    f.write("#!/usr/bin/env python3\nimport os, sys\n"
+            f"os.execv(sys.executable, [sys.executable, {os.path.join(FAKES, 'lib', 'docker-shim.py')!r}, '--state', {DS!r}, *sys.argv[1:]])\n")
+os.chmod(shim, 0o755)
+ENV = dict(os.environ, PATH=f"{bindir}:{os.environ['PATH']}", GIT_CONFIG_GLOBAL=os.path.join(ROOT, "gitconfig"),
+           ARTIFACTS_DIR=os.path.join(ROOT, "artifacts"))
+with open(ENV["GIT_CONFIG_GLOBAL"], "w") as f:
+    f.write("[user]\n\tname = fake\n\temail = fake@example.invalid\n[init]\n\tdefaultBranch = main\n")
+os.makedirs(ENV["ARTIFACTS_DIR"], exist_ok=True)
+
+# A product: a web service and a db with a volume, started by ops/ scripts through Compose.
+prod = os.path.join(ROOT, "p", "good")
+os.makedirs(os.path.join(prod, "docs", "architecture"))
+os.makedirs(os.path.join(prod, "ops"))
+open(os.path.join(prod, "docs", "architecture", "app.yaml"), "w").write("""version: 2
+app:
+  cwd: .
+  compose: compose.yaml
+  services: [web, db]
+  web: {service: web, container_port: 8000}
+  build: [bash, ops/build.sh]
+  start: [bash, ops/start.sh]
+  stop: [bash, ops/stop.sh]
+  reset: [bash, ops/reset.sh]
+  dirty: [bash, ops/dirty.sh]
+  fingerprint: [bash, ops/fingerprint.sh]
+  ready: {path: /__bdd/ready, timeout_seconds: 20}
+  revision: /__bdd/revision
+  probes:
+    - {path: /, status: 200, contains: fake-framework-marker}
+""")
+json.dump({"services": {
+    "web": {"build": {"context": ".", "args": ["BDD_REVISION"]}, "ports": ["127.0.0.1::8000"], "restart": "unless-stopped",
+            "x-fake": {"role": "web"}},
+    "db": {"image": "fake/db", "volumes": ["data:/data"], "restart": "unless-stopped",
+           "healthcheck": {"test": ["CMD", "true"]}, "x-fake": {"role": "db"}}},
+    "volumes": {"data": {}}}, open(os.path.join(prod, "compose.yaml"), "w"))
+compose = 'docker compose -p "$NAME" -f compose.yaml -f "$BDD_COMPOSE_OVERRIDE"'
+scripts = {"build": "build", "start": "up -d", "stop": "down -v"}
+for name, sub in scripts.items():
+    open(os.path.join(prod, "ops", f"{name}.sh"), "w").write(f"#!/usr/bin/env bash\n{compose} {sub}\n")
+for c in ("reset", "dirty", "fingerprint"):
+    open(os.path.join(prod, "ops", f"{c}.sh"), "w").write(f"#!/usr/bin/env bash\n{compose} exec -T db {c}\n")
+for a in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "product"]):
+    subprocess.run(["git", *a], cwd=prod, check=True, env=ENV, capture_output=True)
+head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=prod, capture_output=True, text=True, env=ENV).stdout.strip()
+sess = os.path.join(ENV["ARTIFACTS_DIR"], "bdd-review", "skeleton")
+S = ["--session", sess]
+
+
+def ours():
+    """What the stand-in still holds of the gates' projects."""
+    try:
+        st = json.load(open(DS))
+    except OSError:
+        return {}
+    out = {}
+    for kind in ("containers", "networks", "volumes", "images"):
+        for k, o in (st.get(kind) or {}).items():
+            lab = o.get("labels") or o.get("Labels") or {}
+            if lab.get("com.docker.compose.project", "").startswith("bdd-launch-"):
+                out.setdefault(kind, []).append(k[:12])
+    return out
+
+
+sys.path.insert(0, G)
+import projects  # noqa: E402
+
+# 0. A session outside the run's artifacts is refused.
+rc, out = run(["open", "--session", os.path.join(os.path.dirname(ROOT), "elsewhere"), "--revision", head], prod)
+ok("a session outside the artifacts is refused") if rc == 2 and "not under this run's artifacts" in out else bad(f"outside: {rc} {out}")
+
+# 1. open: two projects, recorded, owned by the holder.
+rc, out = run(["open", *S, "--revision", head], prod)
+state = json.load(open(os.path.join(sess, "session.json"))) if os.path.isfile(os.path.join(sess, "session.json")) else {}
+pa, pb = (state.get("projects") or {}).get("a", ""), (state.get("projects") or {}).get("b", "")
+recs = {r["project"]: r for r in projects.records()}
+if rc == 0 and pa.startswith("bdd-launch-") and pa.endswith("-a") and pb.endswith("-b") and recs.get(pa, {}).get("pid") == state.get("pid"):
+    ok(f"open: copies {pa} and {pb}, recorded and owned by the holder")
+else:
+    bad(f"open: {rc} {out} {state} {list(recs)}")
+
+# 2. The lifecycle, the address and a request, through the holder.
+steps = [(["a", "build"], 0), (["a", "start"], 0), (["b", "build"], 0), (["b", "start"], 0)]
+for args, want in steps:
+    rc, out = run([*S, *args], prod)
+    ok(f"{' '.join(args)}") if rc == want else bad(f"{' '.join(args)}: {rc} {out}")
+rc, url = run([*S, "a", "url"], prod)
+ok(f"a url: {url.strip()}") if rc == 0 and url.startswith("http://127.0.0.1:") else bad(f"a url: {rc} {url}")
+rc, out = run([*S, "a", "http", "GET", "/"], prod)
+ok("a http GET /: the framework's page") if rc == 0 and "HTTP 200" in out and "fake-framework-marker" in out else bad(f"http /: {rc} {out}")
+rc, out = run([*S, "a", "fingerprint"], prod)
+fp = out.strip()
+run([*S, "b", "dirty"], prod)
+rc2, out2 = run([*S, "a", "fingerprint"], prod)
+ok("dirty on b leaves a's fingerprint as it was") if rc == 0 and rc2 == 0 and out2.strip() == fp else bad(f"isolation: {fp!r} {out2!r}")
+
+# 3. compose: allowed commands for that copy only; others refused before the holder.
+rc, out = run([*S, "a", "compose", "ps"], prod)
+ok("a compose ps") if rc == 0 else bad(f"compose ps: {rc} {out}")
+rc, out = run([*S, "a", "compose", "up", "-d"], prod)
+ok("compose up is refused") if rc == 2 and "compose takes one of" in out else bad(f"compose up: {rc} {out}")
+rc, out = run([*S, "a", "compose", "stop", "db"], prod)
+rc2, out2 = run([*S, "a", "http", "GET", "/__bdd/ready"], prod)
+ok("compose stop db: the database is away, and ready says so") if rc == 0 and "HTTP 200" not in out2 else bad(f"db away: {rc} {out} / {out2}")
+
+# 4. close: nothing left, records and checkout released; later commands say the holder is gone.
+rc, out = run(["close", *S], prod)
+left = ours()
+recs = {r["project"] for r in projects.records()}
+if rc == 0 and "nothing left" in out and not left and pa not in recs and pb not in recs:
+    ok("close: both copies stopped and removed by label; records released")
+else:
+    bad(f"close: {rc} {out} left {left} records {recs}")
+wt = subprocess.run(["git", "worktree", "list"], cwd=prod, capture_output=True, text=True, env=ENV).stdout.strip().splitlines()
+ok("the apart checkout is gone") if len(wt) == 1 else bad(f"worktrees left: {wt}; " + open(os.path.join(sess, "holder.log")).read()[-1500:])
+rc, out = run([*S, "a", "url"], prod)
+ok("after close: the holder is not running (exit 3)") if rc == 3 and "holder is not running" in out else bad(f"after close: {rc} {out}")
+
+print(f"== {fails} failed")
+sys.exit(1 if fails else 0)
