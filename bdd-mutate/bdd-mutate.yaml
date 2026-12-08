@@ -215,6 +215,8 @@ nodes:
         exit 1
       fi
       mkdir -p tests
+      # The record is the step's even in a sprint with no tests/ (every promise held by review).
+      mkdir -p tests
       [ -f tests/mutations.md ] || printf '# Mutation step\n' > tests/mutations.md
       python3 - "$d/results.first.json" "$d/results.json" "$h" <<'PY'
       import json, re, sys
@@ -252,6 +254,8 @@ nodes:
       set -e
       h="${INPUTS_HEADING}"
       d=$needed.output.dir
+      # The record is the step's even in a sprint with no tests/ (every promise held by review).
+      mkdir -p tests
       [ -f tests/mutations.md ] || printf '# Mutation step\n' > tests/mutations.md
       # Appended once: a run again (after a failed push) finds its heading there already.
       if ! grep -xF "## $h" tests/mutations.md >/dev/null; then
