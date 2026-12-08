@@ -60,7 +60,7 @@ nodes:
       base="$(git merge-base HEAD "$default" 2>/dev/null || git rev-list --max-parents=0 HEAD | tail -1)"
       if [ "$run" = true ]; then
         python3 $PACK_DIR/.shared/gates/safe.py adopt "$ARTIFACTS_DIR" artifacts >/dev/null
-        python3 $PACK_DIR/.shared/gates/safe.py remove "$d" --root "$ARTIFACTS_DIR"; mkdir -p "$d"
+        python3 $PACK_DIR/.shared/gates/safe.py remove "$d" --root "$ARTIFACTS_DIR" >&2; mkdir -p "$d"
       fi
       python3 -c 'import json, sys; print(json.dumps({"run": sys.argv[1] == "true", "why": sys.argv[2], "dir": sys.argv[3], "base": sys.argv[4]}))' \
         "$run" "$why" "$d" "$base"

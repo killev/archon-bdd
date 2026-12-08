@@ -79,7 +79,7 @@ nodes:
         "$base" "$product" "$sprint" > docs/foundation.json.tmp
       mv docs/foundation.json.tmp docs/foundation.json
       git -c core.hooksPath=/dev/null add -A -- .
-      python3 "$PACK_DIR/.shared/gates/frozen.py" record --unsealed
+      python3 "$PACK_DIR/.shared/gates/frozen.py" record --unsealed >&2
       git -c core.hooksPath=/dev/null add -- docs/frozen.json
       python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" commit --staged \
         -m "architecture: $title" -m "The sprint order and the foundation's architecture, frozen in docs/frozen.json; docs/foundation.json." >&2
@@ -190,7 +190,7 @@ nodes:
     bash: |
       set -euo pipefail
       repo=$take.output.repo
-      python3 "$PACK_DIR/.shared/gates/frozen.py" record
+      python3 "$PACK_DIR/.shared/gates/frozen.py" record >&2
       paths="docs/frozen.json"
       [ -f docs/deploy.json ] && paths="$paths docs/deploy.json"
       # shellcheck disable=SC2086  # the paths are words on purpose

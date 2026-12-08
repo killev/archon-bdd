@@ -91,7 +91,7 @@ nodes:
       esac
       features=$(python3 -c 'import json, sys; print(" ".join(json.load(open(sys.argv[1]))["features"]))' "$dir.choice.json")
       python3 "$PACK_DIR/.shared/gates/safe.py" adopt "$ARTIFACTS_DIR" artifacts >/dev/null
-      python3 "$PACK_DIR/.shared/gates/safe.py" remove "$dir" --root "$ARTIFACTS_DIR"
+      python3 "$PACK_DIR/.shared/gates/safe.py" remove "$dir" --root "$ARTIFACTS_DIR" >&2
       # $features unquoted on purpose: one word per feature, none for the foundation.
       python3 "$PACK_DIR/.shared/gates/sprint.py" sections "$product" "$dir" --kind "$kind" --pack product $features
     output_format:

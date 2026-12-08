@@ -69,7 +69,7 @@ nodes:
       repo=$take.output.repo
       title=$take.output.title
       git -c core.hooksPath=/dev/null add -A -- .
-      python3 "$PACK_DIR/.shared/gates/frozen.py" record
+      python3 "$PACK_DIR/.shared/gates/frozen.py" record >&2
       git -c core.hooksPath=/dev/null add -- docs/frozen.json
       python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" commit --staged \
         -m "requirements: $title" -m "The sprint order, its requirements and architecture, frozen in docs/frozen.json." >&2
@@ -197,7 +197,7 @@ nodes:
         echo '{"sealed": false, "why": "a feature sprint writes no deploy files and the order unsealed none"}'
         exit 0
       fi
-      python3 "$PACK_DIR/.shared/gates/frozen.py" record
+      python3 "$PACK_DIR/.shared/gates/frozen.py" record >&2
       python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" commit \
         -m "seal: what this sprint's order unsealed" -m "Sealed again in docs/frozen.json: $unsealed" -- docs/frozen.json >&2
       python3 -I -c 'import json, sys; print(json.dumps({"sealed": True, "why": "sealed again: " + sys.argv[1]}))' "$unsealed"

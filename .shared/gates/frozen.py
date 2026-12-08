@@ -270,13 +270,14 @@ def main():
         if args[:1] == ["record"]:
             flags, allow = _allow_args(args[1:])
             now, problems = frozen_set(allow, skip=set(unsealed()) if "--unsealed" in flags else ())
+            # Callers are bash steps whose stdout is a JSON result: say everything on stderr.
             if problems:
                 for line in problems:
-                    print(line)
-                print(f"frozen: nothing recorded: {len(problems)} problem(s)")
+                    print(line, file=sys.stderr)
+                print(f"frozen: nothing recorded: {len(problems)} problem(s)", file=sys.stderr)
                 return 1
             write_record(now)
-            print(f"frozen: recorded {len(now)} files in {RECORD}")
+            print(f"frozen: recorded {len(now)} files in {RECORD}", file=sys.stderr)
             return 0
         if args[:1] != ["check"]:
             raise ValueError
