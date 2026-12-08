@@ -7,10 +7,10 @@
 #      deploy files named by the architecture, validate.sh's mode when none is given;
 #   C. the author's check (author_check.py) with a stand-in validation: a failing gate is for the
 #      author's next round, a missing credential stops;
-#   D. Archon's own dry run (the pinned binary, a home of its own) of bdd-foundation and bdd-ship
+#   D. Archon's own dry run (the pinned binary, a home of its own) of bdd-foundation-ship and bdd-sprint-ship
 #      on a copy of the pack whose agent nodes are bash nodes (no provider is installed here; the
 #      graph routes the same): the foundation's path to `merged` with and without a deploy
-#      target, a stopped snapshot and a spent author loop never merge, bdd-ship's snapshot before
+#      target, a stopped snapshot and a spent author loop never merge, bdd-sprint-ship's snapshot before
 #      its merge.
 H="$FAKES/lib/host.sh"
 fails=0
@@ -87,9 +87,9 @@ print("ok   sprint-claim (foundation) claims the foundation: no feature, the bas
 PY
 else fail "claim foundation: $(cat "$F/claim-f.err")"; fi
 host claim-fc run-f-coding .shared/scripts/sprint-claim.ts -i kind=coding && fail "the coding claim took the foundation" || {
-  grep -q "which bdd-foundation builds, not bdd-ship" "$F/claim-fc.err" && [ "$(writes claim-fc)" = 0 ] && pass "the coding claim refuses the foundation, writing nothing" || fail "claim-fc: $(cat "$F/claim-fc.err")"; }
+  grep -q "which bdd-foundation-ship builds, not bdd-sprint-ship" "$F/claim-fc.err" && [ "$(writes claim-fc)" = 0 ] && pass "the coding claim refuses the foundation, writing nothing" || fail "claim-fc: $(cat "$F/claim-fc.err")"; }
 host claim-c run-c .shared/scripts/sprint-claim.ts -i kind=foundation && fail "the foundation's claim took a coding sprint" || {
-  grep -q "which bdd-ship builds, not bdd-foundation" "$F/claim-c.err" && [ "$(writes claim-c)" = 0 ] && pass "the foundation's claim refuses a coding sprint, writing nothing" || fail "claim-c: $(cat "$F/claim-c.err")"; }
+  grep -q "which bdd-sprint-ship builds, not bdd-foundation-ship" "$F/claim-c.err" && [ "$(writes claim-c)" = 0 ] && pass "the foundation's claim refuses a coding sprint, writing nothing" || fail "claim-c: $(cat "$F/claim-c.err")"; }
 host claim-t run-f-token .shared/scripts/sprint-claim.ts -i kind=foundation -e VERCEL_TOKEN=a-stand-in && fail "a run holding the token claimed" || {
   grep -q "VERCEL_TOKEN in its environment" "$F/claim-t.err" && pass "a run whose environment holds the deploy token is refused" || fail "claim-t: $(cat "$F/claim-t.err")"; }
 host labels-c run-c .shared/scripts/sprint-labels.ts -i kind=foundation && [ "$(writes labels-c)" = 0 ] \
@@ -268,12 +268,12 @@ snapshot__report: {passed: true, head: "2222222222222222222222222222222222222222
 merge: {outcome: merged, number: 4, pr: 5, url: u, commit: "3333333333333333333333333333333333333333"}
 labels: {open: false, labels: []}
 EOF
-dry f-pass bdd-foundation "$S0"
+dry f-pass bdd-foundation-ship "$S0"
 sed -e 's/^target: {deploy: true}/target: {deploy: false}/' -e 's/kind: foundation, deploy: true}/kind: foundation, deploy: false}/' "$S0" > "$FAKE_ROOT/stubs-nodeploy.yaml"
-dry f-nodeploy bdd-foundation "$FAKE_ROOT/stubs-nodeploy.yaml"
+dry f-nodeploy bdd-foundation-ship "$FAKE_ROOT/stubs-nodeploy.yaml"
 # A stopped snapshot: its report fails (here an answer outside its schema), so nothing merges.
 sed -e 's/^snapshot__report: .*/snapshot__report: {passed: "no"}/' "$S0" > "$FAKE_ROOT/stubs-stop.yaml"
-dry f-stop bdd-foundation "$FAKE_ROOT/stubs-stop.yaml"
+dry f-stop bdd-foundation-ship "$FAKE_ROOT/stubs-stop.yaml"
 cat > "$FAKE_ROOT/stubs-ship.yaml" <<'EOF'
 claim: {number: 6, url: "https://github.com/acme/shop/issues/6", repo: github.com/acme/shop, title: Home, product: 1, features: [home], kind: coding, base: "1111111111111111111111111111111111111111", deltas: [], files: [a]}
 pack: {engineering: e, tests_format: t, validate: v, publish: p}
@@ -296,7 +296,7 @@ labels: {open: false, labels: []}
 owner_answer: {answer: ""}
 build_answer: {answer: ""}
 EOF
-dry ship bdd-ship "$FAKE_ROOT/stubs-ship.yaml"
+dry ship bdd-sprint-ship "$FAKE_ROOT/stubs-ship.yaml"
 judge "$FAKE_ROOT" <<'PY'
 import json, os, sys
 r = sys.argv[1]
@@ -318,7 +318,7 @@ def ran(s, n):
 d = load("f-pass")
 if d:
     s, o = states(d), order(d)
-    print("ok   bdd-foundation reaches `merged`" if d["outcome"] == "completed" and d["completedOutcome"] == "merged" else f"FAIL f-pass {d['outcome']} {d.get('completedOutcome')} {d.get('nodeFailures')}")
+    print("ok   bdd-foundation-ship reaches `merged`" if d["outcome"] == "completed" and d["completedOutcome"] == "merged" else f"FAIL f-pass {d['outcome']} {d.get('completedOutcome')} {d.get('nodeFailures')}")
     seq = ["claim", "forms", "commit_architecture", "open_pr", "provision", "deploy_note", "write", "check", "commit_foundation",
            "decide", "freeze_deploy", "snapshot__target", "snapshot__reserve", "snapshot__provision", "begin", "local", "remote",
            "snapshot__cutover", "snapshot__evidence", "snapshot__publish", "snapshot__report", "merge", "labels"]
@@ -343,7 +343,7 @@ if d:
     o = order(d)
     ok = d["completedOutcome"] == "merged" and "snapshot__report" in o and "merge" in o and o.index("snapshot__report") < o.index("merge") \
         and o.index("decide") < o.index("snapshot__target")
-    print("ok   bdd-ship: the delivery, then the snapshot, then the merge" if ok else f"FAIL ship {d['outcome']} {d.get('completedOutcome')} {d.get('nodeFailures')}")
+    print("ok   bdd-sprint-ship: the delivery, then the snapshot, then the merge" if ok else f"FAIL ship {d['outcome']} {d.get('completedOutcome')} {d.get('nodeFailures')}")
 PY
 
 # The loops' ends (a dry run without code does not run them): each loop ends only on a pass.
@@ -353,7 +353,7 @@ pack = sys.argv[1]
 def until(path, group):
     doc = yaml.safe_load(open(f"{pack}/{path}"))
     return next(n for n in doc["nodes"] if n["id"] == group)["loop_group"]["until_bash"]
-cases = [("bdd-foundation/bdd-foundation.yaml", "author", "$check.output.verdict"),
+cases = [("bdd-foundation-ship/bdd-foundation.yaml", "author", "$check.output.verdict"),
          ("bdd-snapshot/bdd-snapshot.yaml", "attempts", "$remote.output.verdict")]
 for path, group, ref in cases:
     body = until(path, group)

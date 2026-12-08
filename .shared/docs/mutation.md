@@ -3,7 +3,7 @@
 Once the code of a sprint is written and its UI tests pass, realistic mistakes are put into
 that real code to find where the tests are weak. It runs once per sprint, inside the
 delivery, after the implementation and before the review (`bdd-mutate`, included by
-`archon-deliver` when `bdd-ship` asks for it). A mistake the tests let through (a surviving
+`archon-deliver` when `bdd-sprint-ship` asks for it). A mistake the tests let through (a surviving
 mutant) is a finding for the test writer: it never becomes a question for the owner or the
 architect, and no verdict blocks the delivery by itself. A stage of the step that cannot run
 at all (the app does not start, the tests do not run on the code as it is, the instrumenter

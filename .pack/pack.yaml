@@ -87,18 +87,18 @@ bindings:
       outcome: filed
       linked: { kind: part_of, holder: from, items: /start }
   # A sprint's requirements are ready: build it, on the same sprint item. The outcome says
-  # which kind it is, so exactly one build starts: `ready` (a coding sprint) starts bdd-ship,
-  # `foundation` (the foundation, a sprint with no feature) starts bdd-foundation.
+  # which kind it is, so exactly one build starts: `ready` (a coding sprint) starts bdd-sprint-ship,
+  # `foundation` (the foundation, a sprint with no feature) starts bdd-foundation-ship.
   bdd-ship-after-sprint-requirements:
-    workflow: bdd-ship
-    resource: bdd-ship
+    workflow: bdd-sprint-ship
+    resource: bdd-sprint-ship
     overlap: queue
     run_ended:
       workflow: bdd-sprint-requirements
       outcome: ready
   bdd-foundation-after-sprint-requirements:
-    workflow: bdd-foundation
-    resource: bdd-foundation
+    workflow: bdd-foundation-ship
+    resource: bdd-foundation-ship
     overlap: queue
     run_ended:
       workflow: bdd-sprint-requirements
@@ -109,7 +109,7 @@ bindings:
     resource: bdd-split
     overlap: queue
     run_ended:
-      workflow: bdd-ship
+      workflow: bdd-sprint-ship
       outcome: merged
       linked: { kind: part_of, holder: to }
   bdd-split-after-foundation:
@@ -117,6 +117,6 @@ bindings:
     resource: bdd-split
     overlap: queue
     run_ended:
-      workflow: bdd-foundation
+      workflow: bdd-foundation-ship
       outcome: merged
       linked: { kind: part_of, holder: to }

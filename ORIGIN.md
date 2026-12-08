@@ -18,7 +18,7 @@ Changed from the original:
   tool" section replaced by the project's own Playwright), review-lens.md and rulings.md
   (the bdd lines appended);
 - deliver/commands/ci.md names the bdd gates as the full validation under `ci: none`;
-  implement/commands/implement.md, plan/commands/plan.md, simplify/commands/simplify.md and
+  archon-implement/commands/implement.md, plan/commands/plan.md, simplify/commands/simplify.md and
   review/commands/review-{code,docs,errors,seams,synthesize,tests}.md name the bdd pack's
   engineering.md beside the project's;
 - review/archon-review.yaml: the three verifiers (verify-1..3) name their own alias first,

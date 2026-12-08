@@ -1,4 +1,4 @@
-name: bdd-ship
+name: bdd-sprint-ship
 description: |
   The bdd package's delivery of one sprint, in BDD order: requirements, then UI tests,
   then code. A script claims the sprint issue and unpacks what it carries; the pack's
@@ -17,7 +17,7 @@ description: |
   Use when: bdd-sprint-requirements ends `ready` on the sprint (a run-ended binding on the
   sprint item), after it gathered the sprint's architecture and requirements.
   NOT for: running by hand on an issue that is no sprint, or on the foundation sprint (no
-  feature: bdd-foundation builds it; the claim refuses it).
+  feature: bdd-foundation-ship builds it; the claim refuses it).
 
 inputs:
   number:

@@ -7,7 +7,7 @@
 #   - the red check tells a check from the rest: a test failing on the harness, a server error, a
 #     runner that reports an error or exits otherwise, an app not well after the tests;
 #   - a broken base with a working branch fails the foundation check (launch.py base, and
-#     bdd-ship's foundation_check node as Archon runs it); a base without docs/foundation.json
+#     bdd-sprint-ship's foundation_check node as Archon runs it); a base without docs/foundation.json
 #     fails it; a working base passes it, in a checkout apart that is removed after;
 #   - a stale image is never tested: an image not built from this tree fails the start; a changed
 #     tree gets a key of its own, which the app it builds answers;
@@ -240,7 +240,7 @@ out="$(cd "$d2" && python3 "$G/launch.py" base --base HEAD --no-tailscale 2>&1)"
 [ "$rc" = 1 ] && echo "$out" | grep -q "has no docs/foundation.json" && [ "$(left)" = empty ] \
   && pass "a base without docs/foundation.json fails the foundation check before anything starts" || fail "unfounded base: $rc $out"
 
-# 4b. bdd-ship's foundation_check and provision_request nodes, their bodies as Archon runs them
+# 4b. bdd-sprint-ship's foundation_check and provision_request nodes, their bodies as Archon runs them
 #     ($PACK_DIR the pack, $ARTIFACTS_DIR the run's, its base/ folder the claim's), in the sprint's
 #     checkout as the node meets it: cut from main (the commit the sprint is pinned to), the
 #     sprint's deltas merged but not committed. Main broken and the working tree repaired: the

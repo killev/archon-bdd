@@ -6,16 +6,16 @@ description: |
   feature of the product is built on (the architect sees the scopes of all of them); a
   coding sprint settles only what docs/architecture/ on the default branch does not decide
   yet for its one to three features (asking nothing when it decides everything), then one
-  bdd-requirements-feature child run per feature, with the product owner, each holding the
+  bdd-interview-feature child run per feature, with the product owner, each holding the
   product's rules (docs/requirements/plan/rules.md). The run saves into the sprint ticket as
   it goes and continues what an earlier run saved. A last script check refuses files that
   do not pass the gates; a script publishes what the run changed against the default branch
   into the sprint ticket, in the form the build takes. Ends `ready` for a coding sprint (a
-  run-ended binding starts bdd-ship on it) or `foundation` (one starts bdd-foundation).
+  run-ended binding starts bdd-sprint-ship on it) or `foundation` (one starts bdd-foundation-ship).
 
   Use when: bdd-split ends `filed` (run-ended binding, on the sprint's item).
-  NOT for: the product's split into features (bdd-requirements), or building (bdd-ship,
-  bdd-foundation).
+  NOT for: the product's split into features (bdd-requirements), or building (bdd-sprint-ship,
+  bdd-foundation-ship).
 
 inputs:
   number:
@@ -111,7 +111,7 @@ nodes:
   - id: architecture
     depends_on: [scopes]
     when: "$restore.output.architecture != 'true'"
-    include: bdd-architecture
+    include: bdd-interview-architecture
     with:
       features: { from: "$scopes.output.text" }
       number: { from: "$facts.output.number" }
@@ -152,7 +152,7 @@ nodes:
   - id: features_each
     depends_on: [restore, todo, save_architecture]
     trigger_rule: none_failed_min_one_success
-    workflow: bdd-requirements-feature
+    workflow: bdd-interview-feature
     isolation: inherit
     with:
       number: { from: "$facts.output.number" }

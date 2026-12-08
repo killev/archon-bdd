@@ -6,7 +6,7 @@
  * The foundation carries no feature: only the architecture and the product's files. The
  * manifest is then complete with the stage `requirements`; the outcome, `ready` for a coding
  * sprint and `foundation` for the foundation, picks which build a run-ended binding starts on
- * this sprint (bdd-ship or bdd-foundation), never both. Run again after it published (a run
+ * this sprint (bdd-sprint-ship or bdd-foundation-ship), never both. Run again after it published (a run
  * stopped before its outcome was recorded), it publishes the same and ends the same.
  */
 

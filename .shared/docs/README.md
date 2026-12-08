@@ -7,20 +7,20 @@ They are technology-neutral: nothing here names a language, framework or product
 | Workflow | Started by | Does | Ends with (outcome) |
 |---|---|---|---|
 | `bdd-requirements` | the label `bdd-requirements` on an issue holding the brief | level 1, once per product and short: learns what the brief points to (product.parts.md) and splits the product into features by the split principles below, with the rules every feature holds (plan/rules.md), the product owner approving the list; writes them into that issue (the product ticket). No architecture, no feature's requirements | `ready` |
-| `bdd-split` | `bdd-requirements` ending `ready`, or a `bdd-ship` or `bdd-foundation` it filed ending `merged` | the router: files **only the next** sprint ticket: the foundation, a sprint with no feature, while the default branch lacks `docs/foundation.json`; then coding sprints of up to three features in the list's order whose dependencies are delivered or earlier in the sprint; fails, saying why on the product ticket, when a sprint is already open (one it filed only in part is finished instead) | `filed`, `complete` |
+| `bdd-split` | `bdd-requirements` ending `ready`, or a `bdd-sprint-ship` or `bdd-foundation-ship` it filed ending `merged` | the router: files **only the next** sprint ticket: the foundation, a sprint with no feature, while the default branch lacks `docs/foundation.json`; then coding sprints of up to three features in the list's order whose dependencies are delivered or earlier in the sprint; fails, saying why on the product ticket, when a sprint is already open (one it filed only in part is finished instead) | `filed`, `complete` |
 | `bdd-sprint-requirements` | the `bdd-split` run that filed its ticket | level 2, just before the sprint is built: the architecture the sprint needs with the architect (for the foundation the whole architecture, the architect seeing every feature's scope; later only what `docs/architecture/` on the default branch does not decide, no interview when nothing is open), then each feature's requirements with the product owner (none for the foundation); publishes what it changed against the default branch into the sprint ticket | `ready` (a coding sprint), `foundation` |
-| `bdd-ship` | the `bdd-sprint-requirements` run of a coding sprint ending `ready` | triage, apply the ticket's deltas to `docs/`, tests, code, simplify, review, merge; its claim refuses the foundation | `merged`, `blocked` |
-| `bdd-foundation` | the `bdd-sprint-requirements` run of the foundation ending `foundation` | the foundation's build: the architecture applied and committed first (`docs/foundation.json`, frozen but for what the foundation writes before its seal), the draft pull request, the test environment provisioned, an author loop (at most three rounds: an agent writes the running skeleton, a script runs the launch check and every gate, then rehearses on the test environment through the pack's provider operations), the delivery's review and validation, the seal (`freeze_deploy`), the snapshot, merge | `merged` |
-| `bdd-snapshot` | included by `bdd-ship` and `bdd-foundation` before their merge (a building block) | the sprint's head kept running on this machine and deployed to the test environment, both serving exactly it with the content loaded, before the merge: at most three attempts (the deploy and two reviewed repairs of the deploy files); a failure classified (build, revision, seed, probe: repaired; auth, quota, outage, token: the run stops); the reason on the issue; the previous copy keeps serving until the cutover; the evidence the merge requires | (its `report`) |
+| `bdd-sprint-ship` | the `bdd-sprint-requirements` run of a coding sprint ending `ready` | triage, apply the ticket's deltas to `docs/`, tests, code, simplify, review, merge; its claim refuses the foundation | `merged`, `blocked` |
+| `bdd-foundation-ship` | the `bdd-sprint-requirements` run of the foundation ending `foundation` | the foundation's build: the architecture applied and committed first (`docs/foundation.json`, frozen but for what the foundation writes before its seal), the draft pull request, the test environment provisioned, an author loop (at most three rounds: an agent writes the running skeleton, a script runs the launch check and every gate, then rehearses on the test environment through the pack's provider operations), the delivery's review and validation, the seal (`freeze_deploy`), the snapshot, merge | `merged` |
+| `bdd-snapshot` | included by `bdd-sprint-ship` and `bdd-foundation-ship` before their merge (a building block) | the sprint's head kept running on this machine and deployed to the test environment, both serving exactly it with the content loaded, before the merge: at most three attempts (the deploy and two reviewed repairs of the deploy files); a failure classified (build, revision, seed, probe: repaired; auth, quota, outage, token: the run stops); the reason on the issue; the previous copy keeps serving until the cutover; the evidence the merge requires | (its `report`) |
 
-Internal blocks, never started by hand: `bdd-architecture` (included by
-`bdd-sprint-requirements`) and `bdd-requirements-feature` (one child run per feature).
+Internal blocks, never started by hand: `bdd-interview-architecture` (included by
+`bdd-sprint-requirements`) and `bdd-interview-feature` (one child run per feature).
 
 The chain closes through Archon's run-ended bindings on linked items: a sprint ticket's
 item is `part_of` the product ticket's item; `bdd-split` ending `filed` starts
-`bdd-sprint-requirements` on the sprint item; that ending `ready` starts `bdd-ship` on the
-same item, and ending `foundation` starts `bdd-foundation` there instead (an outcome starts
-exactly one build); `bdd-ship` or `bdd-foundation` ending `merged` starts `bdd-split` on the
+`bdd-sprint-requirements` on the sprint item; that ending `ready` starts `bdd-sprint-ship` on the
+same item, and ending `foundation` starts `bdd-foundation-ship` there instead (an outcome starts
+exactly one build); `bdd-sprint-ship` or `bdd-foundation-ship` ending `merged` starts `bdd-split` on the
 product item. Sprints go one after another: the next sprint's requirements are gathered
 after the previous one merged. The chain stops when `bdd-split` ends `complete` (no feature
 left) or a sprint does not merge.
@@ -36,8 +36,8 @@ while the default branch lacks that file `bdd-split` files the foundation. A **c
 sprint carries one to three features (`<!-- bdd:sprint <product> <feature>+<feature> -->`;
 a marker filed before the two kinds existed reads as coding). The first feature is the
 first page a visitor sees working, built on the foundation. One parser reads the marker
-(`.bdd/tickets.ts`, `sprintMarker`); `bdd-ship`'s claim refuses the foundation, and
-`bdd-foundation`'s claim refuses a coding sprint (one shared claim, `.shared/scripts/sprint-claim.ts`, with the kind each build takes).
+(`.bdd/tickets.ts`, `sprintMarker`); `bdd-sprint-ship`'s claim refuses the foundation, and
+`bdd-foundation-ship`'s claim refuses a coding sprint (one shared claim, `.shared/scripts/sprint-claim.ts`, with the kind each build takes).
 
 ### Splitting into features (bdd-requirements)
 
@@ -167,9 +167,9 @@ paused at a question is stopped with `archon workflow abandon`, not `cancel`.
 | `bdd-ready-for-split` | product ticket | a sprint is owed |
 | `bdd-in-delivery` | product ticket | a sprint is open |
 | `bdd-sprint` | sprint ticket | the ticket is a sprint ticket |
-| `bdd-sprint-active` | sprint ticket | `bdd-ship` is working on it |
+| `bdd-sprint-active` | sprint ticket | `bdd-sprint-ship` is working on it |
 | `bdd-sprint-blocked` | sprint ticket | the sprint stopped; its comment says why |
-| `bdd-foundation` | sprint ticket | the foundation sprint (no feature; `bdd-foundation` builds it) |
+| `bdd-foundation-ship` | sprint ticket | the foundation sprint (no feature; `bdd-foundation-ship` builds it) |
 
 Labels are state for people, derived from the facts by each workflow's last node; they
 start nothing except `bdd-requirements`.
@@ -209,14 +209,14 @@ Model aliases are set on the install (`archon ai alias set`), all of them (the d
 | `@bdd-fast` | Claude Sonnet | `medium` | picking the lenses (`route`), grouping their questions (`group`) |
 | `@bdd-merger` | Claude Sonnet | `medium` | merges a ticket's deltas into `docs/` |
 | `@bdd-checker` | Codex | `medium` | reviews everything `@bdd-writer` wrote; looks at the reference for the examples marked `on_reference` (the source check) |
-| `@review-tests` | Codex | `medium` in `bdd-ship`'s `review_tests`; `@reviewer`, then `medium`, in the delivery's tests lens | the pack's tests review and the delivery's tests lens |
+| `@review-tests` | Codex | `medium` in `bdd-sprint-ship`'s `review_tests`; `@reviewer`, then `medium`, in the delivery's tests lens | the pack's tests review and the delivery's tests lens |
 
 A workflow names each alias in a list ending in its fallback tier (`['@bdd-checker', medium]`),
 as an installed pack must. The tier is the install's (`tiers:`, else the built-in tier of its
 default provider), so the rule that the checker is the other provider holds only when these
 aliases are defined, and a misspelt alias falls back silently.
 
-The delivery in `bdd-ship` (Archon's SDLC blocks) names its own aliases: `@implementer`,
+The delivery in `bdd-sprint-ship` (Archon's SDLC blocks) names its own aliases: `@implementer`,
 `@planner`, `@investigator`, `@triage`, `@reviewer`, `@review-code`, `@review-route`,
 `@review-seams`, `@review-errors`, `@review-docs`, `@review-ux`, `@review-simplify`,
 `@settle-threads`, `@ci`, `@pr-prepare`, `@update-pr-body`. Undefined, each falls back to its tier,

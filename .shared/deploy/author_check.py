@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""bdd-foundation's author check: what the author wrote this round, judged by scripts.
+"""bdd-foundation-ship's author check: what the author wrote this round, judged by scripts.
 
   author_check.py --repo R --pr N --base B [--out <file>]
 

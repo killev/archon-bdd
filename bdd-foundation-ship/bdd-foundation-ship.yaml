@@ -1,4 +1,4 @@
-name: bdd-foundation
+name: bdd-foundation-ship
 description: |
   The bdd package's build of the foundation sprint, a product's first, with no feature: the
   architecture the sprint carries, applied and committed first, then the running skeleton
@@ -18,7 +18,7 @@ description: |
 
   Use when: bdd-sprint-requirements ends `foundation` on the sprint (a run-ended binding on
   the sprint item).
-  NOT for: a coding sprint (bdd-ship builds those; the claim refuses one).
+  NOT for: a coding sprint (bdd-sprint-ship builds those; the claim refuses one).
 
 inputs:
   number:

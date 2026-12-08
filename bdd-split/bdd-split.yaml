@@ -5,9 +5,9 @@ description: |
   as it is on the remote now ($PACK_DIR/.shared/gates/sprint.py, by script alone). Two kinds
   of sprint: while the default branch lacks docs/foundation.json, the next sprint is the
   foundation, a sprint with no feature (the architecture, and the running, deployed
-  skeleton every feature is built on; bdd-foundation builds it); after it, a coding sprint of
+  skeleton every feature is built on; bdd-foundation-ship builds it); after it, a coding sprint of
   up to three features in the order of the feature list whose dependencies are delivered or
-  come earlier in the same sprint (bdd-ship builds it). The first feature is the first page
+  come earlier in the same sprint (bdd-sprint-ship builds it). The first feature is the first page
   a visitor sees working, built on the foundation. The sprint issue carries the product's
   files the default branch lacks; its marker names its kind and features. It is linked as
   part of the product, and its run-ended binding starts bdd-sprint-requirements on it, which
@@ -16,7 +16,7 @@ description: |
   this router filed only in part (a run stopped half way) is finished instead. Ends `filed`
   or `complete`.
 
-  Use when: bdd-requirements ends `ready`, or bdd-ship or bdd-foundation ends `merged`
+  Use when: bdd-requirements ends `ready`, or bdd-sprint-ship or bdd-foundation-ship ends `merged`
   (run-ended bindings).
   NOT for: running by hand on a product whose sprint is open.
 

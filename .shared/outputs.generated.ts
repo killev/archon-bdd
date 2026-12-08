@@ -330,7 +330,7 @@ export interface WorkflowOutputs {
       readonly published: boolean;
     };
   };
-  'bdd-architecture': {
+  'bdd-interview-architecture': {
     baseline: {
       readonly rounds: number;
       readonly catalogue: boolean;
@@ -419,7 +419,7 @@ export interface WorkflowOutputs {
       readonly notes: number;
     };
   };
-  'bdd-foundation': {
+  'bdd-foundation-ship': {
     claim: {
       readonly number: number;
       readonly url: string;
@@ -556,7 +556,7 @@ export interface WorkflowOutputs {
       readonly features: number;
     };
   };
-  'bdd-requirements-feature': {
+  'bdd-interview-feature': {
     baseline: {
       readonly rounds: number;
       readonly briefed: boolean;
@@ -670,7 +670,7 @@ export interface WorkflowOutputs {
       readonly questions_open: number;
     };
   };
-  'bdd-ship': {
+  'bdd-sprint-ship': {
     claim: {
       readonly number: number;
       readonly url: string;
@@ -1031,12 +1031,12 @@ export const OUTPUT_ENUMS = {
       'report.path': ['triage.md'],
     },
   },
-  'bdd-architecture': {
+  'bdd-interview-architecture': {
     review: {
       'findings[].fix_by': ['writer', 'architect'],
     },
   },
-  'bdd-foundation': {
+  'bdd-foundation-ship': {
     claim: {
       kind: ['foundation'],
     },
@@ -1055,7 +1055,7 @@ export const OUTPUT_ENUMS = {
       outcome: ['ready'],
     },
   },
-  'bdd-requirements-feature': {
+  'bdd-interview-feature': {
     reference: {
       kind: ['url', 'local', 'none'],
     },
@@ -1066,7 +1066,7 @@ export const OUTPUT_ENUMS = {
       'examples[].verdict': ['holds', 'differs', 'not_seen'],
     },
   },
-  'bdd-ship': {
+  'bdd-sprint-ship': {
     claim: {
       kind: ['coding'],
     },

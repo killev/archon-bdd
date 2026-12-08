@@ -79,8 +79,8 @@ export interface Section {
 
 /**
  * The two kinds of sprint (the pack's .shared/docs/README.md, "Two kinds of sprint"): the
- * `foundation`, a product's first, carries no feature (bdd-foundation builds it); a `coding`
- * sprint carries one to three features (bdd-ship builds it).
+ * `foundation`, a product's first, carries no feature (bdd-foundation-ship builds it); a `coding`
+ * sprint carries one to three features (bdd-sprint-ship builds it).
  */
 export type SprintKind = 'foundation' | 'coding';
 

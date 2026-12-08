@@ -30,7 +30,7 @@ find it there: nothing is deployed, staged or committed twice, and the attempts'
                                                  copies answer HEAD
   snapshot.py shown    --repo R --pr N           (the merge) the evidence recorded, or null
   snapshot.py release  --repo R --pr N           (the merge) the reservation released
-  snapshot.py rehearse --repo R --pr N           (bdd-foundation's author loop) the working tree as
+  snapshot.py rehearse --repo R --pr N           (bdd-foundation-ship's author loop) the working tree as
                                                  a candidate commit, deployed, revision, seed, probes
 
 The run is $WORKFLOW_ID. One JSON document on stdout; exit 0 when the step did its part, 1 when it

@@ -1,4 +1,4 @@
-name: bdd-architecture
+name: bdd-interview-architecture
 description: |
   bdd-sprint-requirements' architecture block, included once per sprint before its features'
   requirements are written: the foundation sprint writes the architecture, a later sprint
@@ -459,7 +459,7 @@ nodes:
     trigger_rule: none_failed_min_one_success
     when: "$baseline.output.interviewed != 'true' && $asks.output != '0'"
     loop_group:
-      # The same loop as bdd-requirements-feature's interview: done when nothing is left
+      # The same loop as bdd-interview-feature's interview: done when nothing is left
       # to ask the architect and the review found nothing, or after three rounds of
       # writer and review that asked the architect nothing, whatever the review still
       # says. A round that asks does not count: its answer is applied in the next one,

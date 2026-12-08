@@ -3,11 +3,11 @@
  *
  * A sprint is one issue whose body begins with its marker (.bdd/tickets.ts, `sprintMarker`):
  * `<!-- bdd:sprint <product> @foundation -->` for the foundation, a sprint with no feature
- * (bdd-foundation builds it), `<!-- bdd:sprint <product> <feature>+<feature> -->` for a coding
- * sprint (bdd-ship builds it). The forge recovers the issue by its marker, so a rerun finishes
+ * (bdd-foundation-ship builds it), `<!-- bdd:sprint <product> <feature>+<feature> -->` for a coding
+ * sprint (bdd-sprint-ship builds it). The forge recovers the issue by its marker, so a rerun finishes
  * the one it filed instead of filing a second. It carries the sections sprint.py packed (the
  * product's files the default branch lacks; for a coding sprint its features'), the labels
- * `bdd-sprint` (and `bdd-foundation`), and a `part_of` link from its item to the product's,
+ * `bdd-sprint` (and `bdd-foundation-ship`), and a `part_of` link from its item to the product's,
  * which the run-ended binding follows to start bdd-sprint-requirements on it. The product
  * ticket then reads `bdd-in-delivery`.
  *
@@ -69,12 +69,12 @@ function main(): void {
   const body = foundation
     ? [
         marker,
-        `Part of #${product.number}. The foundation sprint: no feature. bdd-foundation builds it.`,
+        `Part of #${product.number}. The foundation sprint: no feature. bdd-foundation-ship builds it.`,
         'It brings the architecture, the rules of `.alint.yml`, the language linter\'s configuration and how the app starts, stops and resets, and builds the running skeleton every feature is built on: every service the architecture names, the framework installed in an empty configuration, the deploy scripts, deployed. No page of a feature: the first feature, the first page a visitor sees working, is the next sprint, built on it.',
       ].join('\n\n')
     : [
         marker,
-        `Part of #${product.number}. bdd-ship delivers it: requirements, then UI tests, then code.`,
+        `Part of #${product.number}. bdd-sprint-ship delivers it: requirements, then UI tests, then code.`,
         `Features: ${quoted(choice.features)}.`,
       ].join('\n\n');
   // The links and the outcome need the product's item: without one nothing would start the

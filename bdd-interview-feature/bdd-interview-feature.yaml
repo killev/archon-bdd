@@ -1,4 +1,4 @@
-name: bdd-requirements-feature
+name: bdd-interview-feature
 description: |
   One feature's requirements, gathered with the product owner: a building block of
   bdd-requirements, started once per approved feature (a `workflow:` fan-out child in the

@@ -1,7 +1,7 @@
 name: bdd-snapshot
 description: |
   A building block, not for a run of its own: the snapshot both build workflows of the bdd
-  pack (bdd-ship, bdd-foundation) include right before their merge. The sprint's reviewed and
+  pack (bdd-sprint-ship, bdd-foundation-ship) include right before their merge. The sprint's reviewed and
   published head is kept running on this machine and deployed to the product's test
   environment; both must serve exactly that commit, with the content loaded and every probe
   passing, before the merge may go on.

@@ -1,7 +1,7 @@
 /**
  * Claim the sprint this run is on and unpack what its ticket carries. Shared by both build
  * workflows: `kind` (input) is the kind of sprint the calling workflow builds, `coding`
- * (bdd-ship) or `foundation` (bdd-foundation); a ticket of the other kind is refused before
+ * (bdd-sprint-ship) or `foundation` (bdd-foundation-ship); a ticket of the other kind is refused before
  * anything is written.
  *
  * Refuses a closed sprint, one with nothing in it, one whose requirements are not published yet,
@@ -24,7 +24,7 @@ import { viewIssue } from '../issue.ts';
 import { ensureLabels, setLabels } from '../../.bdd/labels.ts';
 import { checkoutPath, manifestFull, read, sprintMarker, thisIssue } from '../../.bdd/tickets.ts';
 
-const BUILDER = { coding: 'bdd-ship', foundation: 'bdd-foundation' } as const;
+const BUILDER = { coding: 'bdd-sprint-ship', foundation: 'bdd-foundation-ship' } as const;
 
 /** The deploy token's name, never read here but to refuse a run that has it in its environment. */
 const TOKEN_NAME = ['VERCEL', 'TOKEN'].join('_');

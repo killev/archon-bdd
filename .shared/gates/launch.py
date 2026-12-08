@@ -33,7 +33,7 @@ commit it should.
       and every deploy.probes passes. No credential is read or sent.
   launch.py base [--base <ref>] [--no-tailscale] [--record <file>]
       A coding sprint is built on a working foundation: the pinned base (--base, else $BASE, else
-      the merge base of HEAD with origin/HEAD, origin/main or main; bdd-ship passes the commit its
+      the merge base of HEAD with origin/HEAD, origin/main or main; bdd-sprint-ship passes the commit its
       checkout was cut from) holds docs/foundation.json (a regular file, a JSON object),
       and `launch.py local` passes on it, in a checkout of exactly that commit apart from this one
       (a temporary git worktree in a root of safe.py's, removed after), never in this tree, which
@@ -422,7 +422,7 @@ def base(args):
     meta = listed.split("\t")[0].split()
     if not meta or meta[:2] != ["100644", "blob"]:
         print(f"FAIL the base {b[:12]} has no docs/foundation.json (a regular file): a coding sprint is built "
-              "on a delivered foundation (bdd-foundation builds it first)")
+              "on a delivered foundation (bdd-foundation-ship builds it first)")
         print("launch base: FAIL")
         return 1
     try:

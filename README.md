@@ -19,13 +19,13 @@ code.
 | Workflow | Started by | Does | Ends |
 |---|---|---|---|
 | `bdd-requirements` | the label `bdd-requirements` on an issue holding the brief | once per product, short: learns what the brief points to and splits the product into features (and the rules every feature holds) with the product owner, published into that issue | `ready` |
-| `bdd-split` | `bdd-requirements` ending `ready`, or a sprint's `bdd-ship` or `bdd-foundation` ending `merged` | the router: files only the next sprint issue (first the foundation, a sprint with no feature; then up to three features a sprint, the first being the first page a visitor sees working, built on it) | `filed`, `complete` |
+| `bdd-split` | `bdd-requirements` ending `ready`, or a sprint's `bdd-sprint-ship` or `bdd-foundation-ship` ending `merged` | the router: files only the next sprint issue (first the foundation, a sprint with no feature; then up to three features a sprint, the first being the first page a visitor sees working, built on it) | `filed`, `complete` |
 | `bdd-sprint-requirements` | the `bdd-split` run that filed the sprint | the architecture this sprint needs with the architect, then its features' requirements with the product owner (none for the foundation), published into the sprint issue | `ready` (a coding sprint), `foundation` |
-| `bdd-ship` | the `bdd-sprint-requirements` run of a coding sprint (`ready`) | requirements committed and frozen, UI tests written and reviewed, code built, mutated (the tests strengthened against what they missed), reviewed and validated, merged | `merged` |
-| `bdd-foundation` | the `bdd-sprint-requirements` run of the foundation (`foundation`) | the foundation's build: the architecture committed first, the running skeleton written by an author loop checked by the launch check and rehearsed on the test environment, the delivery's review and validation, the deploy files sealed, the snapshot, the merge | `merged` |
+| `bdd-sprint-ship` | the `bdd-sprint-requirements` run of a coding sprint (`ready`) | requirements committed and frozen, UI tests written and reviewed, code built, mutated (the tests strengthened against what they missed), reviewed and validated, merged | `merged` |
+| `bdd-foundation-ship` | the `bdd-sprint-requirements` run of the foundation (`foundation`) | the foundation's build: the architecture committed first, the running skeleton written by an author loop checked by the launch check and rehearsed on the test environment, the delivery's review and validation, the deploy files sealed, the snapshot, the merge | `merged` |
 | `bdd-validate` | a person | runs the gates on a project's checkout | |
 
-`bdd-requirements-feature` (one child run per feature) and `bdd-architecture` are parts of
+`bdd-interview-feature` (one child run per feature) and `bdd-interview-architecture` are parts of
 `bdd-sprint-requirements`. The package's own specification is
 [.shared/docs/README.md](.shared/docs/README.md); the formats of the requirements, the
 architecture and the tests are beside it, and [engineering.md](.shared/docs/engineering.md)
@@ -56,7 +56,7 @@ aliases:
   "@bdd-checker":  { provider: codex, model: gpt-6.1-sol, effort: medium }
   "@review-tests": { provider: codex, model: gpt-6.1-sol, effort: medium }
   "@bdd-mutator":  { provider: claude, model: opus }   # the mutation step's mistakes (bdd-mutate)
-  # the delivery inside bdd-ship: Claude writes the code, Codex checks it
+  # the delivery inside bdd-sprint-ship: Claude writes the code, Codex checks it
   "@implementer":     { provider: claude, model: opus }
   "@reviewer":        { provider: codex, model: gpt-6.1-sol, effort: medium }
   "@review-code":     { provider: codex, model: gpt-6.1-sol, effort: high }
@@ -78,7 +78,7 @@ default provider (Claude and Codex have built-in tiers; any other default needs 
 fallback keeps the pack running, not its roles: without the aliases the checker may be the
 writer's provider, and a misspelt alias falls back silently.
 
-The delivery inside `bdd-ship`, taken from Archon's SDLC pack, names its own aliases
+The delivery inside `bdd-sprint-ship`, taken from Archon's SDLC pack, names its own aliases
 (`@implementer`, `@planner`, `@reviewer`, `@review-code`, `@review-*`, …). Undefined, they fall
 back to tiers too: on a server whose tiers are Claude, Claude would write the code and Claude
 would check it. The block above pins the writer (`@implementer`) on Claude and puts every node that

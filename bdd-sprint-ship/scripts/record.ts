@@ -45,7 +45,7 @@ function log(answer: string): void {
   const logged: string[] = [];
   for (const feature of features) {
     const path = logPath(role, feature);
-    const marker = `<!-- bdd-ship ${runId()} ${stage} round ${round()} -->`;
+    const marker = `<!-- bdd-sprint-ship ${runId()} ${stage} round ${round()} -->`;
     const text = existsSync(path) ? readFileSync(path, 'utf8') : '';
     if (text.includes(marker)) continue;
     if (text === '') {
@@ -116,5 +116,5 @@ try {
     log(answer);
   }
 } catch (error) {
-  refuse(`bdd-ship record: ${error instanceof Error ? error.message : String(error)}`);
+  refuse(`bdd-sprint-ship record: ${error instanceof Error ? error.message : String(error)}`);
 }

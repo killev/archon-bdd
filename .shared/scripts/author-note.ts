@@ -1,5 +1,5 @@
 /**
- * bdd-foundation: when the author loop ended without a passed check (a stop, or its rounds spent),
+ * bdd-foundation-ship: when the author loop ended without a passed check (a stop, or its rounds spent),
  * its last check's reason goes on the sprint issue (one comment, replaced in place). Reads the
  * check's record ($ARTIFACTS_DIR/author-check.json); a passed loop writes nothing.
  */

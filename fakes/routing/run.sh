@@ -5,7 +5,7 @@
 #   B. the pack's scripts against the fake host (fakes/lib/host.sh): bdd-split files the
 #      foundation, a rerun recovers it, a run stopped between the two links is finished, a
 #      closed sprint is not filed again; bdd-sprint-requirements reads the kind and publishes a
-#      foundation with no feature (`foundation`), twice the same; bdd-ship's claim refuses it;
+#      foundation with no feature (`foundation`), twice the same; bdd-sprint-ship's claim refuses it;
 #   C. Archon's own dry run (the pinned binary, a home of its own): a zero-feature
 #      bdd-sprint-requirements reaches publish through an empty fan-out; each outcome is in
 #      the schema;
@@ -431,18 +431,18 @@ for bad in "rpub-coding-none|[]|coding|a coding sprint with no feature" "rpub-fo
   fi
 done
 
-# B9. bdd-ship's claim refuses the foundation (bdd-foundation builds it), writing nothing.
+# B9. bdd-sprint-ship's claim refuses the foundation (bdd-foundation-ship builds it), writing nothing.
 CC="$FAKE_ROOT/claim-checkout"
 mkdir -p "$CC"
 git -C "$CC" init -q -b main
 cp "$W/state.json" "$W/state-before-claim.json"
 if host claim-f -C "$CC" "${REPO[@]}" -e WORKFLOW_ID=claim-f -e ARTIFACTS_DIR="$W/art-claim" -i kind=coding .shared/scripts/sprint-claim.ts; then
-  fail "bdd-ship claimed the foundation"
+  fail "bdd-sprint-ship claimed the foundation"
 else
-  if grep -q "is the foundation sprint, which bdd-foundation builds, not bdd-ship" "$W/claim-f.err"; then pass "bdd-ship's claim refuses the foundation"; else fail "claim-f: $(cat "$W/claim-f.err")"; fi
+  if grep -q "is the foundation sprint, which bdd-foundation-ship builds, not bdd-sprint-ship" "$W/claim-f.err"; then pass "bdd-sprint-ship's claim refuses the foundation"; else fail "claim-f: $(cat "$W/claim-f.err")"; fi
 fi
 # The run's last node (all_done) then sets the labels: a ticket that is no coding sprint keeps its own.
-if host labels-f -C "$CC" "${REPO[@]}" -e WORKFLOW_ID=claim-f -i kind=coding .shared/scripts/sprint-labels.ts; then pass "bdd-ship's labels node ends on the foundation"; else fail "labels-f: $(cat "$W/labels-f.err")"; fi
+if host labels-f -C "$CC" "${REPO[@]}" -e WORKFLOW_ID=claim-f -i kind=coding .shared/scripts/sprint-labels.ts; then pass "bdd-sprint-ship's labels node ends on the foundation"; else fail "labels-f: $(cat "$W/labels-f.err")"; fi
 judge "$W" "$CC" <<'PY'
 import json, os, sys
 w, cc = sys.argv[1], sys.argv[2]
@@ -574,7 +574,7 @@ choose: {path: complete, features: [], delivered: [home], remaining: [], missing
 publish: {outcome: complete, number: 3, sprint: null, start: []}
 EOF
 dry split-complete bdd-split "$FAKE_ROOT/split-complete.yaml"
-# (bdd-foundation's own graph: fakes/foundation.)
+# (bdd-foundation-ship's own graph: fakes/foundation.)
 judge "$FAKE_ROOT" <<'PY'
 import json, os, sys
 r = sys.argv[1]
@@ -661,21 +661,21 @@ short = {k: sorted(w.split(":")[-1] for w in v) for k, v in starts.items()}
 want = {
     ("bdd-requirements", "ready"): ["bdd-split"],
     ("bdd-split", "filed"): ["bdd-sprint-requirements"],
-    ("bdd-sprint-requirements", "ready"): ["bdd-ship"],
-    ("bdd-sprint-requirements", "foundation"): ["bdd-foundation"],
-    ("bdd-ship", "merged"): ["bdd-split"],
-    ("bdd-foundation", "merged"): ["bdd-split"],
+    ("bdd-sprint-requirements", "ready"): ["bdd-sprint-ship"],
+    ("bdd-sprint-requirements", "foundation"): ["bdd-foundation-ship"],
+    ("bdd-sprint-ship", "merged"): ["bdd-split"],
+    ("bdd-foundation-ship", "merged"): ["bdd-split"],
 }
 print("ok   the chain: " + "; ".join(f"{a} {o} -> {', '.join(w)}" for (a, o), w in sorted(want.items())) if short == want else f"FAIL bindings {short}")
 enum = yaml.safe_load(open(os.path.join(ap, "bdd-sprint-requirements/bdd-sprint-requirements.yaml")))
 pub = next(n for n in enum["nodes"] if n["id"] == "publish")["output_format"]["properties"]["outcome"]["enum"]
 same = links.get(("bdd-sprint-requirements", "foundation")) is None and links.get(("bdd-sprint-requirements", "ready")) is None
 print("ok   both builds start on the sprint's own item (no link followed)" if same else f"FAIL build links {links}")
-want_links = {("bdd-ship", "merged"): {"kind": "part_of", "holder": "to"}, ("bdd-foundation", "merged"): {"kind": "part_of", "holder": "to"},
+want_links = {("bdd-sprint-ship", "merged"): {"kind": "part_of", "holder": "to"}, ("bdd-foundation-ship", "merged"): {"kind": "part_of", "holder": "to"},
               ("bdd-split", "filed"): {"kind": "part_of", "holder": "from", "items": "/start"}}
 got_links = {k: links.get(k) for k in want_links}
 print("ok   bdd-split starts on the product (part_of, holder to) after either build; the requirements on the filed sprint (/start)" if got_links == want_links else f"FAIL links {got_links}")
-builds = {"bdd-ship", "bdd-foundation"}
+builds = {"bdd-sprint-ship", "bdd-foundation-ship"}
 for o in pub:
     got = [w for w in short.get(("bdd-sprint-requirements", o), []) if w in builds]
     print(f"ok   requirements ending {o}: exactly one build starts ({got[0]})" if len(got) == 1 else f"FAIL {o} starts {got}")

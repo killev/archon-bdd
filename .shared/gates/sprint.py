@@ -9,8 +9,8 @@ Run from the root of a checkout of the default branch (as fetched from the remot
 <product_dir> holds the files the product ticket carries, at their repository paths.
 
 Two kinds of sprint: the `foundation`, a product's first, carries no feature (the
-architecture and the running skeleton every feature is built on; bdd-foundation builds it);
-a `coding` sprint carries one to three features (bdd-ship builds it).
+architecture and the running skeleton every feature is built on; bdd-foundation-ship builds it);
+a `coding` sprint carries one to three features (bdd-sprint-ship builds it).
 
 `choose` prints JSON: {path, features, delivered, remaining, missing}.
 - A feature is delivered when its docs/requirements/<feature>.yaml is on the default
@@ -54,7 +54,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from delta import drop, id_list, merge  # noqa: E402  (the one way a delta is applied)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-# Written by the foundation sprint's own merge (bdd-foundation): the foundation is delivered.
+# Written by the foundation sprint's own merge (bdd-foundation-ship): the foundation is delivered.
 FOUNDATION = "docs/foundation.json"
 KINDS = ("foundation", "coding")
 PACKS = ("product", "features")

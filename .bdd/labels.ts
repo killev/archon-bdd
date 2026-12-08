@@ -14,9 +14,9 @@ export const BDD_LABELS: Record<string, { color: string; description: string }> 
   'bdd-ready-for-split': { color: 'fbca04', description: 'A sprint is owed' },
   'bdd-in-delivery': { color: '1d76db', description: 'A sprint is open' },
   'bdd-sprint': { color: 'c5def5', description: 'A sprint ticket' },
-  'bdd-sprint-active': { color: '0052cc', description: 'bdd-ship is working on this sprint' },
+  'bdd-sprint-active': { color: '0052cc', description: 'bdd-sprint-ship is working on this sprint' },
   'bdd-sprint-blocked': { color: 'd93f0b', description: 'The sprint stopped; its comment says why' },
-  'bdd-foundation': { color: 'bfd4f2', description: 'The foundation sprint: no feature; bdd-foundation builds it' },
+  'bdd-foundation': { color: 'bfd4f2', description: 'The foundation sprint: no feature; bdd-foundation-ship builds it' },
 };
 
 export function ensureLabels(repo: QualifiedPr['repo']): void {

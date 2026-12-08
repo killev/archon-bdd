@@ -128,11 +128,11 @@ questions: []
 - **Details no visitor would notice are not rules**, and not questions.
 - **A feature gathered now and built later** says `status: deferred`; the gates hold
   its tests back until the work that builds it sets it `active`.
-- **A sprint starts from its requirements**: `bdd-ship` merges the sprint ticket's
+- **A sprint starts from its requirements**: `bdd-sprint-ship` merges the sprint ticket's
   deltas into `docs/requirements/`, sets its features `active`, and commits them before
   any test is written.
 - **The requirements are gathered with the owner before the build**, by
-  `bdd-requirements` (one `bdd-requirements-feature` run per feature); the build starts
+  `bdd-requirements` (one `bdd-interview-feature` run per feature); the build starts
   from them and never decides for the owner.
 - **An answer given elsewhere counts.** An answer the owner or the architect already gave
   for another feature or the architecture is quoted from that log with `owner_source:

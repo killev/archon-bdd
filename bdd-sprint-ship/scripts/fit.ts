@@ -30,10 +30,10 @@ try {
     ]
       .filter(line => line !== '')
       .join('\n');
-    const why = `bdd-ship stopped before writing anything: triage judged this sprint ${decision.contract}.${detail ? `\n\n${detail}` : ''}`;
+    const why = `bdd-sprint-ship stopped before writing anything: triage judged this sprint ${decision.contract}.${detail ? `\n\n${detail}` : ''}`;
     upsertComment({ kind: 'issue', ref: thisIssue() }, MARKER, `${MARKER}\n\n${why}`);
     refuse(why);
   }
 } catch (error) {
-  refuse(`bdd-ship fit: ${error instanceof Error ? error.message : String(error)}`);
+  refuse(`bdd-sprint-ship fit: ${error instanceof Error ? error.message : String(error)}`);
 }

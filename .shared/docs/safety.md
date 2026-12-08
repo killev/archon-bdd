@@ -193,10 +193,10 @@ and pushes what it left. Git runs there with no hooks and no filesystem monitor.
   4.10; until then the sandbox bounds the command's own files only.
 - **Inline Python in workflow nodes imports the checkout first.** A `python3 -c` or `python3 -`
   started in a checkout puts that checkout at the head of `sys.path`, so a planted `yaml.py`
-  would run on the host. `validate.sh` and `bdd-ship`'s quality-files check now read code.yaml
+  would run on the host. `validate.sh` and `bdd-sprint-ship`'s quality-files check now read code.yaml
   through the pack's own script (`frozen.py lint-value`); the other inline blocks of the
-  workflows (about a dozen: `bdd-architecture`, `bdd-requirements`, `bdd-sprint-requirements`,
-  `bdd-ship`) are still to be moved into pack scripts.
+  workflows (about a dozen: `bdd-interview-architecture`, `bdd-requirements`, `bdd-sprint-requirements`,
+  `bdd-sprint-ship`) are still to be moved into pack scripts.
 - **The history reads today's named files.** `tests.py history` and the clarification's commit
   classify a path as frozen by the files app.yaml names now, not at each commit.
 - **The launch check trusts the Docker daemon's labels.** A product's own Compose file decides
