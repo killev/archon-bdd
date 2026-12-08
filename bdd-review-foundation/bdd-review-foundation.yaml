@@ -256,10 +256,11 @@ nodes:
 
   # Both copies go, whatever happened to the review or the verify step: their own stop, then
   # whatever still carries their label; the records and the apart checkout released.
+  # Runs however the steps before it ended, and reads no output of theirs: a `when:` on a step
+  # that may have failed fails this one too. With no session opened, close says nothing is left.
   - id: skeleton_close
     depends_on: [skeleton_open, review, verify]
     trigger_rule: all_done
-    when: "$pin.output.rerun == true"
     display: { label: "Remove the skeleton's copies" }
     bash: |
       set -euo pipefail
