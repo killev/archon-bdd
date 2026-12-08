@@ -6,13 +6,18 @@
  * `bdd-deliver/texts/first.md` and `again.md`; the task text is `.shared/tasks/<kind>.md`, word for
  * word what the reviewer of the kind is given.
  *
+ * The ids an answer changed come from `bdd-deliver/reopened.json` in the run's artifacts, where
+ * the amendment's check keeps them until a review has read them (the round script takes them
+ * out): a round resumed after its amendment's commit, and the round after one whose validation
+ * failed, still name them. They are handed on to the reviewer as `reopened`.
+ *
  * Bound inputs: round, kind, dir (the round's folder), order (path), repo (<host>/<owner>/<name>),
  * report (the last published report, Markdown; empty when none), validation (the last failing
- * validation's output; empty when the last round's passed), reopened (JSON list of ids an answer
- * changed this round), logged (JSON list of the answer logs this round wrote into).
+ * validation's output; empty when the last round's passed), logged (JSON list of the answer logs
+ * this round wrote into).
  */
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { artifactsDir, emit, input, packDir, refuse } from 'archon:script';
 
@@ -39,8 +44,10 @@ function left(report: string, validation: string, reopened: string[], logged: st
   if (report !== '') {
     parts.push(`- The last review's report is \`${report}\`: its open findings for the writer are yours to fix or decline. Its notes and its list of what is checked elsewhere are not work for you.`);
   }
-  if (reopened.length > 0) {
+  if (reopened.length > 0 && logged.length > 0) {
     parts.push(`- A person answered a question this delivery asked; the answer is in ${logged.map(l => `\`${l}\``).join(', ')}, word for word, and has been applied to the order's files. It changed ${reopened.join(', ')}: build to their text as it now stands.`);
+  } else if (reopened.length > 0) {
+    parts.push(`- An answer earlier in this delivery changed ${reopened.join(', ')}, and no review has read them since: build to their text as it now stands.`);
   } else if (logged.length > 0) {
     parts.push(`- A person answered a question this delivery asked; the answer is in ${logged.map(l => `\`${l}\``).join(', ')}, word for word. It changed no id of the order; where it settles a finding, it is settled.`);
   }
@@ -64,8 +71,11 @@ try {
     writer: join(dir, 'writer.json'),
     threads: join(artifactsDir(), 'threads.json'),
     round: String(round),
-    left: left(input('report').trim(), input('validation').trim(), list(input('reopened')), list(input('logged'))),
+    left: '',
   };
+  const pending = join(artifactsDir(), 'bdd-deliver', 'reopened.json');
+  const reopened = existsSync(pending) ? list(readFileSync(pending, 'utf8')) : [];
+  values.left = left(input('report').trim(), input('validation').trim(), reopened, list(input('logged')));
   if (values.repo === '') throw new Error('no repository to commit to (the input repo)');
   const template = readFileSync(join(TEXTS, round === 1 ? 'first.md' : 'again.md'), 'utf8');
   const work = template.replace(/\{\{(\w+)\}\}/g, (whole, name: string) => {
@@ -74,7 +84,7 @@ try {
     return value;
   });
   writeFileSync(join(dir, 'work.md'), work);
-  emit({ work, writer: values.writer });
+  emit({ work, writer: values.writer, reopened: JSON.stringify(reopened) });
 } catch (error) {
   refuse(`bdd-deliver brief: ${error instanceof Error ? error.message : String(error)}`);
 }

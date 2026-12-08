@@ -7,8 +7,14 @@
  * A missing file reads as three empty lists. A file that is not the agreed shape refuses: the
  * round cannot tell an answer from noise.
  *
+ * Every finding for the writer the last report left open gets an answer for the reviewer: one the
+ * writer did not answer is written as declined with no evidence given, so the reviewer judges it
+ * and the dispute count of plan R2 runs, instead of the finding being raised again unanswered
+ * until the rounds run out. `answered` stays what the writer itself answered.
+ *
  * Bound inputs: writer (the file's path), dir (the round's folder; `answers.md` is written there
- * for the reviewer), before (the checkout when the writer started: `$brief.execution.checkoutStart`).
+ * for the reviewer), before (the checkout when the writer started: `$brief.execution.checkoutStart`),
+ * report_json (the last published report; empty when there is none).
  */
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -53,15 +59,28 @@ try {
   const { answers, conflicts, machine } = read(input('writer'));
   const before = observedCommit('the writer start', JSON.parse(input('before')));
   const changed = nodeStartCommit() !== before;
+  const reportJson = input('report_json').trim();
+  const open =
+    reportJson !== '' && existsSync(reportJson)
+      ? ((JSON.parse(readFileSync(reportJson, 'utf8')) as { findings?: { id: string; for: string }[] }).findings ?? [])
+          .filter(f => f.for === 'writer')
+          .map(f => f.id)
+      : [];
+  const answeredIds = new Set(answers.map(a => a.finding));
+  const unanswered: WriterAnswer[] = open
+    .filter(id => !answeredIds.has(id))
+    .map(id => ({ finding: id, answer: 'declined', evidence: 'No evidence given: the writer did not answer this finding.' }));
+  const all = [...answers, ...unanswered];
   let answersPath = '';
-  if (answers.length > 0) {
+  if (all.length > 0) {
     answersPath = join(input('dir'), 'answers.md');
-    const lines = answers.map(a => `- **${a.finding}**: ${a.answer}. ${a.evidence.trim()}`);
+    const lines = all.map(a => `- **${a.finding}**: ${a.answer}. ${a.evidence.trim()}`);
     writeFileSync(answersPath, `# The writer's answers to the last report\n\n${lines.join('\n')}\n`);
   }
   emit({
     changed,
     answered: answers.length > 0,
+    unanswered: unanswered.map(a => a.finding).join(','),
     answers: answersPath,
     conflicts: JSON.stringify(conflicts),
     machine: JSON.stringify(machine),

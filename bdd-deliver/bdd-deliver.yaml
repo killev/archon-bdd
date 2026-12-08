@@ -133,7 +133,8 @@ nodes:
             $LOOP_PREV.ask.output.text
 
             Make the sprint's files say what the answer decides, and nothing more. The files you
-            may change are the ones the sprint order `$start.output.order` lists under `files`,
+            may change are the ones the sprint order `$start.output.order` lists under `files`
+            with a hash (an entry with `unseal` is code: the writer's, not yours),
             in their formats (bdd pack: `.shared/docs/`, at $PACK_DIR in this run only). For a
             feature sprint (`kind: coding` in the order), a test whose example the answer changed
             is rewritten to check the changed example, and each test you change gets its line in
@@ -159,7 +160,9 @@ nodes:
             set -euo pipefail
             kind=$start.output.kind
             n=$start.output.round
-            python3 "$PACK_DIR/.shared/gates/amend.py" check --kind "$kind" --round "$n"
+            # The ids it changed wait in the run's artifacts until a review has read them.
+            python3 "$PACK_DIR/.shared/gates/amend.py" check --kind "$kind" --round "$n" \
+              --keep "$ARTIFACTS_DIR/bdd-deliver/reopened.json"
           output_format:
             type: object
             properties:
@@ -186,17 +189,16 @@ nodes:
               paths_text: { type: string }
             required: [amended, revision, reopened, paths, paths_text]
 
-        # 5. Saved into the sprint ticket before the commit (C6: save before commit).
+        # 5. Saved into the sprint ticket before the commit (C6: save before commit). The ticket
+        #    stays complete: a new run takes the order as amended.
         - id: save
           depends_on: [reorder]
           when: "$reorder.output.amended == 'true'"
-          script: checkpoint
+          script: save
           runtime: bun
           display: { label: "Save the amendment" }
           with:
-            stage: ""
             paths: "$reorder.output.paths_text"
-            number: ""
 
         # 6. Committed and pushed at once, with the answer's key, which marks it done.
         - id: commit
@@ -230,14 +232,14 @@ nodes:
             repo: "$INPUTS.repo"
             report: "$LOOP_PREV.round.output.report"
             validation: "$LOOP_PREV.round.output.validation_red"
-            reopened: { from: "$reorder.output.reopened", if_skipped: "[]" }
             logged: { from: "$record.output.logged", if_skipped: "[]" }
           output_format:
             type: object
             properties:
               work: { type: string, minLength: 1 }
               writer: { type: string, minLength: 1 }
-            required: [work, writer]
+              reopened: { type: string }
+            required: [work, writer, reopened]
 
         - id: implement
           depends_on: [brief]
@@ -255,6 +257,7 @@ nodes:
             writer: "$brief.output.writer"
             dir: "$start.output.dir"
             before: "$brief.execution.checkoutStart"
+            report_json: "$LOOP_PREV.round.output.report_json"
           output_format:
             type: object
             properties:
@@ -263,7 +266,8 @@ nodes:
               answers: { type: string }
               conflicts: { type: string }
               machine: { type: string }
-            required: [changed, answered, answers, conflicts, machine]
+              unanswered: { type: string }
+            required: [changed, answered, answers, conflicts, machine, unanswered]
 
         # Every commit of the writer is on GitHub before anything reads the change: it commits
         # through publish.py, which pushes at once; a commit left unpushed is pushed here.
@@ -338,7 +342,7 @@ nodes:
             order: "$start.output.order"
             since: "$INPUTS.since"
             answers: "$writer.output.answers"
-            reopened: { from: "$reorder.output.reopened", if_skipped: "[]" }
+            reopened: "$brief.output.reopened"
             pr: "$pr.output"
 
         - id: review_sprint
@@ -350,7 +354,7 @@ nodes:
             order: "$start.output.order"
             since: "$INPUTS.since"
             answers: "$writer.output.answers"
-            reopened: { from: "$reorder.output.reopened", if_skipped: "[]" }
+            reopened: "$brief.output.reopened"
             pr: "$pr.output"
 
         # Review threads are work too, whoever opened them: the writer judged the threads the
@@ -425,7 +429,7 @@ nodes:
         # The round's ending, from its typed results: done, another round, a question, or a
         # technical stop (the script fails the run).
         - id: round
-          depends_on: [start, record, reorder, writer, validate, pr, review_foundation, review_sprint, settle-threads, threads, ready]
+          depends_on: [start, record, brief, writer, validate, pr, review_foundation, review_sprint, settle-threads, threads, ready]
           trigger_rule: none_failed_min_one_success
           script: round
           runtime: bun
@@ -437,7 +441,10 @@ nodes:
             conflicts: "$writer.output.conflicts"
             changed: "$writer.output.changed"
             answered: "$writer.output.answered"
-            amended: { from: "$reorder.output.amended", if_skipped: null }
+            # A round whose answer was recorded is an amending round, also when it is resumed
+            # after the amendment's commit and its later steps are skipped.
+            recorded: { from: "$record.output.key", if_skipped: null }
+            given: "$brief.output.reopened"
             validation_verdict: "$validate.output.verdict"
             validation_reason: "$validate.output.reason"
             validation_output: "$validate.output.output"

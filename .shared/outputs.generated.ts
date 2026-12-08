@@ -362,6 +362,7 @@ export interface WorkflowOutputs {
     brief: {
       readonly work: string;
       readonly writer: string;
+      readonly reopened: string;
     };
     writer: {
       readonly changed: boolean;
@@ -369,6 +370,7 @@ export interface WorkflowOutputs {
       readonly answers: string;
       readonly conflicts: string;
       readonly machine: string;
+      readonly unanswered: string;
     };
     validate: {
       readonly verdict: 'pass' | 'repair' | 'stop';

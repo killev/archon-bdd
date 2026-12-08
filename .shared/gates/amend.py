@@ -3,15 +3,18 @@
 the sprint order, by script. bdd-deliver runs it after the answer was logged and applied, before
 the order and the changed files are saved into the ticket and committed.
 
-  amend.py check --kind foundation|coding --round <n>
+  amend.py check --kind foundation|coding --round <n> [--keep <file>]
       Checks what the working tree changed against HEAD (the last commit, before the answer):
-      only the order's files, the answer logs, and for a feature sprint the tests. Then, for a
+      only the order's hashed files, the answer logs, and for a feature sprint the tests; never a
+      file the order lists as `unseal` (sealed code for the writer, not an answer's text). Then, for a
       feature sprint whose requirements or architecture changed, one `requirements:` line in
       tests/changes.md (before the gates: the tests' form reads it); the kind's gates
       (foundation: the architecture and app.yaml's form; coding: the requirements' and the
       architecture's forms, the tests' form); the frozen record written again. Prints JSON
       {changed: [paths], reopened: [ids]} and exits 0; exits 1 with the problems when a path
-      outside those, or a failing gate, is found.
+      outside those, or a failing gate, is found. With --keep, the reopened ids are added to that
+      JSON list, where they wait until a review has read them (bdd-deliver's round script takes
+      them out): a resumed round and a round whose validation fails lose none.
   amend.py order --round <n>
       Writes docs/order.yaml again from the order committed at HEAD: `revision` one above HEAD's,
       every hashed file hashed again, the answer logs and any new file of the requirements or the
@@ -79,8 +82,13 @@ def is_log(path):
     return path == ARCH_LOG or (path.startswith(f"{orders.REQ}/") and path.endswith(".owner.md") and path.count("/") == 2)
 
 
+def unsealed(order):
+    """The order's `unseal` entries: sealed code the writer may change, never an answer's text."""
+    return {f.get("path") for f in order["files"] if isinstance(f, dict) and "unseal" in f}
+
+
 def allowed(path, order, kind):
-    files = {f.get("path") for f in order["files"] if isinstance(f, dict)}
+    files = {f.get("path") for f in order["files"] if isinstance(f, dict) and "sha256" in f}
     if path in files or path in (ORDER, FROZEN) or is_log(path):
         return True
     return kind == "coding" and path.startswith("tests/")
@@ -126,6 +134,11 @@ def check(argv):
         print(f"amend.py check: the order is a {order.get('kind')} sprint, not {kind}", file=sys.stderr)
         return 1
     changed = changed_paths()
+    code = sorted(set(changed) & unsealed(order))
+    if code:
+        print("amend.py check: the answer was applied to " + ", ".join(code) + ", which the order lists as `unseal`: "
+              "sealed code the writer changes, not text an answer changes", file=sys.stderr)
+        return 1
     outside = [p for p in changed if not allowed(p, order, kind)]
     if outside:
         print("amend.py check: the answer was applied outside the order's files: " + ", ".join(outside), file=sys.stderr)
@@ -148,7 +161,15 @@ def check(argv):
     if code:
         print(f"amend.py check: frozen.py {' '.join(rec)} fails:\n{out}", file=sys.stderr)
         return 1
-    print(json.dumps({"changed": changed_paths(), "reopened": reopened_ids()}))
+    reopened = reopened_ids()
+    keep = argv[argv.index("--keep") + 1] if "--keep" in argv else ""
+    if keep:
+        held = json.load(open(keep)) if os.path.isfile(keep) else []
+        os.makedirs(os.path.dirname(keep) or ".", exist_ok=True)
+        with open(keep + ".tmp", "w") as f:
+            json.dump(sorted(set(held) | set(reopened)), f)
+        os.replace(keep + ".tmp", keep)
+    print(json.dumps({"changed": changed_paths(), "reopened": reopened}))
     return 0
 
 

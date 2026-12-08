@@ -109,7 +109,7 @@ os.makedirs(DIR)
 report_json = os.path.join(DIR, "report.json")
 json.dump({"findings": [{"id": "F1", "ids": ["A12"]}, {"id": "F2", "ids": ["counter/R3"]}]}, open(report_json, "w"))
 ROUND = dict(round="1", kind="foundation", machine="[]", conflicts="[]", changed="true", answered="false",
-             amended="null", validation_verdict="pass", validation_reason="", validation_output=os.path.join(DIR, "validation.txt"),
+             recorded="null", given="[]", validation_verdict="pass", validation_reason="", validation_output=os.path.join(DIR, "validation.txt"),
              foundation_verdict="null", foundation_report="null", foundation_report_json="null", foundation_asks="null",
              sprint_verdict="null", sprint_report="null", sprint_report_json="null", sprint_asks="null",
              threads_open="null", settle_ask="null", settle_summary="null", ready="null", pr_url="null",
@@ -158,8 +158,22 @@ check(rc == 0 and out["ask"] is True and json.loads(out["asks"])[0]["role"] == "
       "no change but a conflict named: the conflict is asked", (rc, out, err))
 
 rc, out, err = decide(foundation_verdict="correct", foundation_report="r.md", foundation_report_json=report_json,
-                      foundation_asks="[]", threads_open="0", changed="false", answered="false", amended="true", round="3")
-check(rc == 0 and out["reason"] == "another_round", "no change after an amendment: another round (the review reads the reopened ids)", (rc, out, err))
+                      foundation_asks="[]", threads_open="0", changed="false", answered="false", recorded="run-fake-1:round-2", round="3")
+check(rc == 0 and out["reason"] == "another_round",
+      "no change in a round whose answer was recorded (also one resumed after its commit): another round, not a stop", (rc, out, err))
+
+# The ids an answer changed wait in one file until a review has read them (fault 1).
+PENDING = os.path.join(A, "bdd-deliver", "reopened.json")
+json.dump(["A1", "counter/R3"], open(PENDING, "w"))
+rc, out, err = decide(validation_verdict="repair", given='["A1", "counter/R3"]')
+check(rc == 0 and json.load(open(PENDING)) == ["A1", "counter/R3"],
+      "a round with no review (a failing validation) keeps the reopened ids for the next review", (rc, err))
+json.dump(["A1", "counter/R3", "A9"], open(PENDING, "w"))
+rc, out, err = decide(foundation_verdict="correct", foundation_report="r.md", foundation_report_json=report_json,
+                      foundation_asks="[]", threads_open="0", given='["A1", "counter/R3"]')
+check(rc == 0 and json.load(open(PENDING)) == ["A9"],
+      "a round whose review read the reopened ids takes out those, and only those", (rc, err, open(PENDING).read()))
+os.remove(PENDING)
 
 rc, out, err = decide(machine=json.dumps(["Docker is not running"]))
 check(rc != 0 and "machine failed" in err, "a machine failure: a technical stop", err)
@@ -215,6 +229,19 @@ rc, so, se = gate(repo, "check", "--kind", "foundation", "--round", "3")
 check(rc == 1 and "outside the order's files: src/app.py" in se, "the amendment refuses a change outside the order's files", (rc, se))
 os.remove(os.path.join(repo, "src/app.py"))
 os.rmdir(os.path.join(repo, "src"))
+uorder = json.loads(open(os.path.join(repo, "docs/order.yaml")).read())
+git(repo, "stash", "-q")
+uorder["files"].append({"path": "ops/reset.sh", "unseal": "A1"})
+write(repo, "docs/order.yaml", json.dumps(uorder))
+write(repo, "ops/reset.sh", "echo reset\n")
+git(repo, "add", "-A")
+git(repo, "commit", "-qm", "an order with an unseal entry")
+write(repo, "ops/reset.sh", "echo reset; echo the answer\n")
+rc, so, se = gate(repo, "check", "--kind", "foundation", "--round", "3")
+check(rc == 1 and "ops/reset.sh" in se and "unseal" in se,
+      "the amendment refuses an answer applied to an `unseal` file: the writer's code, not the answer's text", (rc, se))
+git(repo, "checkout", "-q", "--", "ops/reset.sh")
+git(repo, "stash", "pop", "-q")
 rc, so, se = gate(repo, "check", "--kind", "foundation", "--round", "3")
 check(rc == 1 and "architecture.py" in se, "the amendment runs the kind's gates (here they fail: no complete architecture)", (rc, se[-300:]))
 
@@ -255,6 +282,26 @@ check(len(lines) == 1 and "docs/requirements/counter.yaml" in lines[0],
 git(repo, "checkout", "-q", "--", ".")
 subprocess.run(["git", "clean", "-qfd", "--", "tests"], cwd=repo, env=GITENV)
 
+# ------------------------------------------------------------------ the amendment's save (fault 3)
+FH = os.path.join(ROOT, "forge")
+os.makedirs(FH)
+manifest = json.dumps({"version": 1, "complete": True, "progress": ["requirements"], "entries": []}, indent=1)
+state = {"repos": [{"host": "github.com", "path": "acme/shop", "default_branch": "main", "branches": {"main": base},
+                    "issues": [{"number": 7, "title": "Sprint 2", "state": "open", "labels": [], "author": "owner", "comments": [],
+                                "body": "<!-- bdd:sprint -->\n\n<!-- bdd:manifest -->\n## bdd: what this ticket carries\n\n~~~~json\n"
+                                        + manifest + "\n~~~~\n"}]}],
+         "items": [{"key": "issue-7", "projectKey": "acme/shop", "runs": ["fake-run"]}]}
+json.dump(state, open(os.path.join(FH, "state.json"), "w"))
+p = subprocess.run(["bash", os.path.join(FAKES, "lib", "host.sh"), "-C", repo, "-i", "paths=docs/order.yaml",
+                    "-i", "repo_host=github.com", "-i", "repo_path=acme/shop", "bdd-deliver/scripts/save.ts"],
+                   env=dict(GITENV, FAKE_FORGE_STATE=os.path.join(FH, "state.json")), capture_output=True, text=True, timeout=120)
+after = json.load(open(os.path.join(FH, "state.json")))["repos"][0]["issues"][0]["body"]
+saved = json.loads(after.split("~~~~json\n", 1)[1].split("\n~~~~", 1)[0]) if "~~~~json" in after else {}
+check(p.returncode == 0 and saved.get("complete") is True and saved.get("progress") == ["requirements"]
+      and [e["path"] for e in saved.get("entries", [])] == ["docs/order.yaml"],
+      "the amendment's save keeps the sprint ticket complete, its progress as it was (a new run can take the order)",
+      (p.returncode, p.stderr[-800:], saved))
+
 # ------------------------------------------------------------------ the writer's file
 D2 = os.path.join(A, "w")
 os.makedirs(D2)
@@ -273,19 +320,36 @@ check(rc == 0 and out["changed"] is True and out["answered"] is True and "F1" in
 json.dump({"answers": [{"finding": "F1", "answer": "maybe"}]}, open(os.path.join(D2, "writer.json"), "w"))
 rc, out, err = script("writer", repo, A, writer=os.path.join(D2, "writer.json"), dir=D2, before=before)
 check(rc != 0 and "an answer is" in err, "a writer's file of the wrong shape refuses", err)
+last = os.path.join(D2, "last-report.json")
+json.dump({"findings": [{"id": "F1", "for": "writer"}, {"id": "F3", "for": "writer"}, {"id": "F4", "for": "person"}]}, open(last, "w"))
+json.dump({"answers": [{"finding": "F1", "answer": "fixed", "evidence": "ops/reset.sh now drops the table"}],
+           "conflicts": [], "machine": []}, open(os.path.join(D2, "writer.json"), "w"))
+rc, out, err = script("writer", repo, A, writer=os.path.join(D2, "writer.json"), dir=D2, before=before, report_json=last)
+text = open(out["answers"]).read() if out else ""
+check(rc == 0 and out["answered"] is True and out["unanswered"] == "F3" and "**F3**: declined. No evidence given" in text
+      and "F4" not in text,
+      "a finding for the writer it did not answer goes to the reviewer as declined with no evidence (the R2 count runs)", (rc, out, err))
 
 # ------------------------------------------------------------------ the writer's input
 rc, out, err = script("brief", repo, A, round="1", kind="foundation", dir=D2, order="docs/order.yaml",
-                      repo="github.com/acme/counter", report="", validation="", reopened="[]", logged="[]")
+                      repo="github.com/acme/counter", report="", validation="", logged="[]")
 check(rc == 0 and "You deliver one task" in out["work"] and "{{" not in out["work"]
       and open(os.path.join(PACK, ".shared/tasks/foundation.md")).read().strip() in out["work"],
       "round 1: the first text, the task text word for word, every placeholder filled", (rc, err))
+json.dump(["counter/R3"], open(os.path.join(A, "bdd-deliver", "reopened.json"), "w"))
 rc, out, err = script("brief", repo, A, round="2", kind="coding", dir=D2, order="docs/order.yaml",
                       repo="github.com/acme/counter", report="/a/report.md", validation="/a/validation.txt",
-                      reopened='["counter/R3"]', logged='["docs/requirements/counter.owner.md"]')
+                      logged='["docs/requirements/counter.owner.md"]')
 check(rc == 0 and "You continue one task" in out["work"] and "/a/report.md" in out["work"] and "/a/validation.txt" in out["work"]
       and "counter/R3" in out["work"] and "{{" not in out["work"],
       "a later round: the second text, with the last report, the failing validation and the reopened ids", (rc, err))
+json.dump(["counter/R3"], open(os.path.join(A, "bdd-deliver", "reopened.json"), "w"))
+rc, out, err = script("brief", repo, A, round="3", kind="coding", dir=D2, order="docs/order.yaml",
+                      repo="github.com/acme/counter", report="/a/report.md", validation="/a/validation.txt", logged="[]")
+check(rc == 0 and json.loads(out["reopened"]) == ["counter/R3"] and "counter/R3, and no review has read them since" in out["work"],
+      "a round after a red one (or resumed after its amendment's commit) still names the reopened ids, and hands them to the reviewer",
+      (rc, err, out and out["reopened"]))
+os.remove(os.path.join(A, "bdd-deliver", "reopened.json"))
 
 # ------------------------------------------------------------------ the validation of a round
 def deliver_check(order_doc, *extra):

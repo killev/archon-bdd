@@ -3,7 +3,8 @@ it, for the sprint order at `{{order}}`. The order says which files are the task
 of their ids a reviewer judges (`review`) and which a person checks after deployment
 (`operator`). Read the order, then the files it lists, then the pack's documents the task text
 names (the bdd pack sits at `{{pack}}` in this run only): {{docs}}. `{{engineering}}` says how
-work is done in a bdd product.
+work is done in a bdd product (the conventions, not what is asked: where it and the task text
+differ, the task text holds).
 
 The task:
 

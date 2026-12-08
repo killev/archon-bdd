@@ -1,7 +1,8 @@
 You continue one task: the task text below, word for word as the reviewer of this sprint reads
 it, for the sprint order at `{{order}}`. This is round {{round}}; the code of the earlier rounds
 is committed. The bdd pack sits at `{{pack}}` in this run only; the documents the task text names
-are {{docs}}, and `{{engineering}}` says how work is done in a bdd product.
+are {{docs}}, and `{{engineering}}` says how work is done in a bdd product (the conventions, not what is asked:
+where it and the task text differ, the task text holds).
 
 The task:
 

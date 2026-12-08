@@ -16,13 +16,19 @@
  *   repeat itself: that is a technical stop, not another round (plan, step 6, from the step-7
  *   review).
  *
+ * - A round whose answer was recorded is an amending round, also when it is resumed after the
+ *   amendment's commit (its later steps then skip); an unchanged head is then another round.
+ * - The ids an answer changed wait in `bdd-deliver/reopened.json` until a review has read them:
+ *   when the reviewer ran this round, the ids it was given are taken out.
+ *
  * The bound (6 rounds; each answer permits one more) is the loop's own `max_iterations`.
  * Carried to the next round: the last published report (a round with no review keeps the one
  * before) and the failing validation's output.
  */
 
-import { existsSync, readFileSync } from 'node:fs';
-import { emit, input, refuse } from 'archon:script';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { artifactsDir, emit, input, refuse } from 'archon:script';
 
 type Role = 'architect' | 'owner';
 
@@ -113,8 +119,19 @@ try {
     questions.push({ role: roleOf([], kind), ids: [], question: `A review thread needs a decision this run cannot make: ${text('settle_summary')}` });
   }
 
+  if (review !== '') {
+    const pending = join(artifactsDir(), 'bdd-deliver', 'reopened.json');
+    const given = new Set(json<string[]>('given', []));
+    if (given.size > 0 && existsSync(pending)) {
+      const left = (JSON.parse(readFileSync(pending, 'utf8')) as string[]).filter(id => !given.has(id));
+      writeFileSync(`${pending}.tmp`, JSON.stringify(left));
+      renameSync(`${pending}.tmp`, pending);
+    }
+  }
+
   const fixable = validation === 'repair' || review === 'correct' || carried.threads_open > 0;
-  const stuck = bool('changed') === false && bool('answered') !== true && bool('amended') !== true;
+  const amended = text('recorded') !== '';
+  const stuck = bool('changed') === false && bool('answered') !== true && !amended;
   let out: { done: boolean; ask: boolean; reason: string; summary: string };
   if (fixable) {
     if (stuck && conflicts.length === 0) {
