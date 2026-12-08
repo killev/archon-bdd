@@ -346,10 +346,6 @@ export interface WorkflowOutputs {
       readonly architecture: boolean;
       readonly done: ReadonlyArray<string>;
     };
-    scopes: {
-      readonly ids: ReadonlyArray<string>;
-      readonly text: string;
-    };
     publish: {
       readonly outcome: 'ready';
       readonly number: number;
@@ -867,10 +863,6 @@ export interface WorkflowOutputs {
       readonly features: boolean;
       readonly architecture: boolean;
       readonly done: ReadonlyArray<string>;
-    };
-    scopes: {
-      readonly ids: ReadonlyArray<string>;
-      readonly text: string;
     };
     publish: {
       readonly outcome: 'ready';

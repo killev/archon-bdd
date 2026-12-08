@@ -1,14 +1,14 @@
 name: bdd-sprint-requirements
 description: |
   The requirements of one feature sprint (one to three features), gathered just before it is
-  built, on the sprint ticket bdd-split filed (its marker names the product and the
-  features). It settles only what docs/architecture/ on the default branch does not decide yet
-  for these features (asking nothing when it decides everything), then one
-  bdd-interview-feature child run per feature, with the product owner, each holding the
-  product's rules (docs/requirements/plan/rules.md). The run saves into the sprint ticket as it
-  goes and continues what an earlier run saved. A script publishes what the run changed
-  against the default branch into the sprint ticket, in the form the build takes. Ends
-  `ready`; a run-ended binding starts bdd-sprint-ship on it.
+  built, on the sprint ticket bdd-split filed (its marker names the product and the features).
+  The same steps as bdd-foundation-requirements: facts → restore → the architecture interview
+  (bdd-interview-architecture, included, `subject: additions`: only what these features add;
+  existing decisions are settled) → one bdd-interview-feature child run per feature, one at a
+  time, with the product owner → publish. The run saves into the sprint ticket as it goes and
+  continues what an earlier run saved. A script publishes the sprint order (C4) into the sprint
+  ticket: the files this run changed, whole, and the ids this sprint adds or changes that a
+  reviewer or a person checks. Ends `ready`; a run-ended binding starts bdd-sprint-ship on it.
 
   Use when: bdd-split ends `sprint` (run-ended binding, on the sprint's item).
   NOT for: the foundation (bdd-foundation-requirements; facts refuses it), the product's
@@ -68,52 +68,14 @@ nodes:
         done: { type: array, items: { type: string } }
       required: [restored, why, files, learnt, features, architecture, done]
 
-  # The sprint's features with their scopes, from the product's feature list: `ids` are the
-  # sprint's own (none for the foundation); `text` is what the architect is told the
-  # architecture serves: the sprint's features, or for the foundation every feature of the
-  # product, all built on it later.
-  - id: scopes
-    depends_on: [restore]
-    bash: |
-      set -euo pipefail
-      v=$facts.output.features; export SPRINT="$v"
-      v=$facts.output.kind; export KIND="$v"
-      python3 - <<'PY'
-      import json, os, sys, yaml
-      items = (yaml.safe_load(open("docs/requirements/plan/features.yaml")) or {}).get("features") or []
-      by = {f["id"]: f for f in items}
-      ids = json.loads(os.environ["SPRINT"])
-      kind = os.environ["KIND"]
-      missing = [i for i in ids if i not in by]
-      if missing:
-          sys.exit(f"the feature list has no {', '.join(missing)}")
-      if kind == "foundation":
-          if ids:
-              sys.exit("the foundation sprint carries no feature")
-          text = ("The foundation sprint: it builds no feature. Its architecture is the one every "
-                  "feature of the product is built on, sprint by sprint after it:\n"
-                  + "\n".join(f"{f['id']}: {f['scope']}" for f in items))
-      elif kind == "coding" and ids:
-          text = "\n".join(f"{i}: {by[i]['scope']}" for i in ids)
-      else:
-          sys.exit(f"a {kind} sprint with features {ids}: no such sprint")
-      print(json.dumps({"ids": ids, "text": text}))
-      PY
-    output_format:
-      type: object
-      properties:
-        ids: { type: array, items: { type: string } }
-        text: { type: string }
-      required: [ids, text]
-
-  # The architecture this sprint needs, with the architect.
+  # The decisions these features add, with the architect; existing decisions are settled.
   - id: architecture
-    depends_on: [scopes]
+    depends_on: [restore]
     when: "$restore.output.architecture != 'true'"
     include: bdd-interview-architecture
     with:
       subject: additions
-      features: { from: "$scopes.output.ids" }
+      features: { from: "$facts.output.features" }
       number: { from: "$facts.output.number" }
 
   - id: save_architecture
@@ -125,73 +87,33 @@ nodes:
       paths: ""
       number: { from: "$facts.output.number" }
 
-  # The sprint's features whose requirements are not done yet (none for the foundation: the
-  # fan-out below then completes at once with []). A feature saved as done whose files no
-  # longer pass its gates is done again (its run continues from its files).
-  - id: todo
-    depends_on: [restore, scopes]
-    bash: |
-      set -euo pipefail
-      v=$scopes.output.ids; export IDS="$v"
-      v=$restore.output.done; export DONE="$v"
-      python3 - <<'PY'
-      import json, os, subprocess
-      gates = os.path.join(os.environ["PACK_DIR"], ".shared/gates")
-      def passes(f):
-          y = f"docs/requirements/{f}.yaml"
-          return os.path.exists(y) and all(
-              subprocess.run(["python3", f"{gates}/{g}", y], capture_output=True).returncode == 0
-              for g in ("requirements.py", "feasibility.py"))
-      done = {f for f in json.loads(os.environ.get("DONE") or "[]") if passes(f)}
-      print(json.dumps([i for i in json.loads(os.environ["IDS"]) if i not in done]))
-      PY
-
   # One child run per feature of the sprint, one after another, in this run's checkout. Each
-  # pauses for the product owner on its own run id and saves into the sprint ticket.
-  - id: features_each
-    depends_on: [restore, todo, save_architecture]
+  # pauses for the product owner on its own run id and saves into the sprint ticket; a feature
+  # an earlier run finished passes through on what it saved.
+  - id: features
+    depends_on: [restore, architecture, save_architecture]
     trigger_rule: none_failed_min_one_success
     workflow: bdd-interview-feature
     isolation: inherit
     with:
       number: { from: "$facts.output.number" }
     fan_out:
-      items: "$todo.output"
+      items: "$facts.output.features"
       as: feature
       max_parallel: 1
       join: all_success
 
-  # The last check, by script alone, an explicit join: the architecture (written or restored)
-  # and every feature's requirements (none for the foundation: an empty fan-out completes)
-  # are there, and nothing before failed. Then the gates of the sprint's kind: the full
-  # architecture gate for both; for the foundation also `launch.py form` (the local and
-  # server deployment the foundation needs, plan step 4), run when this pack has the launch
-  # check; for a coding sprint every feature's form and that it fits a sprint and its budget.
-  - id: final_check
-    depends_on: [save_architecture, features_each]
-    trigger_rule: none_failed_min_one_success
-    bash: |
-      set -euo pipefail
-      kind=$facts.output.kind
-      gates="$PACK_DIR/.shared/gates"
-      python3 "$gates/architecture.py"
-      case "$kind" in
-        foundation)
-          python3 "$gates/launch.py" form --kind foundation
-          ;;
-        coding)
-          python3 "$gates/requirements.py"
-          python3 "$gates/feasibility.py"
-          ;;
-        *) echo "final_check: unknown sprint kind $kind" >&2; exit 1 ;;
-      esac
-
+  # The order (C4), by script, from what this run changed against the default branch: the
+  # files whole with their hashes, and only the ids this sprint adds or changes for review and
+  # for a person after deployment. Each interview's own check was the check; nothing is
+  # checked again here. A failure before it (the architecture, a feature) keeps it from running.
   - id: publish
-    depends_on: [final_check]
+    depends_on: [architecture, save_architecture, features]
+    trigger_rule: none_failed_min_one_success
     script: requirements-publish
     runtime: bun
     with:
-      features: { from: "$scopes.output.ids" }
+      features: { from: "$facts.output.features" }
       kind: { from: "$facts.output.kind" }
     output_format:
       type: object

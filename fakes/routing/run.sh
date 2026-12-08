@@ -4,14 +4,13 @@
 #      merges, nothing left) and sections (the packing mode, zero features only for a foundation);
 #   B. the pack's scripts against the fake host (fakes/lib/host.sh): bdd-split files the
 #      foundation, a rerun recovers it, a run stopped between the two links is finished, a
-#      closed sprint is not filed again; bdd-sprint-requirements reads the kind and publishes a
-#      foundation with no feature (`foundation`), twice the same; bdd-sprint-ship's claim refuses it;
+#      closed sprint is not filed again; the requirements' facts read the kind, and their
+#      publish writes the sprint order (C4) for a foundation with no feature, twice the same;
+#      bdd-sprint-ship's claim refuses it;
 #   C. Archon's own dry run (the pinned binary, a home of its own): a zero-feature
-#      bdd-sprint-requirements reaches publish through an empty fan-out; each outcome is in
-#      the schema;
-#   D. `archon pack bindings` into a temporary folder: each outcome starts exactly one build;
-#   E. final_check's body against stand-in gates: the gates of each kind, `launch.py form` for
-#      the foundation only when the pack has it.
+#      bdd-foundation-requirements reaches publish through an empty fan-out; a failure before
+#      publish keeps it from running; each outcome is in the schema;
+#   D. `archon pack bindings` into a temporary folder: each outcome starts exactly one build.
 # A run stopped between publication and its outcome is the same script run again (B2, B8):
 # it ends the same and writes nothing twice.
 H="$FAKES/lib/host.sh"
@@ -381,7 +380,8 @@ f = json.load(open(os.path.join(w, "rfacts-9.out")))
 print("ok   a legacy first sprint with a feature (labelled bdd-foundation) reads as coding" if f == {"number": 9, "product": 8, "kind": "coding", "features": ["home"]} else f"FAIL {f}")
 PY
 
-# B8. The requirements publish for the foundation: no feature, outcome `ready`.
+# B8. The requirements publish for the foundation: no feature, the sprint order (C4) with every
+# file the run changed whole, outcome `ready`.
 C="$FAKE_ROOT/checkout"
 mkdir -p "$C"
 git -C "$C" init -q -b main
@@ -411,8 +411,17 @@ body = s["body"]
 m = json.loads(body[body.index("~~~~json") + 8:body.rindex("~~~~")])
 paths = sorted(e["path"] for e in m["entries"])
 ok = m["complete"] and m["progress"] == ["filed", "requirements"] and ".alint.yml" in paths and "docs/architecture/code.yaml" in paths \
-    and not any(p.startswith("docs/requirements/home.") for p in paths)
-print("ok   the ticket: requirements published, the architecture and product files, no feature's" if ok else f"FAIL manifest {m['progress']} {paths}")
+    and "docs/order.yaml" in paths and not any(p.startswith("docs/requirements/home.") for p in paths)
+print("ok   the ticket: requirements published, the architecture and product files and the order, no feature's" if ok else f"FAIL manifest {m['progress']} {paths}")
+import re, yaml
+sec = [c["body"] for c in s.get("comments", []) if c["body"].startswith("<!-- bdd:file docs/order.yaml part 1/1")]
+m2 = re.search(r"\n(~{4,})\n(.*?)\n?\1", sec[-1], re.S) if sec else None
+order = yaml.safe_load(m2.group(2)) if m2 else None
+files = {f["path"]: f for f in (order or {}).get("files", [])}
+ok = order is not None and order["kind"] == "foundation" and order["features"] == [] and order["sprint"] == n and order["done"] == "foundation" \
+    and order["revision"] == 1 and len(order["base"]) == 40 and set(files) == set(paths) - {"docs/order.yaml"} \
+    and all(len(f.get("sha256", "")) == 64 for f in files.values())
+print("ok   the order: a foundation, no feature, every published file whole with its hash" if ok else f"FAIL order {order}")
 before = json.load(open(os.path.join(w, "state-after-rpub1.json")))
 print("ok   the second publish left the ticket as it was" if before["repos"] == st["repos"] else "FAIL the second publish changed the ticket")
 PY
@@ -459,48 +468,6 @@ print("ok   no forge write" if not writes else f"FAIL writes {writes}")
 PY
 
 # ---------------------------------------------------------------------------------------------
-# E. final_check's body, run as Archon substitutes it, against stand-in gates that log their
-# arguments: the foundation runs the full architecture gate and `launch.py form` only when the
-# pack has it; a coding sprint the architecture, requirements and feasibility gates.
-FC="$FAKE_ROOT/final-check"
-mkdir -p "$FC"
-python3 - "$PACK/bdd-sprint-requirements/bdd-sprint-requirements.yaml" "$FC/body.sh" <<'PY'
-import sys, yaml
-wf = yaml.safe_load(open(sys.argv[1]))
-open(sys.argv[2], "w").write(next(n for n in wf["nodes"] if n["id"] == "final_check")["bash"])
-PY
-gates() {  # gates <dir> <gate names>...: stand-ins that log `<name> <args>` and pass
-  mkdir -p "$1/.shared/gates"
-  local g; for g in "${@:2}"; do
-    printf 'import sys
-open(sys.argv[0] + ".log", "a").write(" ".join(sys.argv[1:]) + "\\n")
-sys.exit(int(open(sys.argv[0] + ".exit").read()) if __import__("os").path.exists(sys.argv[0] + ".exit") else 0)
-' > "$1/.shared/gates/$g"
-  done
-}
-final_check() {  # final_check <pack dir> <kind>: the body with $facts.output.kind as Archon quotes it
-  sed "s/\$facts\.output\.kind/'$2'/" "$FC/body.sh" > "$1/run.sh"
-  (cd "$1" && PACK_DIR="$1" bash "$1/run.sh") > "$1/out" 2>&1
-}
-calls() { (cd "$1/.shared/gates" && for f in *.log; do [[ -e "$f" ]] && printf '%s: %s\n' "${f%.log}" "$(tr '\n' ';' < "$f")"; done) | sort | tr '\n' '|'; }
-# launch.py is part of the pack now (step 4): a foundation always runs `launch.py form --kind foundation`.
-gates "$FC/f1" architecture.py requirements.py feasibility.py launch.py
-if final_check "$FC/f1" foundation; then
-  got="$(calls "$FC/f1")"
-  [[ "$got" == "architecture.py: ;|launch.py: form --kind foundation;|" ]] && pass "foundation: the architecture gate, then launch.py form --kind foundation" || fail "foundation calls: $got"
-else fail "final_check foundation: $(cat "$FC/f1/out")"; fi
-gates "$FC/c1" architecture.py requirements.py feasibility.py launch.py
-if final_check "$FC/c1" coding; then
-  got="$(calls "$FC/c1")"
-  [[ "$got" == "architecture.py: ;|feasibility.py: ;|requirements.py: ;|" ]] && pass "coding: architecture, requirements, feasibility; no launch form" || fail "coding calls: $got"
-else fail "final_check coding: $(cat "$FC/c1/out")"; fi
-gates "$FC/x1" architecture.py requirements.py feasibility.py launch.py
-echo 1 > "$FC/x1/.shared/gates/launch.py.exit"
-if final_check "$FC/x1" foundation; then fail "final_check passed with launch.py form failing"; else pass "a failing launch.py form fails final_check"; fi
-gates "$FC/x2" architecture.py requirements.py feasibility.py
-if final_check "$FC/x2" other; then fail "final_check passed an unknown kind"; else pass "an unknown kind fails final_check"; fi
-
-# ---------------------------------------------------------------------------------------------
 # C, D. Archon itself: the pinned binary, run directly with a home of its own. The wall denies
 # every path under a `.archon` folder, so it reads a copy of the pack without one (the pack's
 # own .archon/config.yaml only keeps the bundled workflows out of a validation).
@@ -532,13 +499,11 @@ dry() {  # dry <name> <workflow> <stubs file> [--exec-code]: the JSON trace in $
     > "$FAKE_ROOT/$name.json" 2> "$FAKE_ROOT/$name.err" || true
 }
 
-# C1. The foundation: scopes and todo run for real (the whole product's scopes for the
-# architect; nothing to do), the fan-out completes with [] and needs no stub, the explicit join
-# lets final_check through, publish is reached and the run ends `foundation`.
+# C1. The foundation, its architecture restored: the feature interviews' fan-out completes with
+# [] and needs no stub, publish is reached and the run ends `ready`.
 cat > "$FAKE_ROOT/req-foundation.yaml" <<'EOF'
 facts: {number: 4, product: 3, kind: foundation, features: []}
 restore: {restored: true, why: continued, files: 3, learnt: false, features: false, architecture: true, done: []}
-final_check: "the gates pass"
 publish: {outcome: ready, number: 4, sections: 5, features: 0}
 labels: {published: true}
 EOF
@@ -547,15 +512,18 @@ dry req-foundation bdd-foundation-requirements "$FAKE_ROOT/req-foundation.yaml" 
 cat > "$FAKE_ROOT/req-coding.yaml" <<'EOF'
 facts: {number: 5, product: 3, kind: coding, features: [home]}
 restore: {restored: false, why: fresh, files: 0, learnt: false, features: false, architecture: true, done: []}
-features_each: [{done: true}]
-final_check: "the gates pass"
+features: [{done: true}]
 publish: {outcome: ready, number: 5, sections: 2, features: 1}
 labels: {published: true}
 EOF
 dry req-coding bdd-sprint-requirements "$FAKE_ROOT/req-coding.yaml" --exec-code
-# C2b. A failure before the join (a foundation whose marker named a feature: scopes refuses
-# it) keeps final_check and publish from running.
-sed 's/features: \[\]}/features: [home]}/' "$FAKE_ROOT/req-foundation.yaml" > "$FAKE_ROOT/req-fail.yaml"
+# C2b. A failure before publish (a foundation whose facts named a feature: the architecture
+# interview's subject refuses it) keeps the feature interviews and publish from running.
+cat > "$FAKE_ROOT/req-fail.yaml" <<'EOF'
+facts: {number: 4, product: 3, kind: foundation, features: [home]}
+restore: {restored: true, why: continued, files: 3, learnt: false, features: false, architecture: false, done: []}
+labels: {published: true}
+EOF
 dry req-fail bdd-foundation-requirements "$FAKE_ROOT/req-fail.yaml" --exec-code
 # C3. An outcome outside the enum is refused (the schema names exactly ready).
 sed 's/outcome: ready/outcome: shipped/' "$FAKE_ROOT/req-foundation.yaml" > "$FAKE_ROOT/req-bad.yaml"
@@ -590,31 +558,24 @@ d = load("req-foundation")
 if d:
     t = states(d)
     print("ok   foundation: the simulation completed with outcome ready" if d["outcome"] == "completed" and d["completedOutcome"] == "ready" else f"FAIL foundation: {d['outcome']} {d['completedOutcome']} {d.get('nodeFailures')}")
-    sc = json.loads(t.get("scopes", {}).get("output") or "{}")
-    ok = t.get("scopes", {}).get("state") == "completed" and sc.get("ids") == [] and all(f in sc.get("text", "") for f in ("home:", "cases:", "contact:"))
-    print("ok   scopes ran: no feature of its own, every feature's scope for the architect" if ok else f"FAIL scopes {t.get('scopes')}")
-    print("ok   todo ran: nothing to do" if t.get("todo", {}).get("state") == "completed" and json.loads(t["todo"]["output"]) == [] else f"FAIL todo {t.get('todo')}")
-    fe = t.get("features_each", {})
-    print("ok   the fan-out completed with [] and no stub" if fe.get("state") == "completed" and json.loads(fe.get("output") or "null") == [] else f"FAIL features_each {fe}")
+    fe = t.get("features", {})
+    print("ok   the feature interviews: none; the fan-out completed with [] and no stub" if fe.get("state") == "completed" and json.loads(fe.get("output") or "null") == [] else f"FAIL features {fe}")
     arch = {k: v["state"] for k, v in t.items() if k.startswith("architecture__") or k == "save_architecture"}
     ok = arch and all(v == "skipped" for v in arch.values()) and "save_architecture" in arch
     print(f"ok   the architecture was restored, not asked again ({len(arch)} nodes skipped)" if ok else f"FAIL architecture {arch}")
-    ok = t.get("final_check", {}).get("state") == "stubbed" and t.get("publish", {}).get("state") == "stubbed"
-    print("ok   the explicit join reached final_check, then publish" if ok else f"FAIL final_check/publish {t.get('final_check')} {t.get('publish')}")
+    print("ok   no final_check: publish is reached after the interviews" if "final_check" not in t and t.get("publish", {}).get("state") == "stubbed" else f"FAIL publish {t.get('publish')} {t.get('final_check')}")
     print("ok   no stub left unused or missing" if not d["missingStubs"] and not d["unusedStubs"] else f"FAIL stubs {d['missingStubs']} {d['unusedStubs']}")
 d = load("req-coding")
 if d:
     t = states(d)
-    ok = d["completedOutcome"] == "ready" and json.loads(t["todo"]["output"]) == ["home"] and t["features_each"]["state"] == "stubbed"
-    print("ok   coding: one feature to do, a child run, outcome ready" if ok else f"FAIL coding {d['completedOutcome']} {t.get('todo')} {t.get('features_each')}")
-    sc = json.loads(t["scopes"]["output"])
-    print("ok   coding: the architect sees the sprint's feature only" if sc == {"ids": ["home"], "text": "home: the home page a visitor sees first"} else f"FAIL coding scopes {sc}")
+    ok = d["completedOutcome"] == "ready" and t["features"]["state"] == "stubbed"
+    print("ok   coding: one feature, a child run, outcome ready" if ok else f"FAIL coding {d['completedOutcome']} {t.get('features')}")
 d = load("req-fail")
 if d:
     t = states(d)
-    ok = d["outcome"] == "failed" and t.get("scopes", {}).get("state") == "failed" \
-        and all(t.get(n, {}).get("state", "skipped") in ("skipped", None) for n in ("final_check", "publish", "features_each"))
-    print("ok   a failure before the join: final_check and publish do not run" if ok else f"FAIL req-fail {d['outcome']} { {n: t.get(n, {}).get('state') for n in ('scopes', 'features_each', 'final_check', 'publish')} }")
+    ok = d["outcome"] == "failed" and t.get("architecture__subject", {}).get("state") == "failed" \
+        and all(t.get(n, {}).get("state", "skipped") in ("skipped", None) for n in ("publish", "features"))
+    print("ok   a failure before publish: the feature interviews and publish do not run" if ok else f"FAIL req-fail {d['outcome']} { {n: t.get(n, {}).get('state') for n in ('architecture__subject', 'features', 'publish')} }")
 d = load("req-bad")
 if d:
     pub = states(d).get("publish", {})
