@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """bdd-deliver's validation of a round: the full validation the order's `done` names, at the head.
 
-  deliver_check.py --order <file> --out <file> [--repo <host>/<owner>/<name> --pr <n>]
+  deliver_check.py --order <file> --out <file> [--base <commit>] [--repo <host>/<owner>/<name> --pr <n>]
+
+--base: the commit the ship's checkout was cut from (bdd-deliver's `base`), in place of the
+order's: the base rule (order.py take) showed the order's files are the same at both, and the
+history read from the ship's own base holds no one else's commit as this sprint's.
 
 - `done: foundation`: the foundation's acceptance (`validate.sh foundation --base <order base>`)
   and, when the architecture names a deploy target, the rehearsal on the test environment through
@@ -36,7 +40,7 @@ def usage():
 def main(argv):
     opts, i = {}, 0
     while i < len(argv):
-        if argv[i] in ("--order", "--out", "--repo", "--pr") and i + 1 < len(argv):
+        if argv[i] in ("--order", "--out", "--repo", "--pr", "--base") and i + 1 < len(argv):
             opts[argv[i][2:]] = argv[i + 1]
             i += 2
         else:
@@ -44,7 +48,7 @@ def main(argv):
     if not opts.get("order") or not opts.get("out"):
         return usage()
     order = yaml.safe_load(open(opts["order"]))
-    done, base = order.get("done"), order.get("base")
+    done, base = order.get("done"), opts.get("base") or order.get("base")
     head = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     if done == "foundation":
         targets = subprocess.run([sys.executable, "-B", os.path.join(GATES, "frozen.py"), "deploy-files"],

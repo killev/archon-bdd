@@ -7,7 +7,9 @@ Fails on:
   used); an entry point (archon-plugin.json) whose file is not there; a binding, an include or a
   child run that names a workflow the pack does not have;
 - **symmetry**: the two requirements workflows, and the two ships, have the same step ids in the
-  same order (a step one branch lacks is there as an explicit "none");
+  same order (a step one branch lacks is there as an explicit "none"); the amendment's six steps,
+  written out in bdd-deliver and in bdd-tests, have the same ids in the same order and call the
+  same scripts (the same script node, or the same `<gate>.py <command>` from bash);
 - **waits**: every wait for a person is a loop's last step: inside a `loop_group`, and no step of
   that loop depends on it;
 - **child runs**: `workflow:` (a child run per item) only for the feature interviews: a step
@@ -19,6 +21,7 @@ Usage: fakes/lint-shape.py   (from anywhere; exit 1 on a finding)
 """
 import json
 import os
+import re
 import sys
 
 import yaml
@@ -28,7 +31,19 @@ FAKES = os.path.dirname(os.path.abspath(__file__))
 PACK = os.path.dirname(FAKES)
 
 PAIRS = [("bdd-foundation-requirements", "bdd-sprint-requirements"), ("bdd-foundation-ship", "bdd-sprint-ship")]
+AMENDMENT = ("record", "apply", "check", "reorder", "save", "commit")
+AMENDED = ("bdd-deliver", "bdd-tests")
 CHILD = ("features", "bdd-interview-feature")
+
+
+def calls(node):
+    """What a step runs: its script, `prompt` for a model, or the pack's gates its bash calls."""
+    if "script" in node:
+        return f"script {node['script']}"
+    if "prompt" in node or "command" in node:
+        return "prompt"
+    gates = re.finditer(r'\.shared/(?:gates|deploy)/([\w-]+\.py)"?((?:\s+--[\w-]+\s+\S+)*)\s+(\w+)', node.get("bash", ""))
+    return " ".join(sorted({f"{m.group(1)} {m.group(3)}" for m in gates})) or "bash"
 
 
 def workflows():
@@ -105,6 +120,21 @@ def main():
         ib = [n["id"] for n in wfs[b][1]["nodes"]]
         if ia != ib:
             problems.append(f"symmetry: {a} has steps {ia}, {b} has {ib}; a step one branch lacks is an explicit none")
+    copies = []
+    for name in AMENDED:
+        if name not in wfs:
+            problems.append(f"amendment: {name} is not in the pack")
+            continue
+        loop = next((n["loop_group"]["nodes"] for n in wfs[name][1]["nodes"] if "loop_group" in n), [])
+        steps = [n for n in loop if n["id"] in AMENDMENT]
+        copies.append((name, [n["id"] for n in steps], {n["id"]: calls(n) for n in steps}))
+    if len(copies) == 2:
+        (a, ia, ca), (b, ib, cb) = copies
+        if ia != list(AMENDMENT) or ib != list(AMENDMENT):
+            problems.append(f"amendment: {a} has {ia}, {b} has {ib}; both have {list(AMENDMENT)}, in that order")
+        for step in AMENDMENT:
+            if ca.get(step) != cb.get(step):
+                problems.append(f"amendment: step {step} runs {ca.get(step)!r} in {a} and {cb.get(step)!r} in {b}")
     for p in problems:
         print(f"FAIL {p}")
     print(f"lint-shape: {len(problems)} finding(s), {len(wfs)} workflows, {len(seen)} reached")

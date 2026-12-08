@@ -41,6 +41,10 @@ nodes:
     runtime: bun
     with:
       expect: coding
+      # Started by hand with either, a published sprint is gathered again (its order republished
+      # with the revision raised): the way back from a ship that cannot take the order.
+      redo: "$INPUTS.redo"
+      reset: "$INPUTS.reset"
     output_format:
       type: object
       properties:

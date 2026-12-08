@@ -178,6 +178,7 @@ nodes:
       order: "$take.output.order"
       repo: "$take.output.repo"
       pull_request: "$open_pr.output.number"
+      base: "$take.output.base"
       since: "$tests.output.head"
       mutate: "$take.output.mutate"
 

@@ -36,6 +36,12 @@ inputs:
     description: >-
       The number of the sprint's draft pull request the ship opened. The rehearsal of a
       foundation with a deploy target needs it.
+  base:
+    default: ""
+    description: >-
+      The commit the ship's checkout was cut from (its base check and its tests use it): the
+      validation's history reads from there, so no commit of the default branch made after the
+      order was gathered is taken for this sprint's. Empty: the order's base.
   since:
     default: ""
     description: >-
@@ -136,7 +142,12 @@ nodes:
             Make the sprint's files say what the answer decides, and nothing more. The files you
             may change are the ones the sprint order `$start.output.order` lists under `files`
             with a hash (an entry with `unseal` is code: the writer's, not yours),
-            in their formats (bdd pack: `.shared/docs/`, at $PACK_DIR in this run only). For a
+            in their formats (bdd pack: `.shared/docs/`, at $PACK_DIR in this run only). When the
+            architect's answer opens a sealed file (a lifecycle script, the Compose file, a deploy
+            file) for a decision of this sprint, add that one entry to
+            `docs/architecture/interview/unseal.yaml` as the architecture format says (`path`,
+            `decision`, `why` quoting the answer); the file itself is then the writer's to change,
+            not yours. For a
             feature sprint (`kind: coding` in the order), a test whose example the answer changed
             is rewritten to check the changed example, and each test you change gets its line in
             `tests/changes.md` as `$PACK_DIR/.shared/docs/tests-format.md` ("After the code") says.
@@ -309,11 +320,11 @@ nodes:
             dir=$start.output.dir
             repo=$INPUTS.repo
             pr=$INPUTS.pull_request
-            if [ -n "$pr" ]; then
-              python3 "$PACK_DIR/.shared/gates/deliver_check.py" --order "$order" --out "$dir/validation.txt" --repo "$repo" --pr "$pr"
-            else
-              python3 "$PACK_DIR/.shared/gates/deliver_check.py" --order "$order" --out "$dir/validation.txt"
-            fi
+            base=$INPUTS.base
+            set -- --order "$order" --out "$dir/validation.txt"
+            if [ -n "$base" ]; then set -- "$@" --base "$base"; fi
+            if [ -n "$pr" ]; then set -- "$@" --repo "$repo" --pr "$pr"; fi
+            python3 "$PACK_DIR/.shared/gates/deliver_check.py" "$@"
           output_format:
             type: object
             properties:

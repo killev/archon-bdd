@@ -370,9 +370,11 @@ nodes:
             3. Does a test meet the page in a way the tests format does not allow and the gates did
                not catch?
             These are of kind `test`. An example no test can check as written (it states nothing a
-            check could hold, a test cannot set up its `given` or take its `when`, or the gates
-            show the source the example copies does something else) is one finding of kind
-            `example`, naming it: the owner decides it.
+            check could hold, a test cannot set up its `given` or take its `when`, or, for an
+            example marked `on_reference` whose test checks exactly what its `then` says, the
+            gates show the source does something else) is one finding of kind `example`, naming
+            it: the owner decides it. A test that fails on the reference because it checks more
+            or other than its example is of kind `test`, not this.
 
             Not a finding: what the gates check (an example without a test, the ways of meeting
             the page `tests.py static` refuses, failing first, the time budgets); whether a

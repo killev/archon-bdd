@@ -16,8 +16,11 @@ gates and judged by no one again.
       each path is a sealed file, each names a decision this sprint added or changed, each says
       why). Exits 1, printing the problems, when one is wrong.
   order.py write --sprint <n> --product <n> --kind foundation|coding [--feature <id>]...
-                 --out <file> [--base <ref>] [--revision <n>]
-      Writes the order to <file> (YAML) and prints {files, review, operator} counts as JSON.
+                 --out <file> [--base <ref>] [--revision <n>] [--previous <file>]
+      Writes the order to <file> (YAML) and prints {files, review, operator, revision} as JSON.
+      --previous: the order the sprint ticket already carries (a run gathering a published
+      sprint again). When it is this sprint's, the new order keeps its revision if nothing else
+      differs (a resumed publish writes the same), else takes the revision after it.
       Refused (exit 1, nothing written) when the run deleted a file of the base, left a file that
       is no regular file, or the kind and the features do not agree.
 
@@ -196,7 +199,7 @@ def write(argv):
     for a in it:
         if a == "--feature":
             features.append(next(it, ""))
-        elif a in ("--sprint", "--product", "--kind", "--out", "--base", "--revision"):
+        elif a in ("--sprint", "--product", "--kind", "--out", "--base", "--revision", "--previous"):
             opts[a] = next(it, "")
         else:
             return fail(f"order.py write: unknown argument {a!r}")
@@ -235,9 +238,19 @@ def write(argv):
         "review": ids["review"],
         "operator": ids["operator"],
     }
+    previous = None
+    if opts.get("--previous") and os.path.isfile(opts["--previous"]):
+        try:
+            previous = yaml.safe_load(open(opts["--previous"]))
+        except yaml.YAMLError:
+            previous = None
+    if isinstance(previous, dict) and previous.get("sprint") == order["sprint"] and isinstance(previous.get("revision"), int):
+        same = {k: v for k, v in previous.items() if k != "revision"} == {k: v for k, v in order.items() if k != "revision"}
+        order["revision"] = previous["revision"] if same else previous["revision"] + 1
     with open(opts["--out"], "w") as f:
         yaml.safe_dump(order, f, allow_unicode=True, sort_keys=False, width=100)
-    print(json.dumps({"files": len(files), "unseal": len(entries), "review": len(ids["review"]), "operator": len(ids["operator"])}))
+    print(json.dumps({"files": len(files), "unseal": len(entries), "review": len(ids["review"]), "operator": len(ids["operator"]),
+                      "revision": order["revision"]}))
     return 0
 
 
@@ -315,8 +328,11 @@ def take(argv):
         else:
             moved = [p for p in git("diff", "--name-only", base, head, "--", *paths).split("\n") if p] if paths else []
             if moved:
+                again = "bdd-foundation-requirements" if kind == "foundation" else "bdd-sprint-requirements"
                 problems.append("the default branch changed files of the order after it was gathered: "
-                                + ", ".join(moved) + "; gather the sprint's requirements again")
+                                + ", ".join(moved) + f"; gather the sprint's requirements again: start {again} by hand on the "
+                                "sprint with `redo=architecture` (or the features' ids) or `reset=true`; it publishes the order "
+                                "again with its revision raised, and the ship starts again from it")
     if problems:
         return fail(f"order.py take: {ORDER_PATH} of sprint {opts['--sprint']} is refused:\n- " + "\n- ".join(problems))
     print(json.dumps({"base": base, "head": head, "revision": revision, "unseal": unseal_paths(doc), "files": len(paths)}))

@@ -6,7 +6,11 @@ applied, before the order and the changed files are saved into the ticket and co
   amend.py check --kind foundation|coding --round <n> [--keep <file>]
       Checks what the working tree changed against HEAD (the last commit, before the answer):
       only the order's hashed files, the answer logs, and for a feature sprint the tests; never a
-      file the order lists as `unseal` (sealed code for the writer, not an answer's text). Then, for a
+      file the order lists as `unseal` (sealed code for the writer, not an answer's text). An
+      answer may open a sealed file for this sprint (a feature sprint's delivery only): an entry
+      added to docs/architecture/interview/unseal.yaml, checked as the architecture interview's
+      are (a sealed file, a decision this sprint adds or changes, why); `order` then lists it as
+      `{path, unseal}` and the ship's seal seals it again. Then, for a
       feature sprint whose requirements or architecture changed, one `requirements:` line in
       tests/changes.md (before the gates: the tests' form reads it); the kind's gates
       (foundation: the architecture and app.yaml's form; coding: the requirements' and the
@@ -92,11 +96,19 @@ def unsealed(order):
     return {f.get("path") for f in order["files"] if isinstance(f, dict) and "unseal" in f}
 
 
-def allowed(path, order, kind):
+def allowed(path, order, kind, stage="deliver"):
     files = {f.get("path") for f in order["files"] if isinstance(f, dict) and "sha256" in f}
     if path in files or path in (ORDER, FROZEN) or is_log(path):
         return True
+    if path == orders.UNSEAL:
+        return kind == "coding" and stage == "deliver"
     return kind == "coding" and path.startswith("tests/")
+
+
+def unseal_problems(order):
+    """An answer that opens a sealed file: each new entry of unseal.yaml checked as the interview's are."""
+    _, problems = orders.unsealed(order["base"])
+    return problems
 
 
 def stage_of(argv):
@@ -162,7 +174,16 @@ def check(argv):
         print("amend.py check: the answer was applied to " + ", ".join(code) + ", which the order lists as `unseal`: "
               "sealed code the writer changes, not text an answer changes", file=sys.stderr)
         return 1
-    outside = [p for p in changed if not allowed(p, order, kind)]
+    if orders.UNSEAL in changed and not allowed(orders.UNSEAL, order, kind, stage):
+        print(f"amend.py check: {orders.UNSEAL} changed: only an answer in a feature sprint's delivery opens a sealed "
+              "file (a foundation writes its sealed files itself; bdd-tests' answers are on examples)", file=sys.stderr)
+        return 1
+    if orders.UNSEAL in changed:
+        problems = unseal_problems(order)
+        if problems:
+            print("amend.py check: the answer's entry of " + orders.UNSEAL + " is refused:\n" + "\n".join(problems), file=sys.stderr)
+            return 1
+    outside = [p for p in changed if not allowed(p, order, kind, stage)]
     if outside:
         print("amend.py check: the answer was applied outside the order's files: " + ", ".join(outside), file=sys.stderr)
         return 1
@@ -215,6 +236,13 @@ def write_order(argv):
             e["sha256"] = orders.sha256(e["path"])
         files.append(e)
     known = {e["path"] for e in files}
+    # A sealed file an answer opened for this sprint (unseal.yaml, checked by `check`).
+    if orders.UNSEAL in changed:
+        entries, _ = orders.unsealed(head["base"])
+        for e in entries:
+            if isinstance(e, dict) and e.get("path") not in known:
+                files.append({"path": e["path"], "unseal": e["decision"]})
+                known.add(e["path"])
     for p in changed:
         if p in known or p == FROZEN or not p.startswith("docs/") or not os.path.isfile(p):
             continue

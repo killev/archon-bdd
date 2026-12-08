@@ -9,16 +9,17 @@
  * as it went. The manifest is then complete with the stage `requirements`, and the outcome is
  * `ready`: a run-ended binding starts the ship of this workflow's kind. Run again after it
  * published (a run stopped before its outcome was recorded), it publishes the same and ends the
- * same.
+ * same. A run started by hand to gather a published sprint again (`redo`, `reset`) publishes the
+ * order with the revision after the one the ticket carries, when anything in it changed.
  */
 
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { emit, input, packDir, refuse } from 'archon:script';
 import { viewIssue } from '../issue.ts';
-import { manifestFull, publish, type Section, sprintMarker, thisIssue } from '../../.bdd/tickets.ts';
+import { manifestFull, publish, read, type Section, sprintMarker, thisIssue } from '../../.bdd/tickets.ts';
 import { retriedRead } from '../../.bdd/retry.ts';
 
 const ORDER = 'docs/order.yaml';
@@ -47,7 +48,12 @@ function main(): void {
   if (live === null || live.kind !== kind || JSON.stringify(live.features) !== JSON.stringify(features)) {
     throw new Error(`sprint ${sprint.number}'s marker no longer names this run's ${kind} sprint (${JSON.stringify(features)}); nothing is published`);
   }
-  const out = join(mkdtempSync(join(tmpdir(), 'bdd-order-')), 'order.yaml');
+  const dir = mkdtempSync(join(tmpdir(), 'bdd-order-'));
+  const out = join(dir, 'order.yaml');
+  // The order the ticket already carries, if any: its revision is raised when this order differs.
+  const carried = read(sprint).find(section => section.path === ORDER && section.kind === 'file');
+  const previous = join(dir, 'previous.yaml');
+  if (carried !== undefined) writeFileSync(previous, carried.content);
   execFileSync(
     'python3',
     [
@@ -59,6 +65,7 @@ function main(): void {
       '--kind', kind,
       ...features.flatMap(id => ['--feature', id]),
       '--out', out,
+      ...(carried !== undefined ? ['--previous', previous] : []),
     ],
     { stdio: ['ignore', 'pipe', 'inherit'] }
   );

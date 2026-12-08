@@ -164,8 +164,10 @@ check(rc == 0 and json.loads(out)["base"] == base and json.loads(out)["head"] !=
       "the default branch moved, but under no file of the order: taken", (rc, out, err))
 tip("docs/architecture/data.yaml", "area: data\ndecisions: [moved]\n", "the default branch changed an order file")
 rc, out, err = py(repo, TAKE, *ARGS)
-check(rc == 1 and "changed files of the order after it was gathered" in err and "docs/architecture/data.yaml" in err,
-      "the default branch changed a file of the order after its base: refused (gather again)", (rc, err))
+check(rc == 1 and "changed files of the order after it was gathered" in err and "docs/architecture/data.yaml" in err
+      and "start bdd-sprint-requirements by hand" in err and "`redo=architecture`" in err and "`reset=true`" in err,
+      "the default branch changed a file of the order after its base: refused, naming the way out (the requirements "
+      "workflow started by hand with redo or reset)", (rc, err))
 git(repo, "reset", "-q", "--hard", base)
 git(repo, "clean", "-qfd")
 
@@ -257,6 +259,152 @@ write(repo, "docs/order.yaml", yaml.safe_dump({**o, "files": o["files"] + [{"pat
 p = subprocess.run([sys.executable, "-B", "-c", probe, GATES, repo], capture_output=True, text=True, env=GITENV)
 check(p.returncode == 0 and p.stdout.strip() == "['ops/reset.sh']",
       "the history gate counts the order's `unseal` files as code (no `requirements:` line for them)", (p.stdout, p.stderr[-300:]))
+
+# ------------------------------------------------------------------ an answer opens a sealed file; the seal seals it again
+U = os.path.join(ROOT, "unseal")
+os.makedirs(U)
+git(U, "init", "-q")
+write(U, "docs/architecture/app.yaml", "version: 2\napp:\n  reset: [bash, ops/reset.sh]\n")
+write(U, "ops/reset.sh", "#!/bin/bash\necho reset\n")
+write(U, "docs/architecture/data.yaml", "area: data\ndecisions: []\n")
+git(U, "add", "-A")
+git(U, "commit", "-qm", "the foundation, sealed")
+ubase = git(U, "rev-parse", "HEAD")
+BARE = os.path.join(ROOT, "unseal.git")
+subprocess.run(["git", "init", "-q", "--bare", "-b", "main", BARE], check=True, env=GITENV)
+git(U, "remote", "add", "origin", BARE)
+git(U, "push", "-q", "origin", "HEAD:main")
+write(U, "docs/architecture/data.yaml", "area: data\ndecisions:\n  - id: A3\n    decision: the history is kept per day\n")
+rc, out, err = py(U, os.path.join(GATES, "frozen.py"), "record")
+check(rc == 0, "the scratch product's frozen record", (rc, out, err))
+uorder = {"order": 1, "revision": 1, "sprint": 6, "product": 1, "kind": "coding", "features": ["counter"], "base": ubase,
+          "files": [{"path": "docs/architecture/data.yaml", "sha256": sha(U, "docs/architecture/data.yaml")}],
+          "done": "all", "review": [], "operator": []}
+write(U, "docs/order.yaml", yaml.safe_dump(uorder, sort_keys=False))
+git(U, "add", "-A")
+git(U, "commit", "-qm", "requirements: the order, frozen")
+git(U, "push", "-q", "origin", "HEAD:main")
+AMEND = os.path.join(GATES, "amend.py")
+UNSEAL_YAML = "docs/architecture/interview/unseal.yaml"
+
+
+def answer_entry(entries):
+    write(U, UNSEAL_YAML, yaml.safe_dump(entries, sort_keys=False))
+
+
+for what, entries, args, word in [
+        ("a file that is not sealed", [{"path": "ops/other.sh", "decision": "A3", "why": "the answer"}], [], "no sealed file"),
+        ("a decision this sprint did not add or change", [{"path": "ops/reset.sh", "decision": "A1", "why": "the answer"}], [],
+         "no decision this sprint adds or changes"),
+        ("an entry with no reason", [{"path": "ops/reset.sh", "decision": "A3"}], [], "each entry has path, decision and why"),
+        ("an answer in bdd-tests (answers there are on examples)", [{"path": "ops/reset.sh", "decision": "A3", "why": "w"}],
+         ["--stage", "tests"], "only an answer in a feature sprint's delivery")]:
+    answer_entry(entries)
+    rc, out, err = py(U, AMEND, "check", "--kind", "coding", "--round", "2", *args)
+    check(rc == 1 and word in err, f"an answer opening {what} is refused", (rc, err[-400:]))
+answer_entry([{"path": "ops/reset.sh", "decision": "A3", "why": "the architect: the reset empties the history too"}])
+rc, out, err = py(U, AMEND, "check", "--kind", "coding", "--round", "2")
+check("refused" not in err and "outside the order" not in err,
+      "an answer opening a sealed file for this sprint's decision, with its reason, passes the amendment's check", (rc, err[-400:]))
+rc, out, err = py(U, AMEND, "order", "--round", "2")
+new = yaml.safe_load(open(os.path.join(U, "docs/order.yaml"))) if rc == 0 else {}
+entries = {f["path"]: f for f in new.get("files", [])}
+check(rc == 0 and entries.get("ops/reset.sh") == {"path": "ops/reset.sh", "unseal": "A3"} and "sha256" in entries.get(UNSEAL_YAML, {})
+      and new.get("revision") == 2 and "ops/reset.sh" not in json.loads(out)["paths"],
+      "the order written again lists the opened file as `unseal` (revision 2); the file itself is not the answer's", (rc, out, err[-300:]))
+# The amendment's check records the frozen set again once its gates pass (here the scratch
+# product has no gates to pass: the record is written as that step writes it).
+rc, out, err = py(U, os.path.join(GATES, "frozen.py"), "record")
+git(U, "add", "-A")
+git(U, "commit", "-qm", "clarification", "-m", "bdd-deliver-amendment: run-ship-1:round-1")
+git(U, "push", "-q", "origin", "HEAD:main")
+rc, out, err = py(U, os.path.join(GATES, "order.py"), "unseals")
+check(rc == 0 and json.loads(out) == ["ops/reset.sh"], "the ship's seal finds the file the answer opened", (rc, out, err))
+write(U, "ops/reset.sh", "#!/bin/bash\necho reset\necho the history too\n")
+git(U, "add", "-A")
+git(U, "commit", "-qm", "the writer changes the opened file")
+git(U, "push", "-q", "origin", "HEAD:main")
+rc, out, err = py(U, os.path.join(GATES, "frozen.py"), "check", "--allow", "ops/reset.sh")
+rc0, out0, err0 = py(U, os.path.join(GATES, "frozen.py"), "check")
+check(rc == 0 and rc0 == 1, "during the delivery the opened file may differ from the frozen record (--allow), and only so", (rc, out, rc0, out0))
+ship = yaml.safe_load(open(os.path.join(PACK, "bdd-sprint-ship", "bdd-sprint-ship.yaml")))
+seal = next(n for n in ship["nodes"] if n["id"] == "seal")["bash"]
+seal = seal.replace("$PACK_DIR", PACK).replace("$take.output.repo", f"'file:{BARE}'")
+p = subprocess.run(["bash", "-c", seal], cwd=U, capture_output=True, text=True, env=GITENV, timeout=120)
+rc, out, err = py(U, os.path.join(GATES, "frozen.py"), "check")
+pushed = subprocess.run(["git", "--git-dir", BARE, "rev-parse", "main"], capture_output=True, text=True).stdout.strip()
+check(p.returncode == 0 and '"sealed": true' in p.stdout.replace("True", "true") and rc == 0 and pushed == git(U, "rev-parse", "HEAD")
+      and git(U, "log", "-1", "--format=%s").startswith("seal:"),
+      "the feature ship's seal seals the opened file again: the frozen record holds it as delivered, committed and pushed",
+      (p.returncode, p.stdout[-300:], p.stderr[-300:], rc, out))
+
+# ------------------------------------------------------------------ one base: the ship's, through to the validation
+STAND = os.path.join(ROOT, "standin")
+shutil.copytree(os.path.join(PACK, ".shared"), os.path.join(STAND, ".shared"),
+                ignore=shutil.ignore_patterns("node_modules", "__pycache__"))
+open(os.path.join(STAND, ".shared", "gates", "validate.sh"), "w").write(
+    '#!/usr/bin/env bash\necho "validate.sh $*" >> "$STANDIN_LOG"\nexit 0\n')
+LOG = os.path.join(ROOT, "validate.log")
+write(U, "docs/order.yaml", yaml.safe_dump({**new, "base": ubase}, sort_keys=False))
+shipbase = git(U, "rev-parse", "HEAD~1")
+
+
+def standin_check(*extra):
+    open(LOG, "w").close()
+    p = subprocess.run([sys.executable, "-B", os.path.join(STAND, ".shared", "gates", "deliver_check.py"), "--order", "docs/order.yaml",
+                        "--out", os.path.join(ROOT, "v.txt"), *extra], cwd=U, capture_output=True, text=True,
+                       env=dict(GITENV, STANDIN_LOG=LOG), timeout=120)
+    return p.returncode, open(LOG).read().strip()
+
+
+rc, logged = standin_check("--base", shipbase)
+check(rc == 0 and logged == f"validate.sh all --base {shipbase} --allow ops/reset.sh",
+      "the validation reads the history from the ship's own base, with the opened file allowed", (rc, logged))
+rc, logged = standin_check()
+check(rc == 0 and logged == f"validate.sh all --base {ubase} --allow ops/reset.sh", "with no base given, the order's", (rc, logged))
+deliver_wf = yaml.safe_load(open(os.path.join(PACK, "bdd-deliver", "bdd-deliver.yaml")))
+vbody = next(n for n in deliver_wf["nodes"][0]["loop_group"]["nodes"] if n["id"] == "validate")["bash"]
+check("base=$INPUTS.base" in vbody and '--base "$base"' in vbody, "bdd-deliver's validation passes its `base` on", vbody[-300:])
+for name in ("bdd-foundation-ship", "bdd-sprint-ship"):
+    wf = yaml.safe_load(open(os.path.join(PACK, name, f"{name}.yaml")))
+    d = next(n for n in wf["nodes"] if n["id"] == "deliver")
+    check(d["with"].get("base") == "$take.output.base", f"{name} gives bdd-deliver the base it took the order on", d["with"])
+
+# ------------------------------------------------------------------ a published sprint gathered again: the revision
+R = os.path.join(ROOT, "republish")
+os.makedirs(R)
+git(R, "init", "-q")
+write(R, "README.md", "x\n")
+git(R, "add", "-A")
+git(R, "commit", "-qm", "base")
+write(R, "docs/requirements/counter.yaml", "feature: counter\nrules: []\n")
+OUT, PREV = os.path.join(ROOT, "o.yaml"), os.path.join(ROOT, "prev.yaml")
+WARGS = ["write", "--sprint", "6", "--product", "1", "--kind", "coding", "--feature", "counter", "--out", OUT]
+rc, out, err = py(R, os.path.join(GATES, "order.py"), *WARGS)
+first = open(OUT).read() if rc == 0 else ""
+shutil.copy(OUT, PREV)
+rc2, out2, err2 = py(R, os.path.join(GATES, "order.py"), *WARGS, "--previous", PREV)
+check(rc == 0 and rc2 == 0 and json.loads(out)["revision"] == 1 and json.loads(out2)["revision"] == 1 and open(OUT).read() == first,
+      "a publish run again over the same order writes it the same, revision 1 (a resumed run)", (out, out2, err, err2))
+write(R, "docs/requirements/counter.yaml", "feature: counter\nrules: [gathered again]\n")
+rc, out, err = py(R, os.path.join(GATES, "order.py"), *WARGS, "--previous", PREV)
+check(rc == 0 and json.loads(out)["revision"] == 2 and yaml.safe_load(open(OUT))["revision"] == 2,
+      "gathered again with something changed: the order republished with revision 2", (rc, out, err))
+shutil.copy(OUT, PREV)
+rc, out, err = py(R, os.path.join(GATES, "order.py"), *WARGS, "--previous", PREV)
+check(rc == 0 and json.loads(out)["revision"] == 2, "and that publish run again stays at revision 2", (rc, out, err))
+yaml.safe_dump({**yaml.safe_load(open(PREV)), "sprint": 9, "revision": 7}, open(PREV, "w"))
+rc, out, err = py(R, os.path.join(GATES, "order.py"), *WARGS, "--previous", PREV)
+check(rc == 0 and json.loads(out)["revision"] == 1, "another sprint's order is no previous one", (rc, out, err))
+
+# ------------------------------------------------------------------ the shape lint holds the amendment's two copies together
+LP = os.path.join(ROOT, "lintpack")
+shutil.copytree(PACK, LP, ignore=shutil.ignore_patterns(".git", ".archon", "node_modules", "__pycache__"))
+tests_yaml = os.path.join(LP, "bdd-tests", "bdd-tests.yaml")
+text = open(tests_yaml).read()
+open(tests_yaml, "w").write(text.replace("script: amend-save", "script: checkpoint", 1))
+p = subprocess.run([sys.executable, "-B", os.path.join(LP, "fakes", "lint-shape.py")], capture_output=True, text=True)
+check(p.returncode == 1 and "amendment: step save runs" in p.stdout, "lint-shape refuses the two amendments drifting apart", p.stdout[-400:])
 
 # ------------------------------------------------------------------ the dry runs
 A = os.path.join(WORKSHOP, ".archon-home", "bin", "archon-0.18.0")

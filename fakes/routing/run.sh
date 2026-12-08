@@ -425,6 +425,31 @@ print("ok   the order: a foundation, no feature, every published file whole with
 before = json.load(open(os.path.join(w, "state-after-rpub1.json")))
 print("ok   the second publish left the ticket as it was" if before["repos"] == st["repos"] else "FAIL the second publish changed the ticket")
 PY
+# B8b. A published sprint gathered again by hand (the way back from a ship that cannot take the
+# order): facts refuses it unless the run was started with `redo` or `reset`; the publish then
+# writes the order with its revision raised when anything in it changed.
+if host rfacts-pub -C "$W" "${REPO[@]}" -e WORKFLOW_ID=req-f -i expect=foundation .shared/scripts/requirements-facts.ts; then
+  fail "facts took a published sprint without redo or reset"
+else
+  grep -q "to gather them again, start this workflow by hand" "$W/rfacts-pub.err" \
+    && pass "a published sprint: facts refuses a new run and names the way back (redo or reset)" || fail "rfacts-pub: $(cat "$W/rfacts-pub.err")"
+fi
+host rfacts-redo -C "$W" "${REPO[@]}" -e WORKFLOW_ID=req-f -i expect=foundation -i redo=architecture .shared/scripts/requirements-facts.ts \
+  && pass "started by hand with redo=architecture, facts takes the published sprint" || fail "rfacts-redo: $(cat "$W/rfacts-redo.err")"
+printf 'rules: [gathered again]\n' > "$C/.alint.yml"
+if req_publish rpub-redo '[]' foundation && req_publish rpub-redo2 '[]' foundation; then
+  judge "$W" "$N" <<'PY'
+import json, os, re, sys, yaml
+w, n = sys.argv[1], int(sys.argv[2])
+s = next(i for i in json.load(open(os.path.join(w, "state.json")))["repos"][0]["issues"] if i["number"] == n)
+sec = [c["body"] for c in s.get("comments", []) if c["body"].startswith("<!-- bdd:file docs/order.yaml part 1/1")]
+m = re.search(r"\n(~{4,})\n(.*?)\n?\1", sec[-1], re.S) if sec else None
+order = yaml.safe_load(m.group(2)) if m else {}
+print("ok   gathered again with a file changed: the order republished with revision 2, and run again it stays 2"
+      if order.get("revision") == 2 else f"FAIL republished order {order}")
+PY
+else fail "rpub-redo: $(cat "$W/rpub-redo.err" "$W/rpub-redo2.err" 2>/dev/null)"; fi
+printf 'version: 1\nrules: []\n' > "$C/.alint.yml"
 ln -s "$FAKE_OUTSIDE/read/secret" "$C/docs/linked.md"
 cp "$W/state.json" "$W/state-before-rpub-link.json"
 if req_publish rpub-link '[]' foundation; then fail "publish carried a link"; else
