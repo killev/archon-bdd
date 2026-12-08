@@ -8,7 +8,7 @@ words. `complete` (launch.py form, for a foundation) also requires everything th
 runs: services with a Compose file and the web service, build, start, stop, reset, dirty,
 fingerprint, ready, revision and at least one probe.
 
-As a module: version, problems_v2, paths_v2, path_problem.
+As a module: version, problems_v2, paths_v2, deploy_files, path_problem.
 """
 import os
 import re
@@ -21,7 +21,7 @@ import run  # noqa: E402
 APP_YAML = "docs/architecture/app.yaml"
 COMMANDS = ("build", "start", "stop", "reset", "dirty", "fingerprint")
 APP_KEYS = {"cwd", "compose", "services", "web", "ready", "revision", "probes", "helpers", *COMMANDS}
-DEPLOY_KEYS = {"provider", "project", "resources", "secret_names", "build", "seed", "probes"}
+DEPLOY_KEYS = {"provider", "project", "resources", "secret_names", "build", "seed", "probes", "files"}
 PROVIDERS = ("vercel",)
 _SERVICE = re.compile(r"^[a-z0-9][a-z0-9_.-]*$")
 _SECRET_NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")
@@ -217,11 +217,11 @@ def problems_v2(doc, root=".", complete=False):
             if svc != web_svc and svc not in needed:
                 out.append(f"a foundation's probes prove every service: no probe `needs: [{svc}]` (standards D5)")
     if "deploy" in doc:
-        deploy_problems(doc["deploy"], out)
+        deploy_problems(doc["deploy"], out, root)
     return out
 
 
-def deploy_problems(d, out):
+def deploy_problems(d, out, root="."):
     if not isinstance(d, dict):
         out.append("deploy must be a mapping (or absent: no deploy target)")
         return
@@ -258,6 +258,20 @@ def deploy_problems(d, out):
         s = d["seed"]
         if not isinstance(s, dict) or set(s) != {"endpoint"} or not (isinstance(s.get("endpoint"), str) and s["endpoint"].startswith("/")):
             out.append("deploy.seed must be {endpoint: /<path the deployment loads its test content at>}")
+    files = d.get("files")
+    if not isinstance(files, list) or not files:
+        out.append("deploy.files must list the files the deployment needs beyond the app (the provider's "
+                   "configuration, the seed endpoint's code and content): the only files a deploy repair may change")
+    else:
+        for f in files:
+            why = path_problem(f, root, "deploy.files entry") if isinstance(f, str) else f"deploy.files entry {f!r} must be a path"
+            if why:
+                out.append(why)
+            elif isinstance(f, str) and (os.path.normpath(f).replace(os.sep, "/").split("/")[0].lower() in ("docs", ".git", ".archon", "tests")
+                                         or f.endswith("/") or os.path.normpath(f) in (".alint.yml", ".", "")):
+                out.append(f"deploy.files entry {f} must be a file of the product, not under docs/, tests/, .git/ or .archon/")
+        if len({os.path.normpath(f) for f in files if isinstance(f, str)}) != len(files):
+            out.append("deploy.files names a file twice")
     probes = d.get("probes")
     if not isinstance(probes, list) or not probes:
         out.append("deploy.probes must list at least one {path, status, contains} the deployment answers")
@@ -272,6 +286,15 @@ def _script(argv):
         i = run._script_index(argv)
         return argv[i] if i is not None else None
     return argv[0] if "/" in argv[0] else None
+
+
+def deploy_files(doc):
+    """The files app.yaml's deploy section names (repository-relative, normalised); [] without one."""
+    d = doc.get("deploy") if isinstance(doc, dict) else None
+    files = d.get("files") if isinstance(d, dict) else None
+    if not isinstance(files, list):
+        return []
+    return list(dict.fromkeys(os.path.normpath(f).replace(os.sep, "/") for f in files if isinstance(f, str) and f.strip()))
 
 
 def paths_v2(doc):

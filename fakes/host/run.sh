@@ -1,6 +1,6 @@
 # The fake host (fakes/lib/fake-host.py, run through fakes/lib/host.sh) runs real pack scripts
 # end to end with no Archon and no forge: the pack's own publish() files sprint tickets on a
-# fake issue, bdd-ship/scripts/claim.ts unpacks one into a checkout and labels the sprint, and a
+# fake issue, .shared/scripts/sprint-claim.ts (kind coding) unpacks one into a checkout and labels the sprint, and a
 # ticket naming .GIT/config or ../x writes nothing. Runs inside fakes/run's wall; every file is
 # in $FAKE_ROOT.
 H="$FAKES/lib/host.sh"
@@ -121,6 +121,7 @@ done
 C="$W/checkout"
 mkdir -p "$C/docs/requirements"
 git -C "$C" init -q
+git -C "$C" -c user.email=f@f -c user.name=f -c core.hooksPath=/dev/null commit -q --allow-empty -m base
 git -C "$C" remote add origin https://github.com/acme/shop.git
 printf 'feature: home\n' > "$C/docs/requirements/home.yaml"
 snapshot() {  # every file under the folder with its sha256, sorted
@@ -129,8 +130,8 @@ snapshot() {  # every file under the folder with its sha256, sorted
 
 # 2. claim on #7 (the run is on item issue-7): files into the checkout, a delta under artifacts.
 if FAKE_FORGE_LOG="$W/claim7.log" "$H" -C "$C" -e WORKFLOW_ID=run-claim-7 -e ARTIFACTS_DIR="$W/art7" \
-  bdd-ship/scripts/claim.ts > "$W/claim7.out" 2> "$W/claim7.err"; then
-  pass "claim.ts claims sprint #7"
+  -i kind=coding .shared/scripts/sprint-claim.ts > "$W/claim7.out" 2> "$W/claim7.err"; then
+  pass "sprint-claim.ts claims sprint #7"
 else
   fail "claim #7: $(cat "$W/claim7.err")"
 fi
@@ -183,7 +184,7 @@ for n in 8 9; do
   labels_before="$(python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); print(json.dumps(next(i for i in s["repos"][0]["issues"] if i["number"]==int(sys.argv[2]))["labels"]))' "$FAKE_FORGE_STATE" "$n")"
   snapshot "$C" > "$W/checkout-before$n.sums"
   if FAKE_FORGE_LOG="$W/claim$n.log" "$H" -C "$C" -i number="$n" -i repo_host=github.com -i repo_path=acme/shop \
-    -e WORKFLOW_ID="run-claim-$n" -e ARTIFACTS_DIR="$W/art$n" bdd-ship/scripts/claim.ts > "$W/claim$n.out" 2> "$W/claim$n.err"; then
+    -e WORKFLOW_ID="run-claim-$n" -e ARTIFACTS_DIR="$W/art$n" -i kind=coding .shared/scripts/sprint-claim.ts > "$W/claim$n.out" 2> "$W/claim$n.err"; then
     fail "claim #$n succeeded on a ticket with an unsafe path"
   else
     pass "claim #$n refuses: $(head -c 160 "$W/claim$n.err")"
@@ -194,7 +195,7 @@ w, n, before = sys.argv[1], int(sys.argv[2]), json.loads(sys.argv[3])
 c = os.path.join(w, "checkout")
 err = open(os.path.join(w, f"claim{n}.err")).read()
 bad = ".GIT/config" if n == 8 else "../x"
-print(f"ok   the refusal names {bad}" if err.startswith("bdd-ship claim:") and bad in err else f"FAIL stderr: {err!r}")
+print(f"ok   the refusal names {bad}" if err.startswith("sprint-claim:") and bad in err else f"FAIL stderr: {err!r}")
 print("ok   nothing was emitted" if open(os.path.join(w, f"claim{n}.out")).read() == "" else "FAIL claim emitted a result")
 art = os.path.join(w, f"art{n}")
 left = [os.path.join(b, f) for b, _, fs in os.walk(art) for f in fs]

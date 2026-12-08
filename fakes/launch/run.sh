@@ -267,6 +267,7 @@ deploy:
   secret_names: [DATABASE_URL]
   build: vercel
   seed: {endpoint: /__bdd/seed}
+  files: [vercel.json]
   probes:
     - {path: /, status: 200, contains: remote-marker}
 YAML

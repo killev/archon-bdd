@@ -2,6 +2,40 @@
 
 ## Unreleased
 
+- The foundation's build and the snapshot before every merge (plan steps 6-7).
+  **`bdd-foundation`** replaces the placeholder: claim (the foundation only), the ticket's deltas
+  applied, the forms, the architecture committed first (`docs/foundation.json`; the frozen set
+  recorded with `--unsealed`: the lifecycle scripts, the Compose file, the deploy files and
+  `docs/deploy.json` stay out until the seal), the draft pull request, the test environment
+  provisioned, an author loop of at most three rounds (an agent writes the skeleton; a script,
+  `author_check.py`, runs `validate.sh foundation` and then rehearses the working tree on the test
+  environment), the foundation committed, the delivery's rounds with the route and work order
+  given (an architect's answer applied and committed), `freeze_deploy` (the seal), the snapshot,
+  merge, labels. The shared parts moved to `.shared/scripts/`: `sprint-claim` (a `kind`; the
+  other kind and a run holding the deploy token refused; the claimed base emitted),
+  `sprint-open-pr`, `sprint-merge`, `sprint-labels`. **`bdd-snapshot`**, included by both builds
+  before the merge: the target (the pull request at HEAD, clean, published, the base pinned),
+  the product's reservation, provision read back, at most three attempts (a candidate copy
+  staged beside the one serving, `live.py`; the deploy, revision, seed and content on Vercel;
+  a failure classified, repairable ones repaired by an agent limited to the deploy files, the
+  whole diff scoped, reviewed by the other provider, committed with its `requirements:` line and
+  the frozen record, validated), the cutover (the permanent address, then the Tailscale session,
+  then the previous copy retired), the evidence, the links on the issue and the pull request, and
+  the report (the reason on the issue; no merge). **`sprint-merge`** requires the evidence for
+  exactly the head and base, re-reads both copies and the pull request right before the merge,
+  merges on the head condition, reconciles a merge whose answer was lost from the forge's own
+  record, and releases the reservation. **`.shared/deploy/vercel.py`**: the only holder of the
+  deploy token (`~/.bdd-pack/deploy.env`, checked; the REST API over urllib, no redirect; no
+  delete; every output redacted); `provision` (created only when missing, never a name the pack
+  did not create, no Git link, intents before creates), `deploy` (one per attempt, found again
+  after a crash), `revision`, `seed` (after the revision), `alias`, `status`.
+  **`.shared/deploy/live.py`**: the kept copy under `~/.bdd-pack/live/<owner>__<name>/`.
+  `app.yaml`'s deploy section names its `files`. `validate.sh` with no mode tells a foundation
+  from its base. `run.py` lets a kept copy's commands read their own tree. The fake host is
+  faithful on comment markers, pull requests backed by real refs and merges (head only, the
+  item recorded from the forge's answer). Fakes: `snapshot` (a Vercel stand-in on this machine),
+  `foundation` (the shared scripts, the seal, the author's check, the graphs in Archon's dry run).
+
 - The architecture describes both deployments, and a launch check holds the local one.
   `docs/architecture/app.yaml` version 2 (version 1 still read for older products): every
   command a list of words; the app's services in Docker (a Compose file, the web service and its

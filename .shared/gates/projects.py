@@ -50,6 +50,15 @@ LABEL = "com.docker.compose.project"
 SERVICE_LABEL = "com.docker.compose.service"
 CONFIG_LABEL = "com.docker.compose.project.config_files"
 _PROJECT = re.compile(r"^bdd-(gate|launch)-[0-9a-f]{10}(-[ab])?$")
+# A kept copy (.shared/deploy/live.py): bdd-live-<product slug>-<product digest>-<commit>. Recorded in
+# that product's live state, never here: the janitor never sees one.
+LIVE = re.compile(r"^bdd-live-[a-z0-9]+(-[a-z0-9]+)*-[0-9a-f]{6}-[0-9a-f]{8}$")
+
+
+def removable(project):
+    """A project name whose objects the pack may remove by its exact label: one the gates allocate,
+    or a kept copy's."""
+    return bool(_PROJECT.match(project or "") or LIVE.match(project or ""))
 _ANON = re.compile(r"^[0-9a-f]{64}$")  # an anonymous volume's name
 KINDS = ("gate", "launch")
 
@@ -308,7 +317,7 @@ class Docker:
         container is removed without its volumes (`rm -f`, no -v); an anonymous volume it used is
         removed afterwards only when no container uses it and no other project's label is on it;
         an image without pruning its parents. Returns the problems (what could not be removed)."""
-        if not _PROJECT.match(project or ""):
+        if not removable(project):
             return [f"{project!r} is not a project the gates allocate; nothing removed"]
         problems = []
         anonymous = []
@@ -437,19 +446,29 @@ class Tailscale:
             return port
         raise StackError("no free port for a tailscale serve mapping")
 
-    def start(self, port, target, seconds=20):
+    def start(self, port, target, seconds=20, log=None):
         """A foreground serve session mapping `port` to `target`; returns its process once the
-        mapping shows, alone on its port. The caller ends it with end()."""
+        mapping shows, alone on its port. The caller ends it with end(). With `log` (a file path)
+        the session is detached: its own session, its output to that file, so it outlives the
+        caller (a kept copy's mapping, live.py), until its recorded process is ended."""
         if self.mappings(port):
             raise StackError(f"tailscale serve already maps port {port}; it is not this run's")
         if not self.exe:
             raise StackError("tailscale is not installed")
-        proc = subprocess.Popen([self.exe, "serve", f"--http={port}", target], stdin=subprocess.DEVNULL,
-                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        if log is None:
+            proc = subprocess.Popen([self.exe, "serve", f"--http={port}", target], stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        else:
+            fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
+            try:
+                proc = subprocess.Popen([self.exe, "serve", f"--http={port}", target], stdin=subprocess.DEVNULL,
+                                        stdout=fd, stderr=fd, start_new_session=True)
+            finally:
+                os.close(fd)
         end = time.monotonic() + seconds
         while time.monotonic() < end:
             if proc.poll() is not None:
-                err = proc.stderr.read().decode("utf-8", "replace") if proc.stderr else ""
+                err = proc.stderr.read().decode("utf-8", "replace") if proc.stderr else f"(its output: {log})"
                 raise StackError(f"tailscale serve ended at once (exit {proc.returncode}): {err.strip()[-300:]}")
             got = self.mappings(port)
             if got:
