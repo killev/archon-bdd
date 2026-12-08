@@ -48,9 +48,12 @@ nodes:
         # The round's number.
         - id: start
           display: { label: "Start the round" }
+          # The number comes from the last round, as bdd-deliver's start takes it: a resumed round
+          # (Archon 0.18 runs it again in full) gets the same number.
           bash: |
             set -euo pipefail
-            python3 -I -c 'import json, os; print(json.dumps({"round": json.loads(os.environ["ARCHON_NODE_EXECUTION"])["invocation"]["loopPath"][-1]["iteration"]}))'
+            prev="$LOOP_PREV.start.output.round"
+            python3 -I -c 'import json, sys; p = sys.argv[1]; print(json.dumps({"round": int(p) + 1 if p else 1}))' "$prev"
           output_format:
             type: object
             properties:
