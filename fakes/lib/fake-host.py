@@ -34,6 +34,8 @@ workflow link --item-of <run> --kind <k> (--to|--from) <key> --json
 workflow merged --item-of <run> --change <c> --at <t> [--commit <sha>] --json
 workflow landing --item-of <run> --branch <b> --json
 workflow title --item-of <run> --text <t> --json
+workflow get <run> --json --verbose   {"id", "status", "nodes"} from the state's "runs"
+    (a run it lacks: no node), or exit 1 when the state's "runs" lists it as missing
 Any other command answers {"ok": false, "error": {"kind": "unsupported_op", ...}} exit 1.
 
 State file (every field optional but "repos"; defaults are filled in and saved)
@@ -62,7 +64,9 @@ State file (every field optional but "repos"; defaults are filled in and saved)
                             "comments": [{"id": "5", "body": "", "author": "rev"}]}]}]
   }],
   "items": [{"key": "issue-7", "projectKey": "acme/shop", "runs": ["<run id>"]}],
-  "links": []                                   written by `workflow link`
+  "links": [],                                  written by `workflow link`
+  "runs": {"<run id>": {"status": "running", "nodes": [{"nodeId": "take", "state": "failed",
+           "error": "..."}]}}                 read by `workflow get`; "missing": true makes it exit 1
 }
 Issues and pull requests share one numbering per repository, as on GitHub.
 
@@ -1054,6 +1058,13 @@ def workflow(w, words, flags):
             return 1, {"ok": False, "error": "not_found"}, log
         log["ok"] = True
         return 0, item_read(w, it, run), log
+    if sub == "get" and len(words) == 2:
+        rec = (w.s.get("runs") or {}).get(words[1]) or {}
+        if rec.get("missing"):
+            log.update(ok=False, error="not_found")
+            return 1, {"ok": False, "error": "not_found"}, log
+        log["ok"] = True
+        return 0, {"id": words[1], "status": rec.get("status", "running"), "nodes": rec.get("nodes", [])}, log
     if sub in ITEM_WRITES and run is not None:
         try:
             it = run_item(w, run)

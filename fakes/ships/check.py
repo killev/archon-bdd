@@ -548,5 +548,85 @@ for name in ("bdd-foundation-ship", "bdd-sprint-ship"):
     check(after and chain, f"{name}: seal, snapshot and merge each wait on the step before, with no rule that runs them past a failure",
           {n: nodes[n].get("depends_on") for n in ("seal", "snapshot", "merge")})
 
+# A ship that stops before its merge says why on the sprint ticket (the design: a stop says why on
+# the ticket). The last node of both ships, sprint-labels, reads the run's failed steps from the
+# engine and keeps one comment on the ticket; a refusal's own words (take's way back) travel in it.
+sys.path.insert(0, os.path.join(FAKES, "lib"))
+import fake  # noqa: E402
+
+LB = os.path.join(ROOT, "labels-host")
+os.makedirs(LB)
+TAKE_ERR = ("bdd-sprint-ship take: the default branch changed docs/requirements/home.yaml since the order's base; "
+            "gather the sprint's requirements again: start bdd-sprint-requirements by hand with redo=architecture or reset=true")
+state = {
+    "repos": [{"host": "github.com", "path": "acme/shop", "labels": [
+        {"name": "bdd-sprint-blocked", "color": "b60205", "description": ""},
+        {"name": "bdd-sprint-active", "color": "0e8a16", "description": ""}],
+        "issues": [
+            {"number": 12, "title": "Sprint: home", "labels": ["bdd-sprint", "bdd-sprint-active"],
+             "body": "<!-- bdd:sprint 3 home -->\nThe home page."},
+            {"number": 11, "title": "Foundation", "labels": ["bdd-sprint", "bdd-foundation", "bdd-sprint-active"],
+             "body": "<!-- bdd:sprint 3 @foundation -->\nThe skeleton."},
+            {"number": 13, "title": "Sprint: cases", "state": "closed", "labels": ["bdd-sprint", "bdd-sprint-active"],
+             "body": "<!-- bdd:sprint 3 cases -->\nMerged."}]}],
+    "items": [{"key": "issue-12", "projectKey": "acme/shop", "runs": ["ship-take", "ship-deliver"]},
+              {"key": "issue-11", "projectKey": "acme/shop", "runs": ["ship-cancel", "ship-noengine"]},
+              {"key": "issue-13", "projectKey": "acme/shop", "runs": ["ship-merged"]}],
+    "runs": {
+        "ship-take": {"status": "running", "nodes": [
+            {"nodeId": "take", "state": "failed", "error": TAKE_ERR},
+            {"nodeId": "freeze", "state": "skipped"}, {"nodeId": "labels", "state": "running"}]},
+        "ship-deliver": {"status": "running", "nodes": [
+            {"nodeId": "take", "state": "completed"},
+            {"nodeId": "deliver__rounds", "state": "failed", "error": "loop exhausted after 6 iterations"},
+            {"nodeId": "deliver__round", "state": "failed", "error": "bdd-deliver round: technical stop: machine: docker daemon not reachable"}]},
+        "ship-cancel": {"status": "running", "nodes": [{"nodeId": "take", "state": "completed"}]},
+        "ship-noengine": {"missing": True},
+    },
+}
+SPATH = os.path.join(LB, "state.json")
+json.dump(state, open(SPATH, "w"))
+
+
+def labels(run, kind):
+    r = fake.host(".shared/scripts/sprint-labels.ts", state=SPATH, cwd=LB, inputs={"kind": kind, "repo_host": "github.com", "repo_path": "acme/shop"},
+                  engine={"WORKFLOW_ID": run}, log=os.path.join(LB, f"{run}.log"))
+    return r
+
+
+def comment(number):
+    st = json.load(open(SPATH))
+    issue = next(i for i in st["repos"][0]["issues"] if i["number"] == number)
+    found = [c["body"] for c in issue.get("comments", []) if c["body"].startswith("<!-- bdd:ship-stopped -->")]
+    return found, issue["labels"]
+
+
+r = labels("ship-take", "coding")
+found, labs = comment(12)
+check(r.rc == 0 and len(found) == 1 and "`take`" in found[0] and "redo=architecture" in found[0] and "reset=true" in found[0]
+      and "bdd-sprint-blocked" in labs, "a refused order: the ticket says why, with take's way back (redo or reset), and is labelled blocked",
+      (r.rc, r.err, found, labs))
+r = labels("ship-deliver", "coding")
+found, labs = comment(12)
+check(r.rc == 0 and len(found) == 1 and "technical stop: machine" in found[0] and "loop exhausted" in found[0] and "TAKE" not in found[0]
+      and "redo=architecture" not in found[0],
+      "bdd-deliver's technical stop and its bound: the same one comment, now with this run's reasons", (r.rc, r.err, found))
+r = labels("ship-cancel", "foundation")
+found, labs = comment(11)
+check(r.rc == 0 and len(found) == 1 and "bdd-foundation-ship stopped before its merge" in found[0] and "cancelled or interrupted" in found[0],
+      "a run with no failed step (cancelled): the foundation's ticket says so", (r.rc, r.err, found))
+r = labels("ship-noengine", "foundation")
+found, labs = comment(11)
+check(r.rc == 0 and len(found) == 1 and "could not be read" in found[0] and "archon workflow get ship-noengine" in found[0],
+      "the engine cannot be read: the labels still end, and the ticket names the command that shows why", (r.rc, r.err, found))
+r = labels("ship-merged", "coding")
+found, labs = comment(13)
+check(r.rc == 0 and not found and "bdd-sprint-blocked" not in labs, "a merged sprint: no stop comment, not blocked", (r.rc, r.err, found, labs))
+for name in ("bdd-foundation-ship", "bdd-sprint-ship"):
+    wf = yaml.safe_load(open(os.path.join(PACK, name, f"{name}.yaml")))
+    last = wf["nodes"][-1]
+    check(last["id"] == "labels" and last.get("script") == "sprint-labels" and last.get("trigger_rule") == "all_done",
+          f"{name}: the same last step, sprint-labels, runs however the run ended", last)
+
 print(f"== {fails} failed")
 sys.exit(1 if fails else 0)
