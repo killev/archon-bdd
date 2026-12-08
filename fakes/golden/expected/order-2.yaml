@@ -1,0 +1,28 @@
+order: 1
+revision: 2
+sprint: 6
+product: 1
+kind: coding
+features:
+- counter
+base: 00a46f05129a9fdda1af2e6f596d13384b9b41b5
+files:
+- path: docs/architecture/data.yaml
+  sha256: dd5d6e8cfc61486f60d1a03079614cac02b2bc3af3b56e18a4b2fd9fc188302c
+- path: docs/architecture/interview/unseal.yaml
+  sha256: 4d32f40950984a72b2250b58d782366565698243b94a65306a20bfb52c5e3f81
+- path: docs/requirements/counter.yaml
+  sha256: 36fb3551173f86b8c6363860964eeb0b3b9f687741c671f273b4bc65a6a540ee
+- path: ops/reset.sh
+  unseal: A3
+- path: ops/start.sh
+  unseal: A3
+- path: docs/requirements/counter.owner.md
+  sha256: a570d94307a65136ad383c9cc4e8cff38476914e059e568d891e729e057732b5
+done: all
+review:
+- A3
+- counter/R1
+operator:
+- A4
+- counter/R2

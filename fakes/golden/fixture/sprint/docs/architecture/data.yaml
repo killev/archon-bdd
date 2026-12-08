@@ -1,0 +1,11 @@
+area: data
+decisions:
+  - id: A1
+    decision: the counter is one row
+    verify: {review: the row is the only table}
+  - id: A3
+    decision: the history is kept per day
+    verify: {review: "one row per day, never more"}
+  - id: A4
+    decision: the history page loads in under a second on the host
+    verify: {operator: open the history page on the deployment}

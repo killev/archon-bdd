@@ -1,0 +1,3 @@
+- path: ops/reset.sh
+  decision: A3
+  why: the reset empties the history too
