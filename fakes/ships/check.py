@@ -550,7 +550,7 @@ for name in ("bdd-foundation-ship", "bdd-sprint-ship"):
 
 # A ship that stops before its merge says why on the sprint ticket (the design: a stop says why on
 # the ticket). The last node of both ships, sprint-labels, reads the run's failed steps from the
-# engine and keeps one comment on the ticket; a refusal's own words (take's way back) travel in it.
+# engine's node-outcome listing and keeps one comment on the ticket; a refusal's own words (take's way back) travel in it.
 sys.path.insert(0, os.path.join(FAKES, "lib"))
 import fake  # noqa: E402
 
@@ -589,8 +589,16 @@ json.dump(state, open(SPATH, "w"))
 
 
 def labels(run, kind):
+    # The engine's node-outcome listing ($NODE_OUTCOMES_FILE) for this run, as Archon writes it;
+    # a run marked "missing" has none, so the script cannot read its steps.
+    listing = os.path.join(LB, f"{run}.outcomes.json")
+    spec = state["runs"].get(run) or {}
+    if not spec.get("missing"):
+        json.dump({"run_id": run, "nodes": [
+            {"node_id": n["nodeId"], "state": n["state"], **({"error": n["error"]} if "error" in n else {})}
+            for n in spec.get("nodes", [])]}, open(listing, "w"))
     r = fake.host(".shared/scripts/sprint-labels.ts", state=SPATH, cwd=LB, inputs={"kind": kind, "repo_host": "github.com", "repo_path": "acme/shop"},
-                  engine={"WORKFLOW_ID": run}, log=os.path.join(LB, f"{run}.log"))
+                  engine={"WORKFLOW_ID": run, "NODE_OUTCOMES_FILE": listing}, log=os.path.join(LB, f"{run}.log"))
     return r
 
 
