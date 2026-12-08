@@ -85,7 +85,10 @@ costs:                              # estimated seconds per example, by kind (st
 
 `feasibility.py` holds every feature to these: its examples × their cost within its
 budget, and no example that needs another environment (a key, a secret, another start)
-unless its rule is `verify: review`.
+unless its rule is `verify: review`. It reads a feature's requirements, so it is a check of
+every feature sprint, never of a foundation (which has no feature): a decision on the budget
+or the costs says "feasibility.py passes" for the feature sprints, and for the foundation only
+that the review checks the numbers against `docs/requirements/plan/features.yaml`.
 
 ## `app.yaml`: how the gates build, start, check and stop the app
 
