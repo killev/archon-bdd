@@ -4,8 +4,7 @@
     fakes/run <scenario>        fakes/<scenario>/run.py
     fakes/run --list
 
-A scenario is a Python script (stdlib, plus fakes/lib/fake.py). TODO(step 10): launch-docker and
-mutate-docker still have a bash run.sh; the runner accepts run.sh only until they are converted.
+A scenario is a Python script (stdlib, plus fakes/lib/fake.py).
 
 Every run:
 - gets a disposable folder (FAKE_ROOT) holding the scenario's HOME, TMPDIR and the safe.py
@@ -88,13 +87,9 @@ OWN_WALL = {"confine", "launch-docker", "mutate-docker"}
 
 
 def entry(name):
-    """The scenario's script and how to run it: run.py with python3; run.sh with bash only while
-    the two Docker scenarios are not converted (TODO step 10)."""
-    for f, cmd in (("run.py", ["python3"]), ("run.sh", ["/bin/bash", "-euo", "pipefail"])):
-        p = os.path.join(FAKES, name, f)
-        if os.path.isfile(p):
-            return cmd + [p]
-    return None
+    """The scenario's script and how to run it: run.py, with python3."""
+    p = os.path.join(FAKES, name, "run.py")
+    return ["python3", p] if os.path.isfile(p) else None
 
 
 def scenarios():
