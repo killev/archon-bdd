@@ -400,7 +400,7 @@ nodes:
             v=$validate.output.verdict
             printf '%s' "$r" > "$ARTIFACTS_DIR/tests-review.json"
             printf '%s' "$w" > "$ARTIFACTS_DIR/tests-replies.json"
-            python3 -I "$PACK_DIR/.shared/gates/tests_round.py" --round "$n" --verdict "$v" \
+            python3 -B "$PACK_DIR/.shared/gates/tests_round.py" --round "$n" --verdict "$v" \
               --features "$INPUTS.features" --review "$ARTIFACTS_DIR/tests-review.json" \
               --replies "$ARTIFACTS_DIR/tests-replies.json" --gate "$ARTIFACTS_DIR/tests-gate.txt"
           output_format:
