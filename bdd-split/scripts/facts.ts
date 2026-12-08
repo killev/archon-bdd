@@ -12,16 +12,21 @@
  * (progress exactly `filed`); without the first link this run does not see it, and publish
  * recovers it by its marker. Its number goes to publish as `partial`, which finishes filing
  * that very ticket instead of filing another.
+ *
+ * The product plan's shape is checked here too (C2, both ends): the same plan_shape.py the
+ * product interview's check runs. A plan that is not whole refuses, saying why on the ticket.
  */
 
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { artifactsDir, emit, item, refuse } from 'archon:script';
+import { artifactsDir, emit, item, packDir, refuse } from 'archon:script';
 import { viewIssue } from '../../.shared/issue.ts';
 import { upsertComment } from '../../.shared/pr.ts';
 import { manifestFull, read, sprintMarker, thisIssue } from '../../.bdd/tickets.ts';
 
 const STOP_MARKER = '<!-- bdd:split-stopped -->';
+const SHAPE_MARKER = '<!-- bdd:split-plan-shape -->';
 
 function issueNumber(key: string): number | null {
   const number = Number(/^issue-(\d+)$/.exec(key)?.[1]);
@@ -88,6 +93,13 @@ function main(): void {
     const path = join(dir, section.path);
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, section.content);
+  }
+  const shape = spawnSync('python3', ['-B', join(packDir(), '.shared/gates/plan_shape.py'), '--strict', dir], { encoding: 'utf8' });
+  if (shape.status !== 0) {
+    const found = (shape.stdout || shape.stderr || `plan_shape.py exited ${shape.status}`).trim();
+    const why = `bdd-split stopped: the product plan this ticket carries is not whole:\n\n${found}\n\nRun bdd-requirements on this issue again (with \`redo\`) to fix the feature list.`;
+    upsertComment({ kind: 'issue', ref: issue }, SHAPE_MARKER, `${SHAPE_MARKER}\n\n${why}`);
+    throw new Error(why);
   }
   emit({ number: issue.number, url: view.url, title: view.title, product: dir, sprint: join(artifactsDir(), 'sprint'), partial });
 }

@@ -414,6 +414,37 @@ print("ok   no issue, link or comment written" if st["repos"][0]["issues"] == be
 cp(f"{W}/state-after-filing.json", STATE)
 
 
+# B6b. A product plan that is not whole (C2, checked at both ends): bdd-split's facts runs the
+# product interview's own shape check on the ticket's files and refuses, saying why on the ticket,
+# instead of failing later in sprint.py.
+BAD = f"{FAKE_ROOT}/product-bad"
+shutil.copytree(P, BAD)
+write(f"{BAD}/docs/requirements/plan/features.yaml",
+      "features:\n  - id: home\n    scope: the first page\n    depends_on: [nowhere]\n  - id: Cases\n    scope: cases\n")
+edit_state(r'''import json, sys
+st = json.load(open(sys.argv[1]))
+st["repos"][0]["issues"].append({"number": 20, "title": "A broken plan", "labels": ["bdd-product"], "body": "A plan."})
+st["items"].append({"key": "issue-20", "projectKey": "acme/shop", "runs": ["split-20"]})
+json.dump(st, open(sys.argv[1], "w"), indent=1)
+''')
+write(f"{W}/publish-product-20.ts", open(f"{W}/publish-product.ts").read().replace("number: 3 }", "number: 20 }"))
+bad_files = sorted(os.path.relpath(os.path.join(b_, f), BAD) for b_, _, fs in os.walk(f"{BAD}/docs") for f in fs)
+if not h("product20", f"{W}/publish-product-20.ts", BAD, *bad_files):
+    fail(f"product20: {err('product20')}")
+elif split_facts("facts20", "split-20"):
+    fail("bdd-split facts took a product plan that is not whole")
+elif "the product plan this ticket carries is not whole" in err("facts20") and "depends on 'nowhere'" in err("facts20") \
+        and "'Cases'" in err("facts20") and "Traceback" not in err("facts20"):
+    ok("a product plan that is not whole: facts refuses with the shape check's reasons, not a Python error")
+else:
+    fail(f"facts20: {err('facts20')}")
+judge(r'''import json, os, sys
+st = json.load(open(os.path.join(sys.argv[1], "state.json")))
+p = next(i for i in st["repos"][0]["issues"] if i["number"] == 20)
+c = [c["body"] for c in p.get("comments", []) if c["body"].startswith("<!-- bdd:split-plan-shape -->")]
+print("ok   the product ticket says why the plan is refused, and how to fix it" if c and "nowhere" in c[0] and "redo" in c[0] else f"FAIL no shape comment: {p.get('comments')}")
+''', W)
+
 # B7. bdd-sprint-requirements facts: the kind from the marker.
 def req_facts(name, run_id, expect, **more):
     return h(name, ".shared/scripts/requirements-facts.ts", inputs={**REPO, "expect": expect, **more}, engine={"WORKFLOW_ID": run_id})

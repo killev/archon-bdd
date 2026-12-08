@@ -188,48 +188,16 @@ nodes:
             Markdown table (id, title, scope, depends on, estimate) for the owner to approve,
             then the rules as a short list.
 
-        # The list's shape, by script: ids, scopes, dependencies that exist and form no cycle,
-        # and the rules file; the owner's log exactly as the workflow wrote it.
+        # The list's shape, by script (plan_shape.py, the same check bdd-split's facts makes):
+        # ids, scopes, dependencies that exist and form no cycle, and the rules file; the owner's
+        # log exactly as the workflow wrote it.
         - id: check
           depends_on: [record, write]
           trigger_rule: none_failed_min_one_success
           bash: |
             set -euo pipefail
             if [ -f "$ARTIFACTS_DIR/owner.md" ]; then cp "$ARTIFACTS_DIR/owner.md" docs/requirements/product.owner.md; fi
-            python3 - <<'PY'
-            import os, re, sys, yaml
-            try:
-                doc = yaml.safe_load(open("docs/requirements/plan/features.yaml")) or {}
-            except Exception as error:
-                print(f"docs/requirements/plan/features.yaml does not read: {error}"); sys.exit(0)
-            items = doc.get("features") if isinstance(doc, dict) else None
-            problems = []
-            if not isinstance(items, list) or not items:
-                problems.append("no `features` list")
-                items = []
-            ids = [f.get("id") for f in items if isinstance(f, dict)]
-            for f in items:
-                fid = f.get("id") if isinstance(f, dict) else None
-                if not isinstance(fid, str) or not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", fid) or fid == "product":
-                    problems.append(f"feature {fid!r}: id must be lowercase words joined by hyphens, not 'product'")
-                if not isinstance(f, dict) or not isinstance(f.get("scope"), str) or not f["scope"].strip():
-                    problems.append(f"feature {fid!r}: no scope")
-                for d in (f.get("depends_on") or []) if isinstance(f, dict) else []:
-                    if d not in ids:
-                        problems.append(f"feature {fid!r} depends on {d!r}, which is no feature")
-            if len(set(ids)) != len(ids):
-                problems.append("an id is used twice")
-            if not os.path.isfile("docs/requirements/plan/rules.md"):
-                problems.append("no docs/requirements/plan/rules.md: the rules every feature holds")
-            seen, order = set(), []
-            deps = {f.get("id"): list(f.get("depends_on") or []) for f in items if isinstance(f, dict)}
-            while len(order) < len(deps):
-                ready = [i for i in deps if i not in seen and all(d in seen for d in deps[i])]
-                if not ready:
-                    problems.append("the dependencies form a cycle"); break
-                seen.update(ready); order += ready
-            print("pass" if not problems else "\n".join(problems))
-            PY
+            python3 "$PACK_DIR/.shared/gates/plan_shape.py" .
 
         - id: review
           depends_on: [write, check]
