@@ -2,6 +2,41 @@
 
 ## Unreleased
 
+- **v4: the chain forks at the split, and each kind of sprint has its own requirements, ship and
+  reviewer.** Needs Archon 0.18 (`compatibility >=0.18.0 <0.19.0`). Eighteen workflows, each in
+  the folder of its name (`.shared/docs/workflows.md`).
+  - `bdd-split` ends `foundation`, `sprint` or `complete`; `bdd-foundation-requirements` and
+    `bdd-sprint-requirements` (the same steps) end by writing the **sprint order**
+    (`docs/order.yaml`, `.shared/gates/order.py`): the files the sprint adds or changes, whole
+    with their hashes, the ids held by review and by a person after deployment (only this
+    sprint's), the validation mode, and the sealed files the sprint's data needs changed
+    (`unseal`). `final_check`, `scopes` and `todo` are gone.
+  - Three interviews of one shape (write → check → review → ask, the answer recorded and saved
+    first): `bdd-interview-product` (new, from `bdd-requirements`' inline loop),
+    `bdd-interview-architecture` (renamed from `bdd-architecture`; `subject: skeleton |
+    additions`; its gate merged into the loop; its review judges only this sprint's decisions;
+    `verify.operator`), `bdd-interview-feature` (renamed from `bdd-requirements-feature`; its
+    gate merged). A review's finding for a person goes to that person in the round's one ask.
+  - A task text per kind (`.shared/tasks/foundation.md`, `coding.md`), given word for word to the
+    writer and the reviewer; `engineering.md` holds only conventions.
+  - Two reviewers (`bdd-review-foundation`, `bdd-review-sprint`) with their own principles
+    (`.shared/principles/`): pin → review (the foundation reviewer runs the skeleton,
+    `.shared/gates/skeleton.py`) or use ∥ break → verify → settle (a script computes the verdict
+    from the findings) → publish.
+  - `bdd-deliver`: one loop of rounds for both kinds (an answer's amendment, `amend.py`;
+    `archon-implement`; `bdd-mutate` for a feature sprint; the validation of the order's `done`,
+    with the rehearsal for a foundation; `archon-pr`; the reviewer of the kind; ask last; at most
+    six rounds).
+  - `bdd-foundation-ship` (renamed from `bdd-foundation`) and `bdd-sprint-ship` (renamed from
+    `bdd-ship`) share their steps: take the order → freeze → draft pull request → base check →
+    provision → `bdd-tests` (new include) → `bdd-deliver` → seal → `bdd-snapshot` → merge, each
+    step "none" where the kind has no use for it.
+  - Removed: archon-build, archon-deliver, archon-review, archon-simplify, archon-triage-block,
+    archon-investigate, archon-plan, their policies, and the pack setting `ci` (ORIGIN.md).
+  - Fakes and lints: `review`, `skeleton`, `deliver`, `ships`, `lint-principles`, `lint-shape`
+    (no orphan workflow; the two requirements workflows and the two ships have the same steps;
+    every wait is a loop's last step).
+
 - The foundation's build and the snapshot before every merge (plan steps 6-7).
   **`bdd-foundation`** replaces the placeholder: claim (the foundation only), the ticket's deltas
   applied, the forms, the architecture committed first (`docs/foundation.json`; the frozen set

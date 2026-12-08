@@ -1,15 +1,3 @@
-# The bdd pack's settings. A project may set them in `.archon/packs/killev.bdd.yaml` (the
-# installed pack) under `settings:`; none needs to.
-inputs:
-  ci:
-    type: enum
-    values: [forge, none]
-    default: none
-    description: >-
-      What the merge gate trusts at a pull request's head besides a Ready review verdict.
-      forge: green checks on the forge. none: the full validation delivery ran and
-      recorded at that same head, for a project with no CI.
-
 # The forge operations the pack's scripts call. The engine checks them when a run of any
 # pack workflow starts, before a worktree, a slot or a node: the project's forge plugin
 # must advertise every one and have a credential the forge accepts in one read. An
