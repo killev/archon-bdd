@@ -134,6 +134,9 @@ class H(http.server.BaseHTTPRequestHandler):
             if not dep or dep["readyState"] != "READY":
                 return self.answer(404, text="DEPLOYMENT_NOT_FOUND")
             sub = m.group(3) or "/"
+            proj = next((p for p in st["projects"].values() if p["id"] == dep.get("projectId")), None)
+            if proj and proj.get("ssoProtection"):
+                return self.answer(302, text="Protected by Vercel Authentication\nTo access this deployment")
             conf = fake_conf(st, dep)
             files = files_of(st, dep)
             if sub == "/__bdd/revision":
@@ -201,8 +204,20 @@ class H(http.server.BaseHTTPRequestHandler):
             if any(x["name"] == body["name"] for x in st["projects"].values()):
                 return 409, {"error": {"message": "name taken"}}
             pid = nid(st, "prj")
-            st["projects"][pid] = {"id": pid, "name": body["name"], "createdAt": int(time.time() * 1000), "link": None}
+            # A new project of a team behind Vercel Authentication (seen 8 Dec 2026, team kavoon):
+            # every deployment answers 302 until the protection is turned off.
+            st["projects"][pid] = {"id": pid, "name": body["name"], "createdAt": int(time.time() * 1000), "link": None,
+                                   "ssoProtection": {"deploymentType": "all_except_custom_domains"}}
             return 200, st["projects"][pid]
+        m = re.match(r"^/v9/projects/([^/]+)$", path)
+        if m and method == "PATCH":
+            p = st["projects"].get(m.group(1))
+            if not p:
+                return 404, {"error": {"message": "project not found"}}
+            for k in ("ssoProtection", "passwordProtection"):
+                if k in body:
+                    p[k] = body[k]
+            return 200, p
         m = re.match(r"^/v9/projects/([^/]+)/domains$", path)
         if m:
             p = st["projects"].get(m.group(1))

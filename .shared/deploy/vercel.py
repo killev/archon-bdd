@@ -436,6 +436,13 @@ def provision(d, repo):
                                "environment deploys only what the pack sends (no Git auto-deploy)")
     pid = project["id"]
     led["project"] = {"id": pid, "name": project["name"]}
+    # The test environment is public (the architecture's answer; deployment protection with an
+    # automation bypass is not supported yet, plan question 4.12): a team that protects new
+    # projects with Vercel Authentication answers every deployment of it with 302, so the
+    # factory's own test project has that protection turned off.
+    _, full = api.call("GET", f"/v9/projects/{pid}")
+    if (full or {}).get("ssoProtection") or (full or {}).get("passwordProtection"):
+        api.call("PATCH", f"/v9/projects/{pid}", body={"ssoProtection": None, "passwordProtection": None})
     for k in [k for k in (led.get("intent") or {}) if not k.startswith("store:")]:
         led["intent"].pop(k)  # recorded: an intent never adopts anything again
     save_ledger(d, led)

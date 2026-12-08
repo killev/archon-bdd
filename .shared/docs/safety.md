@@ -111,6 +111,12 @@ and pushes what it left. Git runs there with no hooks and no filesystem monitor.
 
 ## Known limits (left on purpose, with the reason)
 
+- **The test environment is public.** The pack turns Vercel Authentication off on the factory's
+  own test project, because its checks cannot pass deployment protection yet (plan question 4.12).
+  Anyone with the test address can open it and change its data; it must hold no personal data or
+  secret. Protection with Vercel's automation bypass (`x-vercel-protection-bypass`, sent only by
+  the pack's checks) is the way to close this before a product that needs it (snf-site).
+
 - **Some host-side git commands still run with the checkout's configuration** (`git add` in the
   commit nodes, `git worktree add` in the history gate). The checkout's `.git` is never writable to
   product commands, so its hooks and config cannot be planted from inside the sandbox; a hook or
