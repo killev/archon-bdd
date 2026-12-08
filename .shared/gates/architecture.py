@@ -10,7 +10,8 @@ Every docs/architecture/<area>.yaml but app.yaml (format:
   with the brief's words, as they stand in docs/requirements/product.brief.md, in `quote`; `by: architect` with the architect's words, as
   they stand in an answer of architecture.owner.md, in `quote`; `by: standard` with
   the practice named in `standard`), and how it is held (`verify`, exactly one of
-  `alint: <rule id>` and `review: <how a reviewer checks it>`);
+  `alint: <rule id>`, `review: <how a reviewer checks it>` and `operator: <what a person
+  observes after deployment>`);
 - link `verify.alint` only to a rule that `alint list` reports for .alint.yml, which
   must pass `alint validate-config`;
 - when the architecture's catalogue docs/architecture/interview/questions.yaml exists,
@@ -60,7 +61,7 @@ CATALOGUE = "docs/architecture/interview/questions.yaml"
 NO_DECISION = "docs/architecture/interview/no-decision.yaml"
 BRIEF = "docs/requirements/product.brief.md"
 SOURCES = {"brief": "quote", "architect": "quote", "standard": "standard"}  # by -> the field it needs
-VERIFY = ("alint", "review")
+VERIFY = ("alint", "review", "operator")
 
 
 def text(x):
@@ -268,7 +269,7 @@ def check(path, seen, links, problems, form_only, settled):
         v = d.get("verify")
         keys = list(v) if isinstance(v, dict) else []
         if len(keys) != 1 or keys[0] not in VERIFY:
-            p(f"{where}: verify must have exactly one key, alint (a rule id of {ALINT}) or review (how a reviewer checks it)")
+            p(f"{where}: verify must have exactly one key: alint (a rule id of {ALINT}), review (how a reviewer checks it) or operator (what a person observes after deployment)")
         elif not text(v[keys[0]]):
             p(f"{where}: verify.{keys[0]} is empty")
         elif keys[0] == "alint":

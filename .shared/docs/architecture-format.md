@@ -19,6 +19,7 @@ decisions:
     verify:                     # how it is held, exactly one key
       alint: core-does-not-import-adapters   # a rule id in .alint.yml
       # review: "the code review checks that every outside call has a timeout"
+      # operator: "after deployment, a person opens the admin from a phone and signs in"
 ```
 
 - A decision answers one question in plain words, one to three sentences a reader can
@@ -35,7 +36,12 @@ decisions:
   default, how a number is checked, how the product is operated) goes to
   `no-decision.yaml` as `Qn: not architecture: <why>`, unless the architect answered it.
 - `verify.review` says how a reviewer checks it; the delivery's review reports each such
-  decision a change touches as met or not met.
+  decision this sprint adds or changes as met or not met.
+- `verify.operator` says what a person observes after deployment, when only a person can
+  observe it (a hosted provider's setting, a physical device, what exists only on the live
+  deployment). It is built like any other decision; only that observation is left to the person,
+  listed in the pull request. It never blocks the delivery and is never a question. Missing
+  tools or a check no one wrote do not make a decision one: it stays `review`.
 - `settles` lists the questions of the architecture's catalogue
   (`docs/architecture/interview/questions.yaml`) the decision answers. A question whose
   answer is that the work has none of it is settled by a decision saying so. Only a
@@ -173,6 +179,14 @@ reference:                       # optional, as in version 1
   file it sources, the helpers) are frozen with the architecture (`frozen.py`), as are
   `docs/foundation.json` and `docs/deploy.json` once there: a later change to one needs its
   `requirements:` line in `tests/changes.md`, like a change to `docs/`.
+- **A sealed file a sprint's data needs changed.** When a feature sprint adds data the seed must
+  load or the reset must put back, the lifecycle scripts or the deploy files that do it must
+  change, and they are sealed. The architecture interview names each such file, once, in
+  `docs/architecture/interview/unseal.yaml`, with the decision that needs it:
+  `- {path: ops/reset.sh, decision: A57, why: "the history table is emptied with the counts"}`.
+  Only a sealed file (`frozen.py unsealed`) and a decision this sprint adds or changes may be
+  named (`order.py unsealed` checks it). The sprint's order lists the file under `files` as
+  `{path, unseal: <decision id>}`: the ship lets that one file change, and nobody is asked.
 - A foundation's `app.yaml` gives every part above but `helpers`, `deploy` and `reference`
   (`python3 <pack>/.shared/gates/launch.py form`); each lifecycle command runs a script in the
   repository (`[bash, ops/<name>.sh]`), and every service but the web one is named in some

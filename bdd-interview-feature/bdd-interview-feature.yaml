@@ -1,8 +1,8 @@
 name: bdd-interview-feature
 description: |
   One feature's requirements, gathered with the product owner: a building block of
-  bdd-requirements, started once per approved feature (a `workflow:` fan-out child in the
-  parent's checkout). It narrows the product's learnt parts to this feature, a router
+  bdd-sprint-requirements, started once per feature of the sprint (a `workflow:` fan-out child
+  in the parent's checkout, one at a time). It narrows the product's learnt parts to this feature, a router
   picks which of five lenses apply (behaviour always; content, look, accessibility,
   editing), each picked lens proposes at most four open decisions a user would notice,
   never what the source the work copies shows, what the product's rules or the
@@ -11,15 +11,18 @@ description: |
   them into this feature's catalogue, every question not grouped as its lens asked it.
   Then every question is answered from the brief, from an answer the owner or the
   architect already gave (any log in docs/), by the owner in batches, or by its standard
-  answer once the owner leaves it to that. Each draft is checked by
-  $PACK_DIR/.shared/gates/requirements.py and reviewed by the checker of the other provider.
+  answer once the owner leaves it to that. One loop, the same as every interview's: record and
+  save the owner's last answer, word for word; write; check by script
+  ($PACK_DIR/.shared/gates/requirements.py, and feasibility.py for the sprint and its budget);
+  review by the checker of the other provider; and, last, ask the owner a batch of questions
+  when the writer has any.
   When the work copies a source that runs (the `reference` of docs/architecture/app.yaml), the
   feature's pages are measured on it before anyone asks anything, and after the interview the
   checker looks at every example marked `on_reference` on the source; an example the source
   contradicts is corrected by the writer, with no question to the owner. With no reference,
   none of this runs. The files stay in the parent's checkout; the parent publishes them.
 
-  NOT for: running by hand. Use bdd-requirements.
+  NOT for: running by hand. bdd-sprint-requirements starts it.
   Answer a batch with one line per question: `Q4: <answer>`, `Q4: standard`, or
   `rest: standard` for every question left (`all: standard` for later ones too).
 
@@ -31,7 +34,7 @@ inputs:
     default: ""
     description: >-
       The feature's scope as the owner approved it, word for word. Empty: its `scope` in
-      docs/requirements/plan/features.yaml (how bdd-requirements' fan-out passes it).
+      docs/requirements/plan/features.yaml (how bdd-sprint-requirements' fan-out passes it).
   number:
     default: ""
     description: The product issue's number, for saving into it as the run goes (the parent's item names it otherwise).
@@ -472,26 +475,28 @@ nodes:
     trigger_rule: none_failed_min_one_success
     when: "$baseline.output.interviewed != 'true'"
     loop_group:
-      # Completeness, the soft part: done when nothing is left to ask the owner and
-      # the review found nothing, or after three rounds of writer and review that
-      # asked the owner nothing, whatever the review still says. A round that asks
-      # does not count: its answer is applied in the next one, so every answer gets
-      # its rounds of review. (Archon adds a round per answer only at the bound, so
-      # the rounds are counted here, by `tally`.) max_iterations is only a fuse
-      # against a broken count: Archon needs a number, and every round past the three
-      # quiet ones waits for the owner, so it costs nothing on its own; a blown fuse
-      # fails the run. What the last review said is kept as notes. The hard part, the
-      # gate, comes after it.
+      # One loop, the same as every interview's: record → save → write → check → review →
+      # ask, the ask last. Done when nothing is left to ask the owner, the check passes and
+      # the review found nothing; or, nothing left to ask and the check passing, after three
+      # rounds that asked the owner nothing, whatever the review still says (what it says is
+      # kept as notes). A check still failing after five such rounds ends the loop, and the
+      # check after it fails the run: a rerun continues the interview from what was saved. A
+      # round that asks does not count: its answer is applied in the next one, so every answer
+      # gets its rounds of check and review. (Archon adds a round per answer only at the bound,
+      # so the rounds are counted here, by `tally`.) max_iterations is only a fuse against a
+      # broken count; a blown fuse fails the run.
       max_iterations: 20
       on_exhausted: fail
       until_bash: |
+        set -euo pipefail
         found=$review.output
         ask=$write.output.ask
         quiet=$tally.output
+        check=$check.output
         printf '%s' "$found" > "$ARTIFACTS_DIR/last-review.json"
-        { [ "$ask" = false ] &&
-          [ "$(printf '%s' "$found" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["findings"]))')" = 0 ]; } ||
-          [ "${quiet:-0}" -ge 3 ]
+        n=$(printf '%s' "$found" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["findings"]))')
+        [ "$ask" = false ] || exit 1
+        if [ "$check" = pass ]; then [ "$n" = 0 ] || [ "${quiet:-0}" -ge 3 ]; else [ "${quiet:-0}" -ge 5 ]; fi
       nodes:
         - id: record
           # The owner's last answer, word for word, into the owner's log: written
@@ -562,7 +567,12 @@ nodes:
 
             The owner's answers so far are in `docs/requirements/$INPUTS.feature.owner.md`
             (the workflow writes it; you never do; it is absent before the first
-            answer). What the last review found (empty on the first pass):
+            answer). What the check said of your last draft (empty on the first pass; `pass`
+            when it passed):
+
+            $LOOP_PREV.check.output
+
+            What the last review found (empty on the first pass):
 
             $LOOP_PREV.review.output
 
@@ -608,8 +618,8 @@ nodes:
                `docs/requirements/$INPUTS.feature.parts.md` records of it (each position,
                order, alignment, size, text and state); leave out what the parts do not
                record. After the interview, every such example is looked at on the source.
-            4. Fix every finding of the last review that is yours to fix. One only the
-               owner can settle becomes a question.
+            4. Fix what the check reported, then every finding of the last review that is yours
+               to fix. One only the owner can settle becomes a question.
             5. Run `python3 $PACK_DIR/.shared/gates/requirements.py docs/requirements/$INPUTS.feature.yaml`
                and `python3 $PACK_DIR/.shared/gates/feasibility.py docs/requirements/$INPUTS.feature.yaml`
                until they report nothing but questions for the owner, or pass, at
@@ -626,12 +636,24 @@ nodes:
             notice> — default: <the question's default, or "none">`, and `ask: true`; or an
             empty `questions` and `ask: false` when nothing is left to ask.
 
-        - id: review
+        # The check, by script alone, inside the loop, so what it finds has a writer to fix it:
+        # the requirements gate, that the feature fits a sprint and its budget, and the owner's
+        # log exactly as the workflow wrote it.
+        - id: check
           depends_on: [write]
+          bash: |
+            set -euo pipefail
+            f="docs/requirements/${INPUTS_FEATURE}"
+            gates="$PACK_DIR/.shared/gates"
+            if [ -f "$ARTIFACTS_DIR/owner.md" ]; then cp "$ARTIFACTS_DIR/owner.md" "$f.owner.md"; fi
+            if out=$({ python3 "$gates/requirements.py" "$f.yaml" && python3 "$gates/feasibility.py" "$f.yaml"; } 2>&1); then echo pass; else printf '%s\n' "$out"; fi
+
+        - id: review
+          depends_on: [write, check]
           model: ['@bdd-checker', medium]
           output_format:
             type: object
-            required: [findings]
+            required: [findings, notes]
             properties:
               findings:
                 type: array
@@ -642,6 +664,7 @@ nodes:
                     where: { type: string }
                     what: { type: string }
                     fix_by: { type: string, enum: [writer, owner] }
+              notes: { type: array, items: { type: string } }
           prompt: |
             Review the requirements of the feature "$INPUTS.feature". Read only
             `docs/requirements/$INPUTS.feature.yaml`, its brief
@@ -653,11 +676,23 @@ nodes:
             `$PACK_DIR/.shared/docs/requirements-format.md`, `$PACK_DIR/.shared/docs/tests-format.md` (what a UI
             test can do), `docs/architecture/tests.yaml` (the one environment every
             example runs in), the product's rules `docs/requirements/plan/rules.md` (when
-            it exists) and the decisions in `docs/architecture/`. Change no file.
-            `$PACK_DIR/.shared/gates/requirements.py` already checks the form; do not check it again.
+            it exists) and the decisions in `docs/architecture/`. Change no file. Your part is
+            this feature's requirements, and only those: another feature's file, the
+            architecture and the product's rules are what this one is held to, not what you
+            judge.
 
-            Answer exactly these, each finding naming the answer, rule or example and
-            the words of the brief or the owner it rests on:
+            What the check printed for this draft (`pass` when it passed); it already checks
+            the form, that every value has a source, and that the feature fits a sprint and its
+            budget, so do not check those again:
+
+            $check.output
+
+            Your last report (empty in the first round):
+
+            $LOOP_PREV.review.output
+
+            Judge these, each finding naming the answer, rule or example and the words of the
+            brief or the owner it rests on:
             1. Does each answer say what its source says (the brief's quote, the
                owner's words, the named practice), no more and no less?
             2. Does a rule, an example or an answer contradict the brief or the owner?
@@ -684,12 +719,22 @@ nodes:
                order, an alignment (such as "level with", "under", "beside"), a size, a text or
                a state? Name the words the parts do not record.
 
+            And hold to these:
+            - **What you cannot check here, you write down and pass on.** A device, a sound,
+              the live site, a page the browser cannot open: put it in `notes`, with who can
+              check it and when. It is never a finding and never a question.
+            - **Ask the owner only about a contradiction** between two things people wrote, or
+              a choice the brief and the log leave open that standard practice cannot settle
+              without the owner's leave. Never about what the brief, the log, the parts, the
+              product's rules or the architecture answer.
+            - **What is settled stays settled.** A finding of your last report that the
+              writer fixed, or answered in the file with a reason you cannot show wrong, is not
+              raised again, in these words or in others.
+
             Nothing else is a finding: not wording, not more precision, not a detail
             no user would notice, not a question already settled in the file.
-            `fix_by` is `owner` only when no one but the owner can settle it (a
-            choice the brief and the log leave open that standard practice cannot
-            settle without the owner's leave); otherwise `writer`. No findings is a
-            valid result.
+            `fix_by` is `owner` only for what the owner alone can settle, as above; otherwise
+            `writer`. No findings is a valid result.
 
         # The round's drafts, saved once the review has read them.
         - id: save_round
@@ -727,13 +772,17 @@ nodes:
 
               $write.output.questions
 
-  # The interview is over: its last review is kept as notes and saved, so a run continued after
-  # this point goes straight to the gate.
+  # The interview is over. Its check must pass now, or the run fails here and a rerun continues
+  # the interview from what was saved (the loop ends on a failing check only after five quiet
+  # rounds). Only then is its last review kept as notes and saved, the mark that this feature's
+  # interview is done.
   - id: interviewed
     depends_on: [interview]
     bash: |
-      set -e
+      set -euo pipefail
       f="docs/requirements/${INPUTS_FEATURE}"
+      python3 "$PACK_DIR/.shared/gates/requirements.py" "$f.yaml" >&2
+      python3 "$PACK_DIR/.shared/gates/feasibility.py" "$f.yaml" >&2
       if [ -s "$ARTIFACTS_DIR/last-review.json" ]; then cp "$ARTIFACTS_DIR/last-review.json" "$f.review-notes.json"
       else echo '{"findings": []}' > "$f.review-notes.json"; fi
 
@@ -938,54 +987,18 @@ nodes:
       paths: ""
       number: $INPUTS.number
 
-  # The gate, the hard part: $PACK_DIR/.shared/gates/requirements.py and the owner's log as the
-  # workflow wrote it, nothing else. The writer fixes exactly what it reports, at
-  # most three times; a gate still failing fails the run, and nothing is committed.
-  - id: gate
-    depends_on: [baseline, interview, save_interview, save_source]
-    trigger_rule: none_failed_min_one_success
-    loop_group:
-      max_iterations: 3
-      until_bash: |
-        f="docs/requirements/${INPUTS_FEATURE}"
-        python3 $PACK_DIR/.shared/gates/requirements.py "$f.yaml" >/dev/null &&
-          python3 $PACK_DIR/.shared/gates/feasibility.py "$f.yaml" >/dev/null &&
-          { [ ! -f "$ARTIFACTS_DIR/owner.md" ] || cmp -s "$f.owner.md" "$ARTIFACTS_DIR/owner.md"; }
-      nodes:
-        - id: check
-          bash: |
-            f="docs/requirements/${INPUTS_FEATURE}"
-            [ ! -f "$ARTIFACTS_DIR/owner.md" ] || cp "$ARTIFACTS_DIR/owner.md" "$f.owner.md"
-            if out=$({ python3 $PACK_DIR/.shared/gates/requirements.py "$f.yaml" && python3 $PACK_DIR/.shared/gates/feasibility.py "$f.yaml"; } 2>&1); then echo pass; else printf '%s\n' "$out"; fi
-        - id: fix
-          depends_on: [check]
-          when: "$check.output != 'pass'"
-          prompt: |
-            Gate 1 refuses `docs/requirements/$INPUTS.feature.yaml`. What it reports:
-
-            $check.output
-
-            Fix exactly what it reports and nothing else, as `$PACK_DIR/.shared/docs/requirements-format.md`
-            says: a value with no source is removed or traced to the brief, the
-            owner's words or an accepted standard answer; a dropped question is
-            answered from what the owner said, or left under `questions`. A feature
-            over its budget (feasibility.py) is not cut here: that is the owner's
-            call, so leave it failing. Never answer for the owner and never edit the
-            owner's log. Run
-            `python3 $PACK_DIR/.shared/gates/requirements.py docs/requirements/$INPUTS.feature.yaml` until
-            it passes; never read the gates' source, install or run anything else, or look
-            elsewhere on this computer. Do not commit.
-
   - id: result
-    depends_on: [gate]
-    # The feature's files pass the gate and carry the owner's log as the workflow wrote
-    # it. What the last review still found, after the rounds ran out, stays as notes.
+    depends_on: [baseline, interview, interviewed, save_interview, source, save_source]
+    trigger_rule: none_failed_min_one_success
+    # The feature's files pass the check, after the source check too, and carry the owner's log
+    # as the workflow wrote it. A source correction that breaks the form fails here: the source
+    # fix runs the requirements gate until it passes, so this is a broken run, not a question.
     bash: |
-      set -e
+      set -euo pipefail
       f="docs/requirements/${INPUTS_FEATURE}"
       python3 $PACK_DIR/.shared/gates/requirements.py "$f.yaml" >&2
+      python3 $PACK_DIR/.shared/gates/feasibility.py "$f.yaml" >&2
       [ ! -f "$ARTIFACTS_DIR/owner.md" ] || cmp "$f.owner.md" "$ARTIFACTS_DIR/owner.md" >&2
-      [ ! -s "$ARTIFACTS_DIR/last-review.json" ] || cp "$ARTIFACTS_DIR/last-review.json" "$f.review-notes.json"
       python3 - "$f.yaml" "${INPUTS_FEATURE}" <<'PY'
       import json, sys, yaml
       doc = yaml.safe_load(open(sys.argv[1])) or {}

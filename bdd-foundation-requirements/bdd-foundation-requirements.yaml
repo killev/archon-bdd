@@ -109,9 +109,9 @@ nodes:
     when: "$restore.output.architecture != 'true'"
     include: bdd-interview-architecture
     with:
-      features: { from: "$scopes.output.text" }
+      subject: skeleton
+      features: { from: "$scopes.output.ids" }
       number: { from: "$facts.output.number" }
-      kind: { from: "$facts.output.kind" }
 
   - id: save_architecture
     depends_on: [architecture]

@@ -330,93 +330,34 @@ export interface WorkflowOutputs {
       readonly published: boolean;
     };
   };
-  'bdd-interview-architecture': {
-    baseline: {
-      readonly rounds: number;
-      readonly catalogue: boolean;
-      readonly interviewed: boolean;
+  'bdd-foundation-requirements': {
+    facts: {
+      readonly number: number;
+      readonly product: number;
+      readonly kind: 'foundation' | 'coding';
+      readonly features: ReadonlyArray<string>;
     };
-    route: {
-      readonly system: boolean;
-      readonly data: boolean;
-      readonly security: boolean;
-      readonly performance: boolean;
-      readonly reason: string;
+    restore: {
+      readonly restored: boolean;
+      readonly why: string;
+      readonly files: number;
+      readonly learnt: boolean;
+      readonly features: boolean;
+      readonly architecture: boolean;
+      readonly done: ReadonlyArray<string>;
     };
-    lens_system: {
-      readonly questions: ReadonlyArray<{
-        readonly ask: string;
-        readonly why: string;
-        readonly default: string | null;
-        readonly standard: string | null;
-      }>;
+    scopes: {
+      readonly ids: ReadonlyArray<string>;
+      readonly text: string;
     };
-    lens_code: {
-      readonly questions: ReadonlyArray<{
-        readonly ask: string;
-        readonly why: string;
-        readonly default: string | null;
-        readonly standard: string | null;
-      }>;
+    publish: {
+      readonly outcome: 'ready';
+      readonly number: number;
+      readonly sections: number;
+      readonly features: number;
     };
-    lens_tests: {
-      readonly questions: ReadonlyArray<{
-        readonly ask: string;
-        readonly why: string;
-        readonly default: string | null;
-        readonly standard: string | null;
-      }>;
-    };
-    lens_data: {
-      readonly questions: ReadonlyArray<{
-        readonly ask: string;
-        readonly why: string;
-        readonly default: string | null;
-        readonly standard: string | null;
-      }>;
-    };
-    lens_security: {
-      readonly questions: ReadonlyArray<{
-        readonly ask: string;
-        readonly why: string;
-        readonly default: string | null;
-        readonly standard: string | null;
-      }>;
-    };
-    lens_performance: {
-      readonly questions: ReadonlyArray<{
-        readonly ask: string;
-        readonly why: string;
-        readonly default: string | null;
-        readonly standard: string | null;
-      }>;
-    };
-    group: {
-      readonly groups: ReadonlyArray<{
-        readonly from: ReadonlyArray<string>;
-        readonly ask: string;
-        readonly why: string;
-        readonly default: string | null;
-        readonly standard: string | null;
-      }>;
-    };
-    write: {
-      readonly questions: string;
-      readonly ask: boolean;
-    };
-    review: {
-      readonly findings: ReadonlyArray<{
-        readonly where: string;
-        readonly what: string;
-        readonly fix_by: 'writer' | 'architect';
-      }>;
-    };
-    result: {
-      readonly areas: ReadonlyArray<string>;
-      readonly decisions: number;
-      readonly alint: number;
-      readonly review: number;
-      readonly notes: number;
+    labels: {
+      readonly published: boolean;
     };
   };
   'bdd-foundation-ship': {
@@ -493,67 +434,106 @@ export interface WorkflowOutputs {
       readonly commit: string;
     };
   };
-  'bdd-mutate': {
-    needed: {
-      readonly run: boolean;
-      readonly why: string;
-      readonly dir: string;
-      readonly base: string;
+  'bdd-interview-architecture': {
+    baseline: {
+      readonly rounds: number;
+      readonly catalogue: boolean;
+      readonly interviewed: boolean;
     };
-    write_mutants: {
-      readonly patches: number;
-      readonly ranges: number;
-    };
-    run_mutants: {
-      readonly survived: number;
-      readonly killed: number;
-      readonly not_reached: number;
-      readonly not_judged: number;
-    };
-    harden: {
-      readonly strengthened: number;
-      readonly declined: number;
-      readonly code_fails: ReadonlyArray<string>;
-      readonly summary: string;
-    };
-    result: {
-      readonly ran: boolean;
-      readonly summary: string;
-      readonly code_fails: ReadonlyArray<string>;
-    };
-  };
-  'bdd-requirements': {
-    facts: {
-      readonly number: number;
-      readonly url: string;
-      readonly title: string;
-    };
-    restore: {
-      readonly restored: boolean;
-      readonly why: string;
-      readonly files: number;
-      readonly learnt: boolean;
-      readonly features: boolean;
-      readonly architecture: boolean;
-      readonly done: ReadonlyArray<string>;
-    };
-    propose: {
-      readonly table: string;
-    };
-    feature_list: {
-      readonly ids: ReadonlyArray<string>;
+    subject: {
+      readonly kind: 'foundation' | 'coding';
       readonly text: string;
-      readonly list: ReadonlyArray<{
-        readonly id: string;
-        readonly title: string;
-        readonly depends_on: ReadonlyArray<string>;
+      readonly context: string;
+    };
+    route: {
+      readonly system: boolean;
+      readonly data: boolean;
+      readonly security: boolean;
+      readonly performance: boolean;
+      readonly reason: string;
+    };
+    lens_system: {
+      readonly questions: ReadonlyArray<{
+        readonly ask: string;
+        readonly why: string;
+        readonly default: string | null;
+        readonly standard: string | null;
       }>;
     };
-    publish: {
-      readonly outcome: 'ready';
-      readonly number: number;
-      readonly files: number;
-      readonly features: number;
+    lens_code: {
+      readonly questions: ReadonlyArray<{
+        readonly ask: string;
+        readonly why: string;
+        readonly default: string | null;
+        readonly standard: string | null;
+      }>;
+    };
+    lens_tests: {
+      readonly questions: ReadonlyArray<{
+        readonly ask: string;
+        readonly why: string;
+        readonly default: string | null;
+        readonly standard: string | null;
+      }>;
+    };
+    lens_data: {
+      readonly questions: ReadonlyArray<{
+        readonly ask: string;
+        readonly why: string;
+        readonly default: string | null;
+        readonly standard: string | null;
+      }>;
+    };
+    lens_security: {
+      readonly questions: ReadonlyArray<{
+        readonly ask: string;
+        readonly why: string;
+        readonly default: string | null;
+        readonly standard: string | null;
+      }>;
+    };
+    lens_performance: {
+      readonly questions: ReadonlyArray<{
+        readonly ask: string;
+        readonly why: string;
+        readonly default: string | null;
+        readonly standard: string | null;
+      }>;
+    };
+    group: {
+      readonly groups: ReadonlyArray<{
+        readonly from: ReadonlyArray<string>;
+        readonly ask: string;
+        readonly why: string;
+        readonly default: string | null;
+        readonly standard: string | null;
+      }>;
+    };
+    write: {
+      readonly questions: string;
+      readonly ask: boolean;
+    };
+    ids: {
+      readonly decisions: ReadonlyArray<string>;
+      readonly rules: ReadonlyArray<string>;
+      readonly review: ReadonlyArray<string>;
+      readonly operator: ReadonlyArray<string>;
+    };
+    review: {
+      readonly findings: ReadonlyArray<{
+        readonly where: string;
+        readonly what: string;
+        readonly fix_by: 'writer' | 'architect';
+      }>;
+      readonly notes: ReadonlyArray<string>;
+    };
+    result: {
+      readonly areas: ReadonlyArray<string>;
+      readonly decisions: number;
+      readonly alint: number;
+      readonly review: number;
+      readonly operator: number;
+      readonly notes: number;
     };
   };
   'bdd-interview-feature': {
@@ -634,6 +614,7 @@ export interface WorkflowOutputs {
         readonly what: string;
         readonly fix_by: 'writer' | 'owner';
       }>;
+      readonly notes: ReadonlyArray<string>;
     };
     source_ready: {
       readonly ok: boolean;
@@ -668,6 +649,237 @@ export interface WorkflowOutputs {
       readonly rules: number;
       readonly examples: number;
       readonly questions_open: number;
+    };
+  };
+  'bdd-interview-product': {
+    baseline: {
+      readonly rounds: number;
+    };
+    record: {
+      readonly approved: boolean;
+    };
+    write: {
+      readonly table: string;
+    };
+    review: {
+      readonly findings: ReadonlyArray<{
+        readonly where: string;
+        readonly what: string;
+        readonly fix_by: 'writer' | 'owner';
+      }>;
+      readonly notes: ReadonlyArray<string>;
+    };
+    tally: {
+      readonly quiet: number;
+      readonly ask: boolean;
+      readonly left: string;
+    };
+    result: {
+      readonly features: number;
+    };
+  };
+  'bdd-mutate': {
+    needed: {
+      readonly run: boolean;
+      readonly why: string;
+      readonly dir: string;
+      readonly base: string;
+    };
+    write_mutants: {
+      readonly patches: number;
+      readonly ranges: number;
+    };
+    run_mutants: {
+      readonly survived: number;
+      readonly killed: number;
+      readonly not_reached: number;
+      readonly not_judged: number;
+    };
+    harden: {
+      readonly strengthened: number;
+      readonly declined: number;
+      readonly code_fails: ReadonlyArray<string>;
+      readonly summary: string;
+    };
+    result: {
+      readonly ran: boolean;
+      readonly summary: string;
+      readonly code_fails: ReadonlyArray<string>;
+    };
+  };
+  'bdd-requirements': {
+    facts: {
+      readonly number: number;
+      readonly url: string;
+      readonly title: string;
+    };
+    restore: {
+      readonly restored: boolean;
+      readonly why: string;
+      readonly files: number;
+      readonly learnt: boolean;
+      readonly features: boolean;
+      readonly architecture: boolean;
+      readonly done: ReadonlyArray<string>;
+    };
+    feature_list: {
+      readonly ids: ReadonlyArray<string>;
+      readonly text: string;
+      readonly list: ReadonlyArray<{
+        readonly id: string;
+        readonly title: string;
+        readonly depends_on: ReadonlyArray<string>;
+      }>;
+    };
+    publish: {
+      readonly outcome: 'ready';
+      readonly number: number;
+      readonly files: number;
+      readonly features: number;
+    };
+  };
+  'bdd-snapshot': {
+    target: {
+      readonly head: string;
+      readonly base: string;
+      readonly base_branch: string;
+      readonly pr: number;
+      readonly url: string;
+      readonly repo: string;
+      readonly kind: string;
+      readonly deploy: boolean;
+    };
+    reserve: {
+      readonly ok: boolean;
+      readonly reservation?: Readonly<Record<string, unknown>>;
+    };
+    provision: {
+      readonly ok: boolean;
+      readonly url: string;
+      readonly created: ReadonlyArray<string>;
+    };
+    begin: {
+      readonly attempt: number;
+      readonly head: string;
+      readonly resumed: boolean;
+      readonly max: number;
+    };
+    local: {
+      readonly ok: boolean;
+      readonly url: string;
+      readonly attempt: number;
+      readonly reason: string;
+    };
+    remote: {
+      readonly verdict: 'pass' | 'repair' | 'stop';
+      readonly attempt: number;
+      readonly class: string;
+      readonly reason: string;
+      readonly url: string;
+      readonly files: ReadonlyArray<string>;
+      readonly max: number;
+    };
+    repair: {
+      readonly summary: string;
+    };
+    scope: {
+      readonly ok: boolean;
+      readonly paths: ReadonlyArray<string>;
+      readonly reason: string;
+    };
+    review: {
+      readonly approve: boolean;
+      readonly findings: string;
+    };
+    commit: {
+      readonly ok: boolean;
+      readonly head: string;
+      readonly paths: ReadonlyArray<string>;
+    };
+    cutover: {
+      readonly ok: boolean;
+      readonly remote: string;
+      readonly local: string;
+      readonly tailscale?: string | null;
+      readonly problems: ReadonlyArray<string>;
+    };
+    evidence: {
+      readonly ok: boolean;
+      readonly head: string;
+      readonly base: string;
+      readonly deploy: boolean;
+    };
+    publish: {
+      readonly issue: string;
+      readonly pr: string;
+      readonly head: string;
+    };
+    report: {
+      readonly passed: boolean;
+      readonly head: string;
+      readonly base: string;
+      readonly deploy: boolean;
+      readonly evidence: string;
+    };
+  };
+  'bdd-split': {
+    facts: {
+      readonly number: number;
+      readonly url: string;
+      readonly title: string;
+      readonly product: string;
+      readonly sprint: string;
+      readonly partial: number | null;
+    };
+    choose: {
+      readonly path: 'complete' | 'foundation' | 'slice';
+      readonly features: ReadonlyArray<string>;
+      readonly delivered: ReadonlyArray<string>;
+      readonly remaining: ReadonlyArray<string>;
+      readonly missing: ReadonlyArray<string>;
+    };
+    pack: {
+      readonly sections: number;
+      readonly paths: ReadonlyArray<string>;
+    };
+    publish: {
+      readonly outcome: 'foundation' | 'sprint' | 'complete';
+      readonly number: number;
+      readonly sprint: number | null;
+      readonly start: ReadonlyArray<{
+        readonly key: string;
+        readonly number: number;
+      }>;
+    };
+  };
+  'bdd-sprint-requirements': {
+    facts: {
+      readonly number: number;
+      readonly product: number;
+      readonly kind: 'foundation' | 'coding';
+      readonly features: ReadonlyArray<string>;
+    };
+    restore: {
+      readonly restored: boolean;
+      readonly why: string;
+      readonly files: number;
+      readonly learnt: boolean;
+      readonly features: boolean;
+      readonly architecture: boolean;
+      readonly done: ReadonlyArray<string>;
+    };
+    scopes: {
+      readonly ids: ReadonlyArray<string>;
+      readonly text: string;
+    };
+    publish: {
+      readonly outcome: 'ready';
+      readonly number: number;
+      readonly sections: number;
+      readonly features: number;
+    };
+    labels: {
+      readonly published: boolean;
     };
   };
   'bdd-sprint-ship': {
@@ -789,150 +1001,6 @@ export interface WorkflowOutputs {
       readonly commit: string;
     };
   };
-  'bdd-snapshot': {
-    target: {
-      readonly head: string;
-      readonly base: string;
-      readonly base_branch: string;
-      readonly pr: number;
-      readonly url: string;
-      readonly repo: string;
-      readonly kind: string;
-      readonly deploy: boolean;
-    };
-    reserve: {
-      readonly ok: boolean;
-      readonly reservation?: Readonly<Record<string, unknown>>;
-    };
-    provision: {
-      readonly ok: boolean;
-      readonly url: string;
-      readonly created: ReadonlyArray<string>;
-    };
-    begin: {
-      readonly attempt: number;
-      readonly head: string;
-      readonly resumed: boolean;
-      readonly max: number;
-    };
-    local: {
-      readonly ok: boolean;
-      readonly url: string;
-      readonly attempt: number;
-      readonly reason: string;
-    };
-    remote: {
-      readonly verdict: 'pass' | 'repair' | 'stop';
-      readonly attempt: number;
-      readonly class: string;
-      readonly reason: string;
-      readonly url: string;
-      readonly files: ReadonlyArray<string>;
-      readonly max: number;
-    };
-    repair: {
-      readonly summary: string;
-    };
-    scope: {
-      readonly ok: boolean;
-      readonly paths: ReadonlyArray<string>;
-      readonly reason: string;
-    };
-    review: {
-      readonly approve: boolean;
-      readonly findings: string;
-    };
-    commit: {
-      readonly ok: boolean;
-      readonly head: string;
-      readonly paths: ReadonlyArray<string>;
-    };
-    cutover: {
-      readonly ok: boolean;
-      readonly remote: string;
-      readonly local: string;
-      readonly tailscale?: string | null;
-      readonly problems: ReadonlyArray<string>;
-    };
-    evidence: {
-      readonly ok: boolean;
-      readonly head: string;
-      readonly base: string;
-      readonly deploy: boolean;
-    };
-    publish: {
-      readonly issue: string;
-      readonly pr: string;
-      readonly head: string;
-    };
-    report: {
-      readonly passed: boolean;
-      readonly head: string;
-      readonly base: string;
-      readonly deploy: boolean;
-      readonly evidence: string;
-    };
-  };
-  'bdd-split': {
-    facts: {
-      readonly number: number;
-      readonly url: string;
-      readonly title: string;
-      readonly product: string;
-      readonly sprint: string;
-      readonly partial: number | null;
-    };
-    choose: {
-      readonly path: 'complete' | 'foundation' | 'slice';
-      readonly features: ReadonlyArray<string>;
-      readonly delivered: ReadonlyArray<string>;
-      readonly remaining: ReadonlyArray<string>;
-      readonly missing: ReadonlyArray<string>;
-    };
-    pack: {
-      readonly sections: number;
-      readonly paths: ReadonlyArray<string>;
-    };
-    publish: {
-      readonly outcome: 'filed' | 'complete';
-      readonly number: number;
-      readonly sprint: number | null;
-      readonly start: ReadonlyArray<{
-        readonly key: string;
-        readonly number: number;
-      }>;
-    };
-  };
-  'bdd-sprint-requirements': {
-    facts: {
-      readonly number: number;
-      readonly product: number;
-      readonly kind: 'foundation' | 'coding';
-      readonly features: ReadonlyArray<string>;
-    };
-    restore: {
-      readonly restored: boolean;
-      readonly why: string;
-      readonly files: number;
-      readonly learnt: boolean;
-      readonly features: boolean;
-      readonly architecture: boolean;
-      readonly done: ReadonlyArray<string>;
-    };
-    scopes: {
-      readonly ids: ReadonlyArray<string>;
-      readonly text: string;
-    };
-    publish: {
-      readonly outcome: 'ready' | 'foundation';
-      readonly number: number;
-      readonly sections: number;
-      readonly features: number;
-    };
-    labels: {
-      readonly published: boolean;
-    };
-  };
 }
 
 /** One node's output, for example `NodeOutput<'archon-build', 'continues'>`. */
@@ -1031,9 +1099,12 @@ export const OUTPUT_ENUMS = {
       'report.path': ['triage.md'],
     },
   },
-  'bdd-interview-architecture': {
-    review: {
-      'findings[].fix_by': ['writer', 'architect'],
+  'bdd-foundation-requirements': {
+    facts: {
+      kind: ['foundation', 'coding'],
+    },
+    publish: {
+      outcome: ['ready'],
     },
   },
   'bdd-foundation-ship': {
@@ -1050,9 +1121,12 @@ export const OUTPUT_ENUMS = {
       outcome: ['merged'],
     },
   },
-  'bdd-requirements': {
-    publish: {
-      outcome: ['ready'],
+  'bdd-interview-architecture': {
+    subject: {
+      kind: ['foundation', 'coding'],
+    },
+    review: {
+      'findings[].fix_by': ['writer', 'architect'],
     },
   },
   'bdd-interview-feature': {
@@ -1064,6 +1138,37 @@ export const OUTPUT_ENUMS = {
     },
     source_check: {
       'examples[].verdict': ['holds', 'differs', 'not_seen'],
+    },
+  },
+  'bdd-interview-product': {
+    review: {
+      'findings[].fix_by': ['writer', 'owner'],
+    },
+  },
+  'bdd-requirements': {
+    publish: {
+      outcome: ['ready'],
+    },
+  },
+  'bdd-snapshot': {
+    remote: {
+      verdict: ['pass', 'repair', 'stop'],
+    },
+  },
+  'bdd-split': {
+    choose: {
+      path: ['complete', 'foundation', 'slice'],
+    },
+    publish: {
+      outcome: ['foundation', 'sprint', 'complete'],
+    },
+  },
+  'bdd-sprint-requirements': {
+    facts: {
+      kind: ['foundation', 'coding'],
+    },
+    publish: {
+      outcome: ['ready'],
     },
   },
   'bdd-sprint-ship': {
@@ -1087,27 +1192,6 @@ export const OUTPUT_ENUMS = {
     },
     merge: {
       outcome: ['merged'],
-    },
-  },
-  'bdd-snapshot': {
-    remote: {
-      verdict: ['pass', 'repair', 'stop'],
-    },
-  },
-  'bdd-split': {
-    choose: {
-      path: ['complete', 'foundation', 'slice'],
-    },
-    publish: {
-      outcome: ['filed', 'complete'],
-    },
-  },
-  'bdd-sprint-requirements': {
-    facts: {
-      kind: ['foundation', 'coding'],
-    },
-    publish: {
-      outcome: ['ready', 'foundation'],
     },
   },
 } as const;

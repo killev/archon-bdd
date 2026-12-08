@@ -1,0 +1,367 @@
+name: bdd-interview-product
+description: |
+  The product interview, included once by bdd-requirements: the product split into features
+  (docs/requirements/plan/features.yaml) and the rules every feature holds
+  (docs/requirements/plan/rules.md), approved by the product owner. One loop, the same as every
+  interview's: record and save the owner's last answer, word for word, into the owner's log
+  (docs/requirements/product.owner.md); write the list; check its shape by script (ids, scopes,
+  dependencies that exist and form no cycle, the rules file); review it with the checker of the
+  other provider; and, last, ask the owner to approve the list or say what to change. What the
+  writer can fix is fixed before the owner is asked; what only the owner can settle is shown
+  with the list. Ends when the owner approves a list that passes the check. No lenses and no
+  question catalogue: its one question is "is this the list". The files stay in the checkout;
+  bdd-requirements publishes them.
+
+  NOT for: running by hand. bdd-requirements includes it.
+
+inputs:
+  number:
+    default: ""
+    description: The product issue's number, for saving into it as the block goes (the including run's item names it otherwise).
+
+returns: { node: result }
+
+model: ['@bdd-writer', large]
+
+nodes:
+  # The owner's log as it stands before any agent runs, continued by this run: the check holds
+  # the log to what the workflow itself wrote.
+  - id: baseline
+    bash: |
+      set -euo pipefail
+      f="docs/requirements/product.owner.md"
+      n=0
+      if [ -f "$f" ]; then
+        cp "$f" "$ARTIFACTS_DIR/owner.md"
+        n=$(sed -n 's/^## Round \([0-9][0-9]*\)$/\1/p' "$f" | sort -n | tail -1)
+      fi
+      echo "${n:-0}" > "$ARTIFACTS_DIR/rounds-before"
+      echo "{\"rounds\": ${n:-0}}"
+    output_format:
+      type: object
+      properties:
+        rounds: { type: integer }
+      required: [rounds]
+
+  - id: interview
+    depends_on: [baseline]
+    loop_group:
+      # record → save → write → check → review → ask, the ask last. The owner is asked once the
+      # list passes its check and the review leaves the writer nothing to fix, or after three
+      # rounds the writer could not settle, with what is left shown. A round after the owner
+      # approved only records the approval, and the loop ends there. max_iterations is a fuse;
+      # a blown fuse fails the run.
+      max_iterations: 12
+      on_exhausted: fail
+      until_bash: |
+        set -euo pipefail
+        approved=$record.output.approved
+        check=$check.output
+        [ "$approved" = true ] && [ "$check" = pass ]
+      nodes:
+        # The owner's last answer, word for word, into the owner's log: written here, never by
+        # an agent, so an answer quoted from it is the owner's. The run keeps its own copy,
+        # outside the checkout, to tell an edited log.
+        - id: record
+          bash: |
+            set -euo pipefail
+            asked=$LOOP_PREV.write.output.table
+            decision=$LOOP_PREV.ask.output.decision
+            answer=$LOOP_PREV.ask.output.text
+            f="docs/requirements/product.owner.md"
+            copy="$ARTIFACTS_DIR/owner.md"
+            if [ -f "$copy" ] && ! cmp -s "$f" "$copy"; then
+              echo "the owner's log was changed by someone else than the workflow; putting it back" >&2; cp "$copy" "$f"
+            elif [ ! -f "$copy" ] && [ -f "$f" ]; then
+              echo "an owner's log appeared that the workflow did not write; removing it" >&2; rm -f "$f"
+            fi
+            if [ -n "$decision" ]; then
+              n=$(( $(cat "$ARTIFACTS_DIR/rounds-before") + $(python3 -c 'import json, os; print(json.loads(os.environ["ARCHON_NODE_EXECUTION"])["invocation"]["loopPath"][-1]["iteration"])') - 1 ))
+              mkdir -p docs/requirements
+              [ -f "$copy" ] || printf "# The product owner's answers on the feature list\n\nWord for word, as given, written by the workflow and never by an agent.\n" > "$copy"
+              if grep -qx "## Round $n" "$copy"; then
+                echo "round $n was recorded already" >&2
+              else
+                printf '\n## Round %s\n\n### Asked\n\n%s\n\n### Answered\n\n%s\n\n%s\n' "$n" "$asked" "$decision" "$answer" >> "$copy"
+                echo "recorded round $n" >&2
+              fi
+              cp "$copy" "$f"
+            fi
+            if [ "$decision" = approve ]; then echo '{"approved": true}'; else echo '{"approved": false}'; fi
+          output_format:
+            type: object
+            properties:
+              approved: { type: boolean }
+            required: [approved]
+
+        # The owner's answer is saved into the ticket at once, beside the writer's pass.
+        - id: save_answer
+          depends_on: [record]
+          script: checkpoint
+          runtime: bun
+          with:
+            stage: ""
+            paths: docs/requirements/product.owner.md
+            number: $INPUTS.number
+
+        - id: write
+          depends_on: [record]
+          when: "$record.output.approved != 'true'"
+          output_format:
+            type: object
+            required: [table]
+            properties:
+              table: { type: string }
+          prompt: |
+            Propose the features of this product, or revise them. Read
+            `docs/requirements/product.brief.md`, `docs/requirements/product.parts.md`, and the
+            product owner's answers so far, word for word, in
+            `docs/requirements/product.owner.md` (the workflow writes it; you never do; it is
+            absent before the first answer). The owner's last answer, a decision and its words
+            (empty when the owner was not asked in the last round; an approval ends the
+            interview, so here it is a rejection, with what to change):
+
+            Decision: $LOOP_PREV.ask.output.decision
+            Text: $LOOP_PREV.ask.output.text
+
+            What the shape check said of your last list (empty on the first pass; `pass` when it
+            passed):
+
+            $LOOP_PREV.check.output
+
+            What the last review found (empty on the first pass):
+
+            $LOOP_PREV.review.output
+
+            The features are specified, built and shipped one sprint after another, one to
+            three features a sprint. Before them the product gets its foundation: a sprint
+            with no feature, the running skeleton every feature is built on. The foundation is
+            not a feature: do not list it. Split by these principles:
+
+            1. A feature is a vertical slice a user (a visitor, an editor, another system)
+               can see working on its own: one or more parts of product.parts.md, never a
+               layer or a technical task.
+            2. The first feature is the first page a visitor sees working, built on the
+               foundation: one complete page, deployed, with its edit-publish-render loop
+               and the frame every page shares; the content model and any import only as
+               far as that page needs. No more.
+            3. Then what the brief says matters most, in its order, always after the
+               features a feature really depends on. A preferred order is not a dependency:
+               keep `depends_on` to what cannot work without the other.
+            4. Each feature can be shown working alone: its main links lead to pages that
+               work (a list of cards comes with, or after, the pages the cards open).
+            5. Every behaviour has exactly one owning feature. Qualities every page must have
+               (speed, search engines and AI crawlers, accessibility, the screen sizes,
+               fidelity of look and motion to a source, fixing faults of a source) are not
+               features: write them once in `docs/requirements/plan/rules.md`, one sentence
+               each, as acceptance conditions every feature's requirements hold from the
+               first feature on. Only a quality with its own visible deliverable (a
+               sitemap.xml, a robots.txt, an API or MCP endpoint, an address list kept
+               working) is a feature, and then a small one.
+            6. Find out early what spans the whole product (the addresses that must keep
+               answering, where sources disagree) and check the whole product again at the
+               end.
+            7. Sizes are similar and each fits one sprint (`$PACK_DIR/.shared/gates/settings.yaml`
+               caps the rules and examples of a feature): split a big interaction bundle;
+               do not make a feature of a tiny control.
+            8. Every part of product.parts.md belongs to exactly one feature or to the rules;
+               name the parts each feature covers (`parts`).
+            9. Decide nothing the brief leaves open: no product decision is made while
+               splitting; an open question stays open for the feature's requirements.
+
+            Write `docs/requirements/plan/features.yaml`:
+
+            ```yaml
+            features:
+              - id: counter            # lowercase words joined by hyphens, unique
+                title: "The counter page"
+                scope: "What it covers, in the owner's words where they gave them."
+                parts: ["§4.1"]        # the parts of product.parts.md it covers
+                depends_on: []         # ids of features that must be delivered first
+                estimate: { examples: 30, seconds: 45 }
+            ```
+
+            and `docs/requirements/plan/rules.md`. Apply every change the owner asked for, word
+            for word where they gave words: what the owner decided about the list is settled,
+            and no review finding overrides it. Fix what the check reported, then every finding
+            of the last review marked for you. Do not commit. Reply with `table`: the list as a
+            Markdown table (id, title, scope, depends on, estimate) for the owner to approve,
+            then the rules as a short list.
+
+        # The list's shape, by script: ids, scopes, dependencies that exist and form no cycle,
+        # and the rules file; the owner's log exactly as the workflow wrote it.
+        - id: check
+          depends_on: [record, write]
+          trigger_rule: none_failed_min_one_success
+          bash: |
+            set -euo pipefail
+            if [ -f "$ARTIFACTS_DIR/owner.md" ]; then cp "$ARTIFACTS_DIR/owner.md" docs/requirements/product.owner.md; fi
+            python3 - <<'PY'
+            import os, re, sys, yaml
+            try:
+                doc = yaml.safe_load(open("docs/requirements/plan/features.yaml")) or {}
+            except Exception as error:
+                print(f"docs/requirements/plan/features.yaml does not read: {error}"); sys.exit(0)
+            items = doc.get("features") if isinstance(doc, dict) else None
+            problems = []
+            if not isinstance(items, list) or not items:
+                problems.append("no `features` list")
+                items = []
+            ids = [f.get("id") for f in items if isinstance(f, dict)]
+            for f in items:
+                fid = f.get("id") if isinstance(f, dict) else None
+                if not isinstance(fid, str) or not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", fid) or fid == "product":
+                    problems.append(f"feature {fid!r}: id must be lowercase words joined by hyphens, not 'product'")
+                if not isinstance(f, dict) or not isinstance(f.get("scope"), str) or not f["scope"].strip():
+                    problems.append(f"feature {fid!r}: no scope")
+                for d in (f.get("depends_on") or []) if isinstance(f, dict) else []:
+                    if d not in ids:
+                        problems.append(f"feature {fid!r} depends on {d!r}, which is no feature")
+            if len(set(ids)) != len(ids):
+                problems.append("an id is used twice")
+            if not os.path.isfile("docs/requirements/plan/rules.md"):
+                problems.append("no docs/requirements/plan/rules.md: the rules every feature holds")
+            seen, order = set(), []
+            deps = {f.get("id"): list(f.get("depends_on") or []) for f in items if isinstance(f, dict)}
+            while len(order) < len(deps):
+                ready = [i for i in deps if i not in seen and all(d in seen for d in deps[i])]
+                if not ready:
+                    problems.append("the dependencies form a cycle"); break
+                seen.update(ready); order += ready
+            print("pass" if not problems else "\n".join(problems))
+            PY
+
+        - id: review
+          depends_on: [write, check]
+          when: "$record.output.approved != 'true'"
+          model: ['@bdd-checker', medium]
+          output_format:
+            type: object
+            required: [findings, notes]
+            properties:
+              findings:
+                type: array
+                items:
+                  type: object
+                  required: [where, what, fix_by]
+                  properties:
+                    where: { type: string }
+                    what: { type: string }
+                    fix_by: { type: string, enum: [writer, owner] }
+              notes: { type: array, items: { type: string } }
+          prompt: |
+            You review the split of this product into features, before its owner is asked to
+            approve it. Change no file. Read `docs/requirements/product.brief.md`,
+            `docs/requirements/product.parts.md`, `docs/requirements/plan/features.yaml`,
+            `docs/requirements/plan/rules.md`, the owner's answers so far
+            `docs/requirements/product.owner.md` (absent before the first answer), and
+            `$PACK_DIR/.shared/gates/settings.yaml` (what fits a sprint).
+
+            What the shape check printed (`pass` when it passed); it checks ids, scopes,
+            dependencies and the rules file, so do not check those again:
+
+            $check.output
+
+            Your last report (empty in the first round):
+
+            $LOOP_PREV.review.output
+
+            Judge the list by the principles the writer split it by:
+
+            1. **A feature is a slice a user can see working on its own,** never a layer or a
+               technical task; the foundation is not listed.
+            2. **Every part of product.parts.md belongs to exactly one feature or to the
+               rules,** and every behaviour has one owning feature.
+            3. **`depends_on` holds only what cannot work without the other;** a preferred
+               order is not a dependency.
+            4. **A rule is a quality every page holds,** one sentence; a quality with its own
+               visible deliverable is a feature instead.
+            5. **Each feature fits one sprint,** and the sizes are similar.
+            6. **Nothing is decided that the brief leaves open,** and every change the owner
+               asked for is applied as the owner said it.
+
+            And hold to these:
+            - **What the owner decided about the list is settled.** A split, a name, an order or
+              a scope the owner chose is never a finding, whatever the principles would prefer.
+            - **What you cannot check here, you write down and pass on** in `notes`. It is never
+              a finding.
+            - **Ask the owner only about a contradiction** between the brief and the owner's
+              answers, or a cut the brief leaves open that the principles cannot settle. It is
+              shown to the owner with the list (`fix_by: owner`).
+            - **What is settled stays settled.** A finding of your last report that the writer
+              fixed, or answered in the files, is not raised again in other words.
+
+            Nothing else is a finding: not wording, not a better name, not a finer split. Each
+            finding names the feature or rule and the words of the brief, the parts or the
+            owner it rests on. `fix_by` is `owner` only as above; otherwise `writer`. No
+            findings is a valid result.
+
+        # The round's drafts, saved once the review has read them.
+        - id: save_round
+          depends_on: [review, save_answer]
+          script: checkpoint
+          runtime: bun
+          with:
+            stage: ""
+            paths: ""
+            number: $INPUTS.number
+
+        # Whether the owner is asked this round, by script: once the list passes its check and
+        # the review leaves the writer nothing, or after three rounds the writer could not
+        # settle. Fixable findings come before a question. Worked out from the last round's
+        # count, never kept in a file, so a round run again after a crash counts once.
+        - id: tally
+          depends_on: [review, check]
+          bash: |
+            set -euo pipefail
+            prev=$LOOP_PREV.tally.output.quiet
+            check=$check.output
+            found=$review.output
+            export PREV="$prev" CHECK="$check" FOUND="$found"
+            python3 - <<'PY'
+            import json, os
+            found = json.loads(os.environ["FOUND"])
+            quiet = int(os.environ["PREV"] or 0) + 1
+            mine = [f for f in found["findings"] if f["fix_by"] == "writer"]
+            theirs = [f for f in found["findings"] if f["fix_by"] == "owner"]
+            ask = os.environ["CHECK"] == "pass" and (not mine or quiet >= 3)
+            left = "\n".join("- " + f["where"] + ": " + f["what"] for f in theirs + (mine if ask else []))
+            print(json.dumps({"quiet": 0 if ask else quiet, "ask": ask, "left": left or "nothing"}))
+            PY
+          output_format:
+            type: object
+            properties:
+              quiet: { type: integer }
+              ask: { type: boolean }
+              left: { type: string }
+            required: [quiet, ask, left]
+
+        - id: ask
+          # Last, after the round is saved.
+          depends_on: [review, tally, save_round]
+          when: "$tally.output.ask == 'true'"
+          wait:
+            form: approval
+            attention: |
+              The features proposed for this product. Approve the list, or reject it and say
+              what to change (split, merge, rename, reorder, change a scope).
+
+              $write.output.table
+
+              What the review leaves for you to decide:
+
+              $tally.output.left
+
+  # The approved list passes its check and the owner's log is as the workflow wrote it.
+  - id: result
+    depends_on: [interview]
+    bash: |
+      set -euo pipefail
+      f="docs/requirements/product.owner.md"
+      if [ -f "$ARTIFACTS_DIR/owner.md" ]; then cmp "$f" "$ARTIFACTS_DIR/owner.md" >&2; else [ ! -f "$f" ]; fi
+      python3 -c 'import json, yaml; print(json.dumps({"features": len(yaml.safe_load(open("docs/requirements/plan/features.yaml"))["features"])}))'
+    output_format:
+      type: object
+      properties:
+        features: { type: integer }
+      required: [features]

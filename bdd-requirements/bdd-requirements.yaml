@@ -3,9 +3,10 @@ description: |
   The first stage of the bdd package, once per product and short: from the brief in a product
   issue to the product split into features, published back into that issue (the product
   ticket). A script writes the issue's brief to docs/requirements/product.brief.md; an agent
-  learns what the brief points to (product.parts.md); the agent splits the product into
-  features by the pack's principles and writes the rules every feature holds (plan/rules.md),
-  and the product owner approves or edits the list, round after round. No architecture and no
+  learns what the brief points to (product.parts.md); the product interview
+  (bdd-interview-product, included) splits the product into features by the pack's principles
+  and writes the rules every feature holds (plan/rules.md), the checker of the other provider
+  reviews the list, and the product owner approves or edits it, round after round. No architecture and no
   feature's requirements here: each sprint gathers its own (bdd-sprint-requirements). The run
   saves into the ticket as it goes and continues what an earlier run saved. A script publishes
   the files as marked sections of the product ticket with a sha256 manifest and sets its
@@ -87,149 +88,20 @@ nodes:
       stage: learn
       paths: ""
 
-  - id: features
+  # The product interview: the feature list and the rules every feature holds, approved by
+  # the product owner (the same loop as every interview's, with a review by the other
+  # provider).
+  - id: interview
     depends_on: [restore, save_learn]
     trigger_rule: none_failed_min_one_success
     when: "$restore.output.features != 'true'"
-    loop_group:
-      # The product owner approves the feature list, or says what to change; the next
-      # round applies the answer. Ends when the owner approves a list that passes the
-      # shape check. max_iterations is a fuse; an answer at the bound permits one more.
-      max_iterations: 10
-      on_exhausted: fail
-      until_bash: |
-        decision=$approve.output.decision
-        shape=$shape.output
-        [ "$decision" = approve ] && [ "$shape" = ok ]
-      nodes:
-        - id: propose
-          output_format:
-            type: object
-            required: [table]
-            properties:
-              table: { type: string }
-          prompt: |
-            Propose the features of this product, or revise them. Read
-            `docs/requirements/product.brief.md`, `docs/requirements/product.parts.md`,
-            and the product owner's last answer on your proposal (empty on the first
-            pass; `approve` with no text means it was approved as it stood):
-
-            Decision: $LOOP_PREV.approve.output.decision
-            Text: $LOOP_PREV.approve.output.text
-
-            and what the shape check said of your last list (empty on the first pass):
-
-            $LOOP_PREV.shape.output
-
-            The features are specified, built and shipped one sprint after another, one to
-            three features a sprint. Before them the product gets its foundation: a sprint
-            with no feature (the architecture, and the running, deployed skeleton every
-            feature is built on). The foundation is not a feature: do not list it. Split by
-            these principles:
-
-            1. A feature is a vertical slice a user (a visitor, an editor, another system)
-               can see working on its own: one or more parts of product.parts.md, never a
-               layer or a technical task.
-            2. The first feature is the first page a visitor sees working, built on the
-               foundation: one complete page, deployed, with its edit-publish-render loop
-               and the frame every page shares; the content model and any import only as
-               far as that page needs. No more.
-            3. Then what the brief says matters most, in its order, always after the
-               features a feature really depends on. A preferred order is not a dependency:
-               keep `depends_on` to what cannot work without the other.
-            4. Each feature can be shown working alone: its main links lead to pages that
-               work (a list of cards comes with, or after, the pages the cards open).
-            5. Every behaviour has exactly one owning feature. Qualities every page must have
-               (speed, search engines and AI crawlers, accessibility, the screen sizes,
-               fidelity of look and motion to a source, fixing faults of a source) are not
-               features: write them once in `docs/requirements/plan/rules.md`, one sentence
-               each, as acceptance conditions every feature's requirements hold from the
-               first feature on. Only a quality with its own visible deliverable (a
-               sitemap.xml, a robots.txt, an API or MCP endpoint, an address list kept
-               working) is a feature, and then a small one.
-            6. Find out early what spans the whole product (the addresses that must keep
-               answering, where sources disagree) and check the whole product again at the
-               end.
-            7. Sizes are similar and each fits one sprint (`$PACK_DIR/.shared/gates/settings.yaml`
-               caps the rules and examples of a feature): split a big interaction bundle;
-               do not make a feature of a tiny control.
-            8. Every part of product.parts.md belongs to exactly one feature or to the rules;
-               name the parts each feature covers (`parts`).
-            9. Decide nothing the brief leaves open: no product decision is made while
-               splitting; an open question stays open for the feature's requirements.
-
-            Write `docs/requirements/plan/features.yaml`:
-
-            ```yaml
-            features:
-              - id: counter            # lowercase words joined by hyphens, unique
-                title: "The counter page"
-                scope: "What it covers, in the owner's words where they gave them."
-                parts: ["§4.1"]        # the parts of product.parts.md it covers
-                depends_on: []         # ids of features that must be delivered first
-                estimate: { examples: 30, seconds: 45 }
-            ```
-
-            and `docs/requirements/plan/rules.md`. Apply every change the owner asked for,
-            word for word where they gave words. Do not commit. Reply with `table`: the list
-            as a Markdown table (id, title, scope, depends on, estimate) for the owner to
-            approve, then the rules as a short list.
-
-        - id: shape
-          depends_on: [propose]
-          # The list's shape: ids, scopes, dependencies that exist and form no cycle.
-          bash: |
-            python3 - <<'PY'
-            import re, sys, yaml
-            try:
-                doc = yaml.safe_load(open("docs/requirements/plan/features.yaml")) or {}
-            except Exception as error:
-                print(f"docs/requirements/plan/features.yaml does not read: {error}"); sys.exit(0)
-            items = doc.get("features") if isinstance(doc, dict) else None
-            problems = []
-            if not isinstance(items, list) or not items:
-                problems.append("no `features` list")
-                items = []
-            ids = [f.get("id") for f in items if isinstance(f, dict)]
-            for f in items:
-                fid = f.get("id") if isinstance(f, dict) else None
-                if not isinstance(fid, str) or not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", fid) or fid == "product":
-                    problems.append(f"feature {fid!r}: id must be lowercase words joined by hyphens, not 'product'")
-                if not isinstance(f, dict) or not isinstance(f.get("scope"), str) or not f["scope"].strip():
-                    problems.append(f"feature {fid!r}: no scope")
-                for d in (f.get("depends_on") or []) if isinstance(f, dict) else []:
-                    if d not in ids:
-                        problems.append(f"feature {fid!r} depends on {d!r}, which is no feature")
-            if len(set(ids)) != len(ids):
-                problems.append("an id is used twice")
-            import os
-            if not os.path.isfile("docs/requirements/plan/rules.md"):
-                problems.append("no docs/requirements/plan/rules.md: the rules every feature holds")
-            seen, order = set(), []
-            deps = {f.get("id"): list(f.get("depends_on") or []) for f in items if isinstance(f, dict)}
-            while len(order) < len(deps):
-                ready = [i for i in deps if i not in seen and all(d in seen for d in deps[i])]
-                if not ready:
-                    problems.append("the dependencies form a cycle"); break
-                seen.update(ready); order += ready
-            print("ok" if not problems else "\n".join(problems))
-            PY
-
-        - id: approve
-          depends_on: [shape]
-          wait:
-            form: approval
-            attention: |
-              The features proposed for this product. Approve the list, or reject it and
-              say what to change (split, merge, rename, reorder, change a scope).
-
-              $propose.output.table
-
-              Shape check: $shape.output
+    include: bdd-interview-product
+    with:
+      number: { from: "$facts.output.number" }
 
   # The approved features, in dependency order, for the summary.
   - id: feature_list
-    depends_on: [restore, features]
+    depends_on: [restore, interview]
     trigger_rule: none_failed_min_one_success
     bash: |
       python3 - <<'PY'
