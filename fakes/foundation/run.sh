@@ -241,7 +241,7 @@ out="$(ac)" && rc=0 || rc=$?
 
 # =============================================================================================
 # D. Archon's dry run of the graphs.
-A="$FAKE_WORKSHOP/.archon-home/bin/archon-0.17.1"
+A="$FAKE_WORKSHOP/.archon-home/bin/archon-0.18.0"
 if [[ ! -x "$A" ]]; then fail "no pinned Archon at $A"; echo "== $fails failed"; exit 1; fi
 export ARCHON_HOME="$FAKE_ROOT/archon-home"; mkdir -p "$ARCHON_HOME"
 NA="$FAKE_ROOT/pack-no-agents"

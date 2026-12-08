@@ -504,7 +504,7 @@ if final_check "$FC/x2" other; then fail "final_check passed an unknown kind"; e
 # C, D. Archon itself: the pinned binary, run directly with a home of its own. The wall denies
 # every path under a `.archon` folder, so it reads a copy of the pack without one (the pack's
 # own .archon/config.yaml only keeps the bundled workflows out of a validation).
-A="$FAKE_WORKSHOP/.archon-home/bin/archon-0.17.1"
+A="$FAKE_WORKSHOP/.archon-home/bin/archon-0.18.0"
 if [[ ! -x "$A" ]]; then fail "no pinned Archon at $A (bin/archon downloads it)"; echo "== $fails failed"; exit 1; fi
 export ARCHON_HOME="$FAKE_ROOT/archon-home"
 mkdir -p "$ARCHON_HOME"

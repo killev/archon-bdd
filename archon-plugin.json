@@ -4,7 +4,7 @@
   "name": "bdd",
   "description": "From a GitHub issue with a brief to merged, tested code, sprint by sprint: the product split into features with the owner, then for each sprint its architecture and requirements with the architect and the owner, UI tests that fail first and code, each checked by scripts; requirements, architecture, tests and code also by a reviewer of another model provider (with the server's model aliases set).",
   "compatibility": {
-    "archon": ">=0.17.1 <0.18.0"
+    "archon": ">=0.18.0 <0.19.0"
   },
   "document": "README.md",
   "entrypoints": {
