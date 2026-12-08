@@ -118,6 +118,7 @@ deploy:                          # absent: the product has no deploy target
   secret_names: [DATABASE_URL, APP_SECRET]   # names only; the values live with the provider
   build: vercel                  # the build runs on the provider, never here
   seed: { endpoint: /__bdd/seed }   # the deployment loads its test content itself
+  files: [vercel.json, app/__bdd/seed/route.ts, content/seed.json]   # the deploy files
   probes:
     - { path: /, status: 200, contains: "<a marker>" }
 reference:                       # optional, as in version 1
@@ -147,7 +148,14 @@ reference:                       # optional, as in version 1
 - **Reset.** `fingerprint`, `dirty`, the fingerprint differs, `reset`, the fingerprint is as
   before; `dirty` on one copy leaves another copy's fingerprint as it was.
 - **`deploy`.** Only what the architecture decides: the provider, the wished project name, the
-  resources and plans, the secrets' names, the seed endpoint, the probes. The provider's ids,
+  resources and plans, the secrets' names, the seed endpoint, the probes, and `files`: the deploy
+  files, what the deployment needs beyond the app (the provider's configuration, the seed
+  endpoint's code and the content it loads). They are the only files a deploy repair may change;
+  the foundation writes them after its architecture and they are frozen at its seal. The seed
+  endpoint answers a POST carrying `Authorization: Bearer $BDD_SEED_KEY` (a provider secret the
+  pack sets) with JSON `{"loaded": <how many items>}`; the deployment answers `revision` with
+  `$BDD_REVISION`, which the pack gives its build. The deploy and the seed are safe to run twice for one commit: an
+  answer lost on the way is followed by the same call again. The provider's ids,
   the team and the real address are not architecture: `docs/deploy.json` holds them, written
   by the provision step, never by an agent. `launch.py form` refuses any other key.
 - **Frozen.** The files `app.yaml` names (the Compose file, each command's script and every

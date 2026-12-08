@@ -32,6 +32,7 @@ DEPLOY='deploy:
   secret_names: [DATABASE_URL, APP_SECRET]
   build: vercel
   seed: {endpoint: /__bdd/seed}
+  files: [vercel.json, content/seed.json]
   probes:
     - {path: /, status: 200, contains: "<meta name=\"generator\""}'
 

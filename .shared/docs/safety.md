@@ -60,6 +60,39 @@ sandbox (writes only inside, no credential reads, no Docker socket, no network b
 machine's), proved before the run with positive controls outside it, canaries checked after,
 run once.
 
+## The deploy token and the provider operations — `.shared/deploy/vercel.py`
+
+The Vercel token is held by one file of the pack and nothing else. `vercel.py` reads it as data
+from `~/.bdd-pack/deploy.env` (`VERCEL_TOKEN=`, `VERCEL_TEAM=`, default `kavoon`), refusing a file
+reached through a link, a folder another may write, or a file that is not the account's own, mode
+600. It sends the token only in the Authorization header of a call to Vercel's REST API (urllib;
+a redirect is never followed, it would carry the header elsewhere), never into an environment,
+an argument list, a file or an output; everything it prints is redacted (the token, the seed key,
+URL credentials, bearer values). It offers a fixed set of operations, each bound to the product,
+its ledger and a phase (`provision`; `deploy`, `revision`, `seed` in a rehearsal or a snapshot;
+`alias` in a snapshot; `status`), and no delete. The only program it starts is `git archive`,
+with an environment built from nothing. The API base can be replaced only by
+`http://127.0.0.1:<port>` (the fakes' stand-in). Product code never sees the token: the build runs
+on Vercel; the seed runs inside the deployment, called by the pack after its revision is checked.
+The agents write files; deterministic nodes provision, deploy, seed, alias, stop and delete.
+`sprint-claim.ts` and `snapshot-target.ts` refuse a run whose environment holds `VERCEL_TOKEN`.
+
+## The kept copy — `.shared/deploy/live.py`
+
+A product's last snapshotted commit keeps running between sprints, from a tree of its own under
+`~/.bdd-pack/live/<owner>__<name>/` (allocated by safe.py, written from `git archive` without
+following a link, links last and only inside the tree), as the Docker project
+`bdd-live-<product>-<digest>-<sha8>`, recorded in that product's `state.json` only (the janitor
+never sees it). A new copy is staged beside the one serving; it replaces it only after the
+snapshot passed: the Tailscale session switched (a detached foreground `tailscale serve` whose
+process is recorded and ended by that record, never `off` or `reset`), then the previous copy
+stopped by its own `stop`, what is left removed by its project's exact label, its tree by
+safe.py. A failed attempt stops its own candidate; the copy serving is never a candidate. The
+sandbox lets a copy's commands read their own tree under `~/.bdd-pack/live/<product>/<copy>/`,
+nothing else under `~/.bdd-pack`. One run of a product snapshots at a time (its reservation in
+`state.json`, held to the merge; a stopped run gives it back; another run takes it over only
+after `deploy.reservation_hours`).
+
 ## Pushes — `.shared/gates/publish.py`
 
 Every commit of a sprint is pushed right after it by a direct command, never a hook: to the remote
@@ -75,9 +108,53 @@ and pushes what it left. Git runs there with no hooks and no filesystem monitor.
   commit nodes, `git worktree add` in the history gate). The checkout's `.git` is never writable to
   product commands, so its hooks and config cannot be planted from inside the sandbox; a hook or
   filter configured by the operator still runs.
-- **The fake host (`fakes/lib/fake-host.py`) is not yet faithful on comment upserts, PR creation
-  and merges** (it accepts what GitHub's adapter refuses, and does not record the landed merge as
-  Archon does). To be made so before the snapshot and merge fakes rely on it.
+- **An agent runs as the same account as the provider operations.** Nothing but its prompt keeps
+  an agent node from reading `~/.bdd-pack/deploy.env` or starting `vercel.py` itself (agent tools
+  are not sandboxed here; Claude's `sandbox:` option on the agent nodes is a later step). The
+  token never reaches product code or a node's environment.
+- **The Vercel API is a fake here.** The shapes `vercel.py` uses for a staged production deploy
+  (`autoAssignCustomDomains: false`, then an alias), for the integration stores (`neon`) and for
+  the project's secrets follow Vercel's REST API as documented; they are proved against the real
+  API only in plan step 9. Deployment protection (question 4.12) is not handled: the probes and
+  the seed assume the deployment answers them.
+- **A kept copy's Tailscale session ends with the machine.** After a restart the containers come
+  back (`restart: unless-stopped`) but the mapping does not, and Docker may publish the web port
+  on another port; the next snapshot (or `live.py serving`) reads the port again and maps it.
+- **The provider ledger proves ownership by its own records** (Codex step 6-7 review, B3). A
+  project is adopted only by its recorded id (the ledger, or the committed `docs/deploy.json`, its
+  name checked) or, after a create whose answer was lost, by the name the pack's intent named and a
+  creation time after that intent; a store likewise. A third party that creates that very name in
+  the team in that window would be adopted; a deployment created but missing from the first page
+  of the listing would be made again. Provider-side idempotency keys are not offered for these
+  calls; the team is the factory's own (question 4.2).
+- **Crash windows the snapshot does not reconcile itself** (B5, B6, B9): a crash inside the repair's
+  commit (the line and the record written, the commit not made) leaves the checkout dirty, and the
+  resumed target refuses it until the operator finishes or discards it; a crash after the push and
+  before the validation is recorded lets the next attempt go on (the merge still runs the full
+  validation); a seed whose answer was lost is sent again (the seed endpoint must be safe to run
+  twice for one commit, architecture-format.md); the candidate is seeded through the product's one
+  database, which the copy serving also uses (the owner's decision: one database, recreated from the
+  content on every deploy); a crash between starting the kept copy's Tailscale session and recording
+  it leaves that session running unrecorded (it maps a copy that is not serving; ended by hand).
+- **The reservation fences runs, not every step** (B9): the foundation's provision and rehearsals run
+  before the snapshot's reservation (a product has one foundation run); a run whose reservation was
+  taken over after `deploy.reservation_hours` is not stopped, only refused at its next reserve,
+  begin or evidence.
+- **The repair's approval is bound to its paths, not its bytes** (B7): between the review and the
+  commit only deterministic nodes run; the scope is checked again inside the commit.
+- **The frozen record of a coding sprint is still the working tree's** (B8): `--committed` holds the
+  foundation's validation to the committed record; a later commit that rewrites the record with a
+  changed file (by the implementer) is caught only by review, as before this step.
+- **`git archive` honours the product's export attributes** (I2): `export-ignore` and
+  `export-subst` change what the kept copy and the deployment get; the revision is still the
+  commit's.
+- **The sandbox's live-tree exception follows the path's shape** (I5): a root at least one folder
+  below `~/.bdd-pack/live/<product>/` is readable to its command; `live.py` passes only the copy it
+  allocated.
+- **The graph fakes run without agents.** No agent provider is installed inside the wall, so
+  `fakes/foundation` dry-runs the workflows on a copy whose agent nodes are bash nodes
+  (`fakes/lib/no-agents.py`), and checks the loops' `until_bash` apart: a dry run without code
+  runs no loop check.
 
 - **The scan is a fence, not a wall.** It reads bash text with regular expressions: it pools
   assignments across branches and sourced files, takes a non-empty-looking default as non-empty,

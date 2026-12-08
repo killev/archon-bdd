@@ -66,6 +66,21 @@ State file (every field optional but "repos"; defaults are filled in and saved)
 }
 Issues and pull requests share one numbering per repository, as on GitHub.
 
+A repository with `git` (a bare repository inside the state's folder) is backed by real refs,
+as GitHub is: a pull request's head and base revisions are read from it while it is open,
+`pr.create` refuses a head branch it lacks and reports a head that differs from the request's
+as an applied but unverified creation, and `pr.merge` writes a real merge commit to the base
+branch there. Without `git`, `branches` stands in for the refs.
+
+As Archon's GitHub adapter does: a comment upsert whose body does not begin with the exact
+marker is refused and writes nothing; `pr.merge` takes only the `head` condition (another is
+refused as unsupported) and refuses a pull request that is not open and ready at that head, with
+the earlier merge's evidence when it is merged already. As Archon's host does after the forge
+answers: a `pr.merge` applied, or refused because the pull request is merged already, records the
+merge (the forge's landed commit, `via: forge`) and its base branch as the landing on the item of
+the run ($WORKFLOW_ID), keeping a merge or landing the item already has. A merge whose answer is
+lost (an injected failure after the write) records nothing.
+
 Log line: {"command", "op"?, "request"?, "args"?, "write": bool, "ok": bool,
            "error"?: <kind>, "changed"?: bool}. `write` is true for a forge mutation and the
 item writes (link, merged, landing, title), whether or not it was applied.
@@ -75,20 +90,21 @@ only as below, workitem.search/list/opened/label.added/labels.set, assignees,
 attachment.put, actor.self, `state *`, `workflow items|notice`, `trigger fire`, and the
 host's own request schema checks beyond the fields each op reads. It is deterministic:
 no clock, no randomness; ids and digests come from the state and the request. It opens no
-socket and writes nothing outside the state's folder.
+socket and writes nothing outside the state's folder (a `git` repository lies inside it).
 """
 import fcntl
 import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 
 sys.dont_write_bytecode = True
 
 FORGE = "github"
 PLUGIN = {"name": "fake-forge", "version": "0.0.0"}
-MERGE_CONDITIONS = ["head", "base"]
+MERGE_CONDITIONS = ["head"]
 
 # The forge contract's mutation operations (ForgeFailure['mutation']['op']).
 MUTATIONS = {
@@ -127,6 +143,18 @@ class Refused(Exception):
     def __init__(self, reason):
         super().__init__(reason)
         self.reason = reason
+
+
+def git(git_dir, *args, check=True):
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": os.path.dirname(git_dir),
+           "GIT_AUTHOR_NAME": "fake forge", "GIT_AUTHOR_EMAIL": "forge@example.invalid",
+           "GIT_COMMITTER_NAME": "fake forge", "GIT_COMMITTER_EMAIL": "forge@example.invalid",
+           "GIT_AUTHOR_DATE": "2026-01-01T00:00:00Z", "GIT_COMMITTER_DATE": "2026-01-01T00:00:00Z"}
+    p = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "--git-dir", git_dir, *args],
+                       capture_output=True, text=True, env=env)
+    if check and p.returncode:
+        raise Fail("unavailable", f"the fake forge's git failed: {(p.stderr or p.stdout).strip()[-300:]}")
+    return p
 
 
 def digest(text):
@@ -263,13 +291,37 @@ class World:
         numbers = [i["number"] for i in repo["issues"]] + [p["number"] for p in repo["pulls"]]
         return max(numbers, default=0) + 1
 
+    # -- refs ----------------------------------------------------------------------------------
+
+    def ref(self, repo, number):
+        return {"repo": self.rr(repo), "number": number}
+
+    def branch(self, repo, name):
+        """The commit a branch is at: from the repository's real refs (`git`), else `branches`."""
+        g = repo.get("git")
+        if not g:
+            return repo["branches"].get(name)
+        if not os.path.isdir(g):
+            return None  # not made yet: no refs
+        p = git(g, "rev-parse", "--verify", "-q", f"refs/heads/{name}^{{commit}}", check=False)
+        return p.stdout.strip() or None
+
+    def live(self, repo, pr):
+        """The pull request as the forge reads it now: while it is open, its head and base revisions
+        follow their branches (a push to the head moves it)."""
+        if repo.get("git") and pr["state"] == "open" and not pr["merged"]:
+            head = self.branch(repo, pr["head"])
+            if head:
+                pr["head_revision"] = head
+            base = self.branch(repo, pr["base"])
+            if base:
+                pr["base_revision"] = base
+        return pr
+
     # -- records -------------------------------------------------------------------------------
 
     def rr(self, repo):
         return {"host": repo["host"], "path": repo["path"]}
-
-    def ref(self, repo, number):
-        return {"repo": self.rr(repo), "number": number}
 
     def url(self, repo, kind, number):
         return f"https://{repo['host']}/{repo['path']}/{'issues' if kind == 'issue' else 'pull'}/{number}"
@@ -291,6 +343,7 @@ class World:
                 "url": self.url(repo, kind, rec["number"]), "state": state}
 
     def pr_record(self, repo, pr):
+        self.live(repo, pr)
         return {
             "repo": self.rr(repo), "number": pr["number"], "schemaVersion": 1,
             "url": self.url(repo, "pr", pr["number"]), "head": pr["head"], "base": pr["base"],
@@ -443,7 +496,11 @@ def first_line(body):
 
 
 def upsert(w, repo, kind, rec, marker, body):
-    """The one comment whose first line is `marker`: replaced in place, or created."""
+    """The one comment whose first line is `marker`: replaced in place, or created. A body that
+    does not begin with the exact marker is refused before anything is written (GitHub's adapter:
+    the marker is how the comment is found again)."""
+    if first_line(body) != marker:
+        raise Fail("invalid_request", "Comment body must begin with the exact canonical marker")
     found = [c for c in rec["comments"] if first_line(c["body"]) == marker]
     if len(found) > 1:
         raise Fail("conflict", f"{len(found)} comments carry the marker", evidence={"workitem": w.subject_record(repo, kind, rec)})
@@ -617,6 +674,13 @@ def op_pr_create(w, req):
     draft = need(req, "draft", bool)
     repo = w.repo(req["repo"])
     hr = req["headRepo"]
+    actual = head_revision
+    if repo.get("git"):
+        actual = w.branch(repo, head)
+        if actual is None:
+            raise Fail("not_found", f"the head branch {head} is not on the forge")
+        if w.branch(repo, base) is None:
+            raise Fail("not_found", f"the base branch {base} is not on the forge")
     for p in repo["pulls"]:
         if (p["head"] == head and p["base"] == base and p["state"] == "open" and not p["merged"]
                 and p["head_repo"]["host"].lower() == hr["host"].lower()
@@ -627,11 +691,15 @@ def op_pr_create(w, req):
             return applied(req, False, pr=w.pr_record(repo, p))
     pr = {"number": w.next_number(repo), "head": head, "base": base, "title": title, "body": body,
           "draft": draft, "state": "open", "merged": False, "head_repo": {"host": hr["host"], "path": hr["path"]},
-          "head_revision": head_revision,
-          "base_revision": repo["branches"].get(base) or fake_sha(repo["path"], base),
+          "head_revision": actual,
+          "base_revision": w.branch(repo, base) or fake_sha(repo["path"], base),
           "labels": [], "author": dict(w.s["actor"]), "files": [], "comments": [], "threads": [],
           "created_at": w.now, "merged_at": None, "merge_commit": None}
     repo["pulls"].append(pr)
+    if actual != head_revision:
+        # Created, but the read-back differs from the request: GitHub's adapter reports it unverified.
+        raise Fail("invalid_response", "Created pull request did not match requested fields",
+                   outcome="verification_failed", evidence={"observed": w.pr_record(repo, pr)})
     return applied(req, True, pr=w.pr_record(repo, pr))
 
 
@@ -672,30 +740,69 @@ def op_pr_merge(w, req):
     if method not in ("merge", "squash"):
         raise Invalid("method: expected merge or squash")
     conditions = need(req, "conditions", dict)
-    head = need(conditions, "head")
-    if any(k not in MERGE_CONDITIONS for k in conditions):
-        raise Invalid("conditions: this forge enforces only " + ", ".join(MERGE_CONDITIONS))
+    if not isinstance(conditions.get("head"), str) or not conditions["head"]:
+        raise Fail("invalid_request", "A merge requires the approved head condition")
+    if any(k != "head" for k in conditions):
+        raise Fail("unsupported_op", "GitHub enforces only the head merge condition")
+    head = conditions["head"]
     repo, pr = w.pull(ref)
     observed = {"observed": w.pr_record(repo, pr)}
     if pr["merged"]:
-        raise Fail("conflict", "the pull request is already merged", evidence=dict(observed, merge_at=pr["merged_at"],
-                                                                                    landed=pr["merge_commit"]))
-    if pr["state"] != "open" or pr["draft"]:
-        raise Fail("conflict", "the pull request is closed or a draft", evidence=observed)
-    if pr["head_revision"] != head or ("base" in conditions and conditions["base"] != pr["base"]):
-        raise Fail("conflict", "the pull request's head or base is not the one the merge names", evidence=observed)
-    commit = fake_sha("merge", repo["path"], pr["number"], head, method)
+        raise Fail("conflict", "Pull request is not open and ready at the requested head",
+                   evidence=dict(observed, merge_at=pr["merged_at"], landed=pr["merge_commit"]))
+    if pr["state"] != "open" or pr["draft"] or pr["head_revision"] != head:
+        raise Fail("conflict", "Pull request is not open and ready at the requested head", evidence=observed)
+    base_before = pr["base_revision"]
+    if repo.get("git"):
+        g = repo["git"]
+        tree = git(g, "merge-tree", "--write-tree", base_before, head, check=False)
+        if tree.returncode:
+            raise Fail("conflict", "GitHub declined the merge", evidence=observed)
+        commit = git(g, "commit-tree", tree.stdout.split()[0], "-p", base_before, "-p", head,
+                     "-m", f"Merge pull request #{pr['number']} from {pr['head']}").stdout.strip()
+        git(g, "update-ref", f"refs/heads/{pr['base']}", commit, base_before)
+    else:
+        commit = fake_sha("merge", repo["path"], pr["number"], head, method)
+        repo["branches"][pr["base"]] = commit
     pr["merged"], pr["state"], pr["merged_at"], pr["merge_commit"] = True, "closed", w.now, commit
-    repo["branches"][pr["base"]] = commit
     return applied(req, True, pr=w.pr_record(repo, pr), method=method, conditions=dict(conditions),
                    enforcedConditions=sorted(conditions), landed={"commit": commit, "tree": None,
-                                                                 "parents": [pr["base_revision"], head]},
+                                                                 "parents": [base_before, head]},
                    merged_at=w.now)
+
+
+def record_run_merge(w, response):
+    """What Archon's host records after a `pr.merge` answers (forge.ts recordRunFacts): the merge
+    and its landing branch on the run's item, from the forge's answer, never from the request;
+    the first record is kept."""
+    if response.get("ok"):
+        value = response["result"]["value"]
+        facts = {"change": value["pr"]["url"], "commit": value["landed"]["commit"], "at": value.get("merged_at"),
+                 "branch": value["pr"]["base"]}
+    else:
+        m = response.get("mutation") or {}
+        if m.get("op") != "pr.merge" or m.get("outcome") != "refused" or (m.get("observed") or {}).get("state") != "merged":
+            return
+        facts = {"change": m["observed"]["url"], "commit": ((m.get("merge") or {}).get("landed") or {}).get("commit"),
+                 "at": (m.get("merge") or {}).get("merged_at"), "branch": m["observed"]["base"]}
+    run = os.environ.get("WORKFLOW_ID")
+    it = run_item(w, run) if run else None
+    if it is None or not facts["at"]:
+        return
+    from_run = {"runId": run, "nodePath": os.environ.get("FAKE_NODE_PATH", "script")}
+    if not it.get("merged"):
+        it["merged"] = {"change": facts["change"], "commit": facts["commit"], "at": facts["at"],
+                        "recordedAt": w.now, "via": "forge", "fromRun": from_run}
+    elif it["merged"].get("change") != facts["change"]:
+        return
+    if not it.get("landing"):
+        it["landing"] = {"branch": facts["branch"], "recordedAt": w.now, "fromRun": from_run}
 
 
 def op_pr_merge_state(w, req):
     ref = need_ref(req)
     repo, pr = w.pull(ref)
+    w.live(repo, pr)
     return {"ref": w.ref(repo, pr["number"]), "head_revision": pr["head_revision"], "base_branch": pr["base"],
             "base_revision": pr["base_revision"], "behind": int(pr.get("behind", 0)),
             "mergeable": pr.get("mergeable", "clean"), "merge_commit": pr["merge_commit"]}
@@ -875,8 +982,12 @@ def forge(w, op, req, why=None):
         if mutation is not None:
             response["mutation"] = mutation
         log.update(ok=False, error=fail.kind)
+        if op == "pr.merge":
+            record_run_merge(w, response)
         return 1, response, log
     response = {"operationId": operation_id, "ok": True, "result": {"op": op, "value": value}}
+    if op == "pr.merge":
+        record_run_merge(w, response)
     log["ok"] = True
     if isinstance(value, dict) and "changed" in value:
         log["changed"] = value["changed"]
@@ -1055,6 +1166,12 @@ def main(argv):
         fcntl.flock(lock, fcntl.LOCK_EX)
         with open(state_path) as f:
             w = World(json.load(f))
+        for repo in w.s["repos"]:
+            if repo.get("git"):
+                g = os.path.realpath(os.path.join(folder, repo["git"]))
+                if not inside(g, folder):
+                    die(f"the repository {repo['path']}'s git ({repo['git']}) is not inside the state's folder")
+                repo["git"] = g
         if words[:1] == ["forge"] and len(words) == 2:
             op, data = words[1], flags.get("data-file")
             request, why = None, None

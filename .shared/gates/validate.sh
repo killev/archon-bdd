@@ -10,7 +10,7 @@
 #                                            tests of the source's examples passing on
 #                                            the reference, and every new or changed
 #                                            test failing on a check
-#   <pack>/.shared/gates/validate.sh [all]          the full validation: the requirements, the
+#   <pack>/.shared/gates/validate.sh all            the full validation: the requirements, the
 #                                            architecture (its form, app.yaml's form, then
 #                                            `alint check`), the lint command of
 #                                            docs/architecture/code.yaml (after its install,
@@ -28,9 +28,14 @@
 #                                            complete, `alint check`), the lint command, the
 #                                            foundation's history (architecture first, no
 #                                            feature, no test), the launch check (launch.py
-#                                            local), and the frozen set unchanged but the paths
-#                                            named after --allow (the deploy files before the
-#                                            seal)
+#                                            local), and the frozen set unchanged but its
+#                                            unsealed files the record does not hold yet
+#                                            (frozen.py check --unsealed: what the foundation
+#                                            writes before its seal) and the paths named after
+#                                            --allow
+# With no mode (a delivery agent's run, which knows no kind): `foundation` when the base holds no
+# docs/foundation.json and the tree does, else `all` (foundation_history.py kind). The
+# workflows' own gates always name the kind the sprint was claimed as.
 # Each mode takes `--base <ref>`, the base the sprint was pinned to (else $BASE, else the merge
 # base with origin/main or main).
 # Runs every step, printing each with "== "; exits 1 when any fails.
@@ -53,9 +58,15 @@ while [ $# -gt 0 ]; do
     lint|requirements|tests|all|foundation)
       [ -z "$mode_given" ] || { echo "validate.sh: one mode only"; exit 2; }
       mode="$1"; mode_given=1; shift ;;
-    *) sed -n '2,37p' "$G/validate.sh"; exit 2 ;;
+    *) sed -n '2,45p' "$G/validate.sh"; exit 2 ;;
   esac
 done
+if [ -z "$mode_given" ]; then
+  if k="$(python3 "$G/foundation_history.py" kind)"; then
+    [ "$k" = foundation ] && mode=foundation
+  else echo "validate.sh: the sprint's kind cannot be told: $k"; exit 2; fi
+  echo "== mode: $mode (no mode given; the base and the tree say $k)"
+fi
 if [ "${#allow[@]}" -gt 0 ] && [ "$mode" != foundation ]; then
   echo "validate.sh: --allow is for the foundation only"; exit 2
 fi
@@ -93,7 +104,7 @@ case "$mode" in
        run python3 "$G/tests.py" static; run python3 "$G/tests.py" reference; run python3 "$G/tests.py" final
        run python3 "$G/tests.py" history; run python3 "$G/foundation_history.py" features
        launch_if_base_v2 ;;
-  foundation) run python3 "$G/frozen.py" check --allow ${allow[@]+"${allow[@]}"}
+  foundation) run python3 "$G/frozen.py" check --unsealed --committed --allow ${allow[@]+"${allow[@]}"}
        run python3 "$G/architecture.py"; run python3 "$G/launch.py" form --kind foundation
        run alint check -c .alint.yml
        linter

@@ -436,13 +436,13 @@ CC="$FAKE_ROOT/claim-checkout"
 mkdir -p "$CC"
 git -C "$CC" init -q -b main
 cp "$W/state.json" "$W/state-before-claim.json"
-if host claim-f -C "$CC" "${REPO[@]}" -e WORKFLOW_ID=claim-f -e ARTIFACTS_DIR="$W/art-claim" bdd-ship/scripts/claim.ts; then
+if host claim-f -C "$CC" "${REPO[@]}" -e WORKFLOW_ID=claim-f -e ARTIFACTS_DIR="$W/art-claim" -i kind=coding .shared/scripts/sprint-claim.ts; then
   fail "bdd-ship claimed the foundation"
 else
   if grep -q "is the foundation sprint, which bdd-foundation builds, not bdd-ship" "$W/claim-f.err"; then pass "bdd-ship's claim refuses the foundation"; else fail "claim-f: $(cat "$W/claim-f.err")"; fi
 fi
 # The run's last node (all_done) then sets the labels: a ticket that is no coding sprint keeps its own.
-if host labels-f -C "$CC" "${REPO[@]}" -e WORKFLOW_ID=claim-f bdd-ship/scripts/labels.ts; then pass "bdd-ship's labels node ends on the foundation"; else fail "labels-f: $(cat "$W/labels-f.err")"; fi
+if host labels-f -C "$CC" "${REPO[@]}" -e WORKFLOW_ID=claim-f -i kind=coding .shared/scripts/sprint-labels.ts; then pass "bdd-ship's labels node ends on the foundation"; else fail "labels-f: $(cat "$W/labels-f.err")"; fi
 judge "$W" "$CC" <<'PY'
 import json, os, sys
 w, cc = sys.argv[1], sys.argv[2]
@@ -574,9 +574,7 @@ choose: {path: complete, features: [], delivered: [home], remaining: [], missing
 publish: {outcome: complete, number: 3, sprint: null, start: []}
 EOF
 dry split-complete bdd-split "$FAKE_ROOT/split-complete.yaml"
-# C5. The placeholder bdd-foundation (plan step 6 builds it) fails at once, saying so.
-printf '{}\n' > "$FAKE_ROOT/foundation.yaml"
-dry foundation bdd-foundation "$FAKE_ROOT/foundation.yaml" --exec-code
+# (bdd-foundation's own graph: fakes/foundation.)
 judge "$FAKE_ROOT" <<'PY'
 import json, os, sys
 r = sys.argv[1]
@@ -622,11 +620,6 @@ if d:
     pub = states(d).get("publish", {})
     ok = d["outcome"] == "failed" and d["completedOutcome"] is None and pub.get("state") == "failed" and "output_format" in pub.get("reason", "")
     print("ok   an outcome outside [ready, foundation] fails publish's schema" if ok else f"FAIL bad outcome accepted: {d['outcome']} {d['completedOutcome']} {pub}")
-d = load("foundation")
-if d:
-    t = states(d).get("not_built", {})
-    ok = d["outcome"] == "failed" and d["completedOutcome"] is None and t.get("state") == "failed"
-    print("ok   the placeholder bdd-foundation fails at once, ending no outcome" if ok else f"FAIL placeholder {d['outcome']} {t}")
 d = load("split-foundation")
 if d:
     print("ok   bdd-split, foundation: packed and filed" if d["completedOutcome"] == "filed" and states(d)["pack"]["state"] == "stubbed" else f"FAIL split foundation {d['completedOutcome']}")

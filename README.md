@@ -22,7 +22,7 @@ code.
 | `bdd-split` | `bdd-requirements` ending `ready`, or a sprint's `bdd-ship` or `bdd-foundation` ending `merged` | the router: files only the next sprint issue (first the foundation, a sprint with no feature; then up to three features a sprint, the first being the first page a visitor sees working, built on it) | `filed`, `complete` |
 | `bdd-sprint-requirements` | the `bdd-split` run that filed the sprint | the architecture this sprint needs with the architect, then its features' requirements with the product owner (none for the foundation), published into the sprint issue | `ready` (a coding sprint), `foundation` |
 | `bdd-ship` | the `bdd-sprint-requirements` run of a coding sprint (`ready`) | requirements committed and frozen, UI tests written and reviewed, code built, mutated (the tests strengthened against what they missed), reviewed and validated, merged | `merged` |
-| `bdd-foundation` | the `bdd-sprint-requirements` run of the foundation (`foundation`) | the foundation's build. **Not built yet**: a placeholder that fails at once, so the bindings can name it | `merged` |
+| `bdd-foundation` | the `bdd-sprint-requirements` run of the foundation (`foundation`) | the foundation's build: the architecture committed first, the running skeleton written by an author loop checked by the launch check and rehearsed on the test environment, the delivery's review and validation, the deploy files sealed, the snapshot, the merge | `merged` |
 | `bdd-validate` | a person | runs the gates on a project's checkout | |
 
 `bdd-requirements-feature` (one child run per feature) and `bdd-architecture` are parts of

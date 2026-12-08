@@ -420,8 +420,77 @@ export interface WorkflowOutputs {
     };
   };
   'bdd-foundation': {
-    not_built: {
+    claim: {
+      readonly number: number;
+      readonly url: string;
+      readonly repo: string;
+      readonly title: string;
+      readonly product: number;
+      readonly features: ReadonlyArray<string>;
+      readonly kind: 'foundation';
+      readonly base: string;
+      readonly deltas: ReadonlyArray<string>;
+      readonly files: ReadonlyArray<string>;
+    };
+    pack: {
+      readonly engineering: string;
+      readonly format: string;
+      readonly standards: string;
+      readonly validate: string;
+      readonly publish: string;
+    };
+    open_pr: {
+      readonly number: number;
+      readonly url: string;
+      readonly opened: boolean;
+    };
+    target: {
+      readonly deploy: boolean;
+    };
+    provision: {
+      readonly ok: boolean;
+      readonly project: Readonly<Record<string, unknown>>;
+      readonly url: string;
+      readonly created: ReadonlyArray<string>;
+      readonly generated: ReadonlyArray<string>;
+      readonly resources: ReadonlyArray<Readonly<Record<string, unknown>>>;
+    };
+    deploy_note: {
+      readonly comment: string;
+      readonly created: number;
+    };
+    write: {
+      readonly summary: string;
+    };
+    check: {
+      readonly verdict: 'pass' | 'repair' | 'stop';
+      readonly stage: string;
+      readonly class: string;
+      readonly reason: string;
+      readonly gates: string;
+    };
+    author_note: {
+      readonly posted: boolean;
+      readonly verdict: string;
+    };
+    start_round: {
+      readonly route: 'deliver';
+    };
+    decide: {
+      readonly done: boolean;
+      readonly ask: boolean;
+      readonly pr: string;
+      readonly report: string;
+    };
+    question: {
+      readonly question: string;
+    };
+    merge: {
       readonly outcome: 'merged';
+      readonly number: number;
+      readonly pr: number;
+      readonly url: string;
+      readonly commit: string;
     };
   };
   'bdd-mutate': {
@@ -610,6 +679,7 @@ export interface WorkflowOutputs {
       readonly product: number;
       readonly features: ReadonlyArray<string>;
       readonly kind: 'coding';
+      readonly base: string;
       readonly deltas: ReadonlyArray<string>;
       readonly files: ReadonlyArray<string>;
     };
@@ -705,6 +775,91 @@ export interface WorkflowOutputs {
       readonly number: number;
       readonly pr: number;
       readonly url: string;
+      readonly commit: string;
+    };
+  };
+  'bdd-snapshot': {
+    target: {
+      readonly head: string;
+      readonly base: string;
+      readonly base_branch: string;
+      readonly pr: number;
+      readonly url: string;
+      readonly repo: string;
+      readonly kind: string;
+      readonly deploy: boolean;
+    };
+    reserve: {
+      readonly ok: boolean;
+      readonly reservation?: Readonly<Record<string, unknown>>;
+    };
+    provision: {
+      readonly ok: boolean;
+      readonly url: string;
+      readonly created: ReadonlyArray<string>;
+    };
+    begin: {
+      readonly attempt: number;
+      readonly head: string;
+      readonly resumed: boolean;
+      readonly max: number;
+    };
+    local: {
+      readonly ok: boolean;
+      readonly url: string;
+      readonly attempt: number;
+      readonly reason: string;
+    };
+    remote: {
+      readonly verdict: 'pass' | 'repair' | 'stop';
+      readonly attempt: number;
+      readonly class: string;
+      readonly reason: string;
+      readonly url: string;
+      readonly files: ReadonlyArray<string>;
+      readonly max: number;
+    };
+    repair: {
+      readonly summary: string;
+    };
+    scope: {
+      readonly ok: boolean;
+      readonly paths: ReadonlyArray<string>;
+      readonly reason: string;
+    };
+    review: {
+      readonly approve: boolean;
+      readonly findings: string;
+    };
+    commit: {
+      readonly ok: boolean;
+      readonly head: string;
+      readonly paths: ReadonlyArray<string>;
+    };
+    cutover: {
+      readonly ok: boolean;
+      readonly remote: string;
+      readonly local: string;
+      readonly tailscale?: string | null;
+      readonly problems: ReadonlyArray<string>;
+    };
+    evidence: {
+      readonly ok: boolean;
+      readonly head: string;
+      readonly base: string;
+      readonly deploy: boolean;
+    };
+    publish: {
+      readonly issue: string;
+      readonly pr: string;
+      readonly head: string;
+    };
+    report: {
+      readonly passed: boolean;
+      readonly head: string;
+      readonly base: string;
+      readonly deploy: boolean;
+      readonly evidence: string;
     };
   };
   'bdd-split': {
@@ -871,7 +1026,16 @@ export const OUTPUT_ENUMS = {
     },
   },
   'bdd-foundation': {
-    not_built: {
+    claim: {
+      kind: ['foundation'],
+    },
+    check: {
+      verdict: ['pass', 'repair', 'stop'],
+    },
+    start_round: {
+      route: ['deliver'],
+    },
+    merge: {
       outcome: ['merged'],
     },
   },
@@ -912,6 +1076,11 @@ export const OUTPUT_ENUMS = {
     },
     merge: {
       outcome: ['merged'],
+    },
+  },
+  'bdd-snapshot': {
+    remote: {
+      verdict: ['pass', 'repair', 'stop'],
     },
   },
   'bdd-split': {

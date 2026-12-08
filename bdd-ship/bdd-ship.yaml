@@ -9,9 +9,10 @@ description: |
   finding still open from the third round on goes to the product owner.
   The pack's delivery (implement, the mutation step, pull request, review and simplify, the
   full validation) builds the code; when it is stuck, one question goes to the product owner or the
-  architect, and the answer is applied at the start of the next round. A script merges
-  only at the head that passed the full validation, not behind the default branch, then
-  closes the sprint. Ends `merged`; a run-ended binding starts bdd-split on the product.
+  architect, and the answer is applied at the start of the next round. The snapshot
+  (bdd-snapshot) keeps the head running here and deploys it to the test environment; a
+  script merges only at the head both serve and that passed the full validation, not behind
+  the default branch, then closes the sprint. Ends `merged`; a run-ended binding starts bdd-split on the product.
 
   Use when: bdd-sprint-requirements ends `ready` on the sprint (a run-ended binding on the
   sprint item), after it gathered the sprint's architecture and requirements.
@@ -35,8 +36,10 @@ model: ['@bdd-writer', large]
 
 nodes:
   - id: claim
-    script: claim
+    script: sprint-claim
     runtime: bun
+    with:
+      kind: "coding"
     output_format:
       type: object
       properties:
@@ -47,9 +50,10 @@ nodes:
         product: { type: integer }
         features: { type: array, items: { type: string } }
         kind: { type: string, enum: [coding] }
+        base: { type: string }
         deltas: { type: array, items: { type: string } }
         files: { type: array, items: { type: string } }
-      required: [number, url, title, repo, product, features, kind, deltas, files]
+      required: [number, url, title, repo, product, features, kind, base, deltas, files]
 
   # Everything this run commits is on GitHub at once (the owner's rule): every commit node
   # pushes right after its commit, by a direct command (.shared/gates/publish.py), and the
@@ -194,10 +198,11 @@ nodes:
   # The sprint's pull request, opened as a draft at its first commit; the delivery continues it.
   - id: open_pr
     depends_on: [commit_requirements]
-    script: open-pr
+    script: sprint-open-pr
     runtime: bun
     with:
       title: $claim.output.title
+      kind: "coding"
       create: "true"
     output_format:
       type: object
@@ -730,10 +735,11 @@ nodes:
   # is still open, before the code starts.
   - id: push_tests
     depends_on: [commit_tests]
-    script: open-pr
+    script: sprint-open-pr
     runtime: bun
     with:
       title: $claim.output.title
+      kind: "coding"
       create: "false"
     output_format:
       type: object
@@ -935,12 +941,26 @@ nodes:
 
               $question.output.question
 
+  # The snapshot (bdd-snapshot): the head the delivery ended with, kept running here and
+  # deployed to the test environment, both serving exactly it, before the merge.
+  - id: snapshot
+    depends_on: [claim, open_pr, build_loop]
+    include: bdd-snapshot
+    with:
+      repo: { from: "$claim.output.repo" }
+      product: { from: "$claim.output.product" }
+      sprint: { from: "$claim.output.number" }
+      pr: { from: "$open_pr.output.number" }
+      kind: "coding"
+
   - id: merge
-    depends_on: [build_loop]
-    script: merge
+    depends_on: [snapshot]
+    script: sprint-merge
     runtime: bun
     with:
       product: "$claim.output.product"
+      pr: "$open_pr.output.number"
+      kind: "coding"
     output_format:
       type: object
       properties:
@@ -948,10 +968,13 @@ nodes:
         number: { type: integer }
         pr: { type: integer }
         url: { type: string }
-      required: [outcome, number, pr, url]
+        commit: { type: string }
+      required: [outcome, number, pr, url, commit]
 
   - id: labels
     depends_on: [merge]
     trigger_rule: all_done
-    script: labels
+    script: sprint-labels
     runtime: bun
+    with:
+      kind: "coding"

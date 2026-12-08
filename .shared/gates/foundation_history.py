@@ -19,6 +19,10 @@
   foundation_history.py base-v2 [--base <ref>]
       Prints yes when the base's docs/architecture/app.yaml is version 2 (a foundation the
       launch check holds), else no.
+  foundation_history.py kind [--base <ref>]
+      Prints `foundation` when the base holds no docs/foundation.json and the tree does (the
+      sprint is a product's foundation), else `coding`: the mode validate.sh takes when it is
+      called with none (a delivery agent's run). The workflows' own calls name the claimed kind.
 
 The base: --base, else $BASE, else the merge base of HEAD with origin/HEAD, origin/main or main.
 Run from the repository root. Prints the problems, one per line; exits 1 when there is any.
@@ -178,13 +182,21 @@ def base_v2(b):
 
 
 def main(argv):
-    if not argv or argv[0] not in ("foundation", "features", "base-v2"):
+    if not argv or argv[0] not in ("foundation", "features", "base-v2", "kind"):
         print(__doc__)
         return 2
     try:
         b = base(argv[1:])
         if argv[0] == "base-v2":
             print("yes" if base_v2(b) else "no")
+            return 0
+        if argv[0] == "kind":
+            at_base = subprocess.run(["git", "cat-file", "-e", f"{b}:docs/foundation.json"], capture_output=True,
+                                     timeout=60).returncode == 0
+            # The committed checkpoint, not a file on disk (an untracked one steers nothing).
+            here = subprocess.run(["git", "cat-file", "-e", "HEAD:docs/foundation.json"], capture_output=True,
+                                  timeout=60).returncode == 0
+            print("foundation" if not at_base and here else "coding")
             return 0
         problems = foundation(b) if argv[0] == "foundation" else features(b)
     except RuntimeError as e:

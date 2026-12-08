@@ -4,28 +4,38 @@
 The frozen set is every file under docs/requirements/ and docs/architecture/, and the named
 files: the lint configuration files docs/architecture/code.yaml names (lint.config), the files
 docs/architecture/app.yaml (version 2) names (its Compose file, the script each lifecycle
-command runs, every file those scripts source, its `helpers`), and, when they are there,
-.alint.yml, docs/foundation.json and docs/deploy.json (once recorded, a later absence is a
-change). The tests are not in it: the code may correct a
+command runs, every file those scripts source, its `helpers`, the deploy section's `files`), and,
+when they are there, .alint.yml, docs/foundation.json and docs/deploy.json (once recorded, a later
+absence is a change). The tests are not in it: the code may correct a
 wrong test, and `tests.py history` holds every change to tests/ after the code started to a
 reason in tests/changes.md (<pack>/.shared/docs/tests-format.md); a change to a frozen file after
 the code started needs its `requirements:` line there too.
 
 Every file of the set is a regular file reached without a link: a link (a file, or a folder on
 the way) is refused, never hashed as its target or its text. A named file that is not there is
-refused too, unless it is named after --allow (a file the foundation writes after its
-architecture, before its seal).
+refused too, unless it is named after --allow, or is unsealed (below).
 
-  frozen.py record [--allow <path>...]   write docs/frozen.json: {path: sha256} of every file
+The unsealed set: what a foundation writes after its architecture and before its seal (the
+bdd-foundation node freeze_deploy): the files app.yaml names but the lint configuration (the
+Compose file, the lifecycle scripts and what they source, the helpers, the deploy files) and
+docs/deploy.json. `record --unsealed` leaves them out of the record (the architecture's commit);
+`check --unsealed` lets one that the record does not hold be added or changed, and holds every
+recorded one as it was. `check --committed` also requires docs/frozen.json to be the one committed
+at HEAD (validate.sh foundation: the author's own uncommitted record counts for nothing). After the seal (a plain `record`) every one is recorded, so `check
+--unsealed` is as strict as `check`.
+
+  frozen.py record [--unsealed] [--allow <path>...]   write docs/frozen.json: {path: sha256} of every file
                                          of the frozen set; refused (nothing written) while a
                                          named file is missing (but an allowed one, left out)
                                          or any file of the set is a link
-  frozen.py check [--allow <path>...]    compare the frozen set with docs/frozen.json and
+  frozen.py check [--unsealed] [--committed] [--allow <path>...]    compare the frozen set with docs/frozen.json and
                                          print every path added, removed or changed; a path
                                          named after --allow may differ (a clarification on
                                          record, the deploy files before the seal); a path
                                          ending in / allows everything below it
   frozen.py paths                        the named files (JSON list), for the history's order
+  frozen.py unsealed                     the unsealed set (JSON list)
+  frozen.py deploy-files                 app.yaml's deploy.files (JSON list)
   frozen.py lint-value command|install|config   a value of code.yaml's lint block, as JSON
 
 Usage: run from the repository root. Prints one line per path that differs; exits 1
@@ -109,11 +119,25 @@ def app_paths(root=".", problems=None):
     return res
 
 
+def deploy_paths(root="."):
+    """The files app.yaml's deploy section names (the deploy files)."""
+    doc = _yaml(os.path.join(root, APP_YAML))
+    return appform.deploy_files(doc) if appform.version(doc) == 2 else []
+
+
+def unsealed(root="."):
+    """What a foundation writes between its architecture and its seal: every file app.yaml names
+    but the lint configuration, and docs/deploy.json."""
+    lint = {clean(p) for p in lint_config(root)}
+    out = [clean(p) for p in [*app_paths(root), *deploy_paths(root)] if clean(p) not in lint]
+    return list(dict.fromkeys(out + ["docs/deploy.json"]))
+
+
 def named(root=".", problems=None):
     """(required, when_there): the named files of the frozen set. A name that is not a path inside
     the repository (absolute, or with '..') is a problem, never read."""
     required = []
-    for p in [*lint_config(root), *app_paths(root, problems)]:
+    for p in [*lint_config(root), *app_paths(root, problems), *deploy_paths(root)]:
         if os.path.isabs(p) or ".." in p.replace(os.sep, "/").split("/") or not p.strip():
             if problems is not None:
                 problems.append(f"{p}: a named file must be a path inside the repository (relative, no '..')")
@@ -151,8 +175,9 @@ def allowed(path, allow):
     return path in allow or any(a.endswith("/") and path.startswith(a) for a in allow)
 
 
-def frozen_set(allow=()):
-    """({path: sha256} of every file of the frozen set as it is on disk now, problems)."""
+def frozen_set(allow=(), skip=()):
+    """({path: sha256} of every file of the frozen set as it is on disk now, problems). A path in
+    `skip` (the unsealed set, for `record --unsealed`) is left out, whether it is there or not."""
     problems, paths = [], set()
     for top in TREES:
         if os.path.islink(top):
@@ -168,11 +193,13 @@ def frozen_set(allow=()):
     for p in req:
         if os.path.lexists(p):
             paths.add(p)
-        elif not allowed(p, allow):
+        elif not allowed(p, allow) and p not in skip:
             problems.append(f"missing {p}: the frozen set names it")
     paths.update(p for p in there if os.path.lexists(p))
     out = {}
     for p in sorted(clean(x) for x in paths):
+        if p in skip:
+            continue
         link = _link_on_way(p)
         if link:
             problems.append(f"{p} is reached through a link ({link}): the frozen set holds no link")
@@ -206,10 +233,18 @@ def write_record(now):
         os.close(dfd)
 
 
+FLAGS = ("--unsealed", "--committed")
+
+
 def _allow_args(args):
+    """({flag given}, the paths after --allow)."""
+    flags = set()
+    while args and args[0] in FLAGS:
+        flags.add(args[0])
+        args = args[1:]
     if args and args[0] != "--allow":
         raise ValueError
-    return {clean(a) + ("/" if a.endswith("/") else "") for a in args[1:]}
+    return flags, {clean(a) + ("/" if a.endswith("/") else "") for a in args[1:]}
 
 
 def main():
@@ -226,9 +261,15 @@ def main():
         if args == ["paths"]:
             print(json.dumps(sorted(extra_paths())))
             return 0
+        if args == ["unsealed"]:
+            print(json.dumps(unsealed()))
+            return 0
+        if args == ["deploy-files"]:
+            print(json.dumps(deploy_paths()))
+            return 0
         if args[:1] == ["record"]:
-            allow = _allow_args(args[1:])
-            now, problems = frozen_set(allow)
+            flags, allow = _allow_args(args[1:])
+            now, problems = frozen_set(allow, skip=set(unsealed()) if "--unsealed" in flags else ())
             if problems:
                 for line in problems:
                     print(line)
@@ -239,7 +280,8 @@ def main():
             return 0
         if args[:1] != ["check"]:
             raise ValueError
-        allow = _allow_args(args[1:])
+        flags, allow = _allow_args(args[1:])
+        loose = "--unsealed" in flags
     except ValueError:
         print(__doc__)
         return 2
@@ -251,8 +293,17 @@ def main():
     except ValueError as e:
         print(f"{RECORD} is not JSON: {e}")
         return 1
-    now, problems = frozen_set(allow)
-    let = []
+    if "--committed" in flags:
+        # The record is the committed one: a record rewritten in the working tree (by the code it
+        # holds to account) would let a changed file through with its new hash.
+        import subprocess
+        p = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "show", f"HEAD:{RECORD}"], capture_output=True, timeout=60)
+        if p.returncode or p.stdout != open(RECORD, "rb").read():
+            print(f"{RECORD} differs from the committed record (or none is committed): the record is written only by the pack's commit nodes")
+            return 1
+    free = {p for p in unsealed() if p not in old} if loose else set()
+    now, problems = frozen_set(allow, skip=free)
+    let = [f"unsealed {p}" for p in sorted(free) if os.path.lexists(p)]
     for p in sorted(set(old) | set(now)):
         what = "added" if p not in old else "removed" if p not in now else "changed" if old[p] != now[p] else None
         if what:

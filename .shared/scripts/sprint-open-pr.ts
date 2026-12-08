@@ -2,26 +2,46 @@
  * Open the sprint's pull request at its first commit (the owner's rule: everything committed is
  * on GitHub at once, and the pull request shows it from the start). Pushes HEAD to the
  * checkout's branch (every commit node already pushed through publish.py; this proves it landed)
- * and opens a draft pull request from that branch, unless an open one already has it. The delivery continues that pull request: publish-pr reuses an open pull
- * request with the same head, and takes it out of draft when the delivery is ready.
+ * and opens a draft pull request from that branch, unless an open one already has it. The
+ * delivery continues that pull request: publish-pr reuses an open pull request with the same
+ * head, and takes it out of draft when the delivery is ready. `kind` (input) words the body for
+ * a coding sprint or the foundation; `create: false` only proves the pull request is still open.
  */
 
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { artifactsDir, emit, input, refuse } from 'archon:script';
-import { createPr, findOpenPrByHead, upsertComment } from '../../.shared/pr.ts';
-import { runBase } from '../../.shared/remote.ts';
-import { pushHead } from '../../.shared/push.ts';
+import { createPr, findOpenPrByHead, upsertComment } from '../pr.ts';
+import { runBase } from '../remote.ts';
+import { pushHead } from '../push.ts';
 import { thisIssue } from '../../.bdd/tickets.ts';
 
 const PR_MARKER = '<!-- bdd:sprint-pr -->';
 
 function git(...args: string[]): string {
-  return execFileSync('git', args, { encoding: 'utf8' }).trim();
+  return execFileSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], { encoding: 'utf8' }).trim();
 }
 
+const STEPS = {
+  coding: [
+    '1. `requirements:` the sprint\'s architecture and its features\' requirements, frozen in `docs/frozen.json`.',
+    '2. `tests:` the UI tests of the requirements\' examples, failing first.',
+    '3. The code, delivered round by round; this pull request is a draft until the delivery is ready.',
+    '4. Before the merge, the snapshot: this commit kept running here and deployed to the test environment.',
+  ],
+  foundation: [
+    '1. `architecture:` the product\'s architecture, frozen in `docs/frozen.json`, and `docs/foundation.json`.',
+    '2. `foundation:` the running skeleton: every service in Docker, the framework installed, the deploy files,',
+    '   checked by the launch check and rehearsed on the test environment.',
+    '3. The delivery\'s review and full validation, round by round; this pull request is a draft until it is ready.',
+    '4. `seal:` the deploy files and `docs/deploy.json` frozen; then the snapshot, then the merge.',
+  ],
+} as const;
+
 function main(): void {
+  const kind = input('kind').trim();
+  if (kind !== 'coding' && kind !== 'foundation') throw new Error(`kind must be coding or foundation, not ${JSON.stringify(kind)}`);
   const sprint = thisIssue();
   const branch = git('branch', '--show-current');
   if (branch === '') throw new Error('the checkout is on no branch: there is nothing to open a pull request from');
@@ -41,9 +61,7 @@ function main(): void {
     '',
     'Built by the bdd pack, commit by commit on this branch, each pushed as it is made:',
     '',
-    '1. `requirements:` the sprint\'s architecture and its features\' requirements, frozen in `docs/frozen.json`.',
-    '2. `tests:` the UI tests of the requirements\' examples, failing first.',
-    '3. The code, delivered round by round; this pull request is a draft until the delivery is ready.',
+    ...STEPS[kind],
     '',
   ].join('\n');
   const bodyPath = join(artifactsDir(), 'sprint-pr-body.md');
@@ -66,7 +84,7 @@ function main(): void {
       upsertComment({ kind: 'issue', ref: sprint }, PR_MARKER, note);
       break;
     } catch (error) {
-      console.error(`open-pr: naming ${pr.url} on the sprint issue failed (attempt ${attempt}): ${error instanceof Error ? error.message : String(error)}`);
+      console.error(`sprint-open-pr: naming ${pr.url} on the sprint issue failed (attempt ${attempt}): ${error instanceof Error ? error.message : String(error)}`);
     }
   }
   emit({ number: pr.number, url: pr.url, opened: true });
@@ -75,5 +93,5 @@ function main(): void {
 try {
   main();
 } catch (error) {
-  refuse(`bdd-ship open-pr: ${error instanceof Error ? error.message : String(error)}`);
+  refuse(`sprint-open-pr: ${error instanceof Error ? error.message : String(error)}`);
 }

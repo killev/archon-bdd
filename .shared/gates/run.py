@@ -393,6 +393,13 @@ def profile(writable, readable_env_roots, allow_docker, protected=()):
     # The checkout's own .env (a product's local settings) is readable; others are not.
     lines.append("(allow file-read* " + " ".join(f"(subpath {_q(os.path.realpath(r))})" for r in readable_env_roots) + ")")
     lines.append("(deny file-read* " + " ".join(f"(subpath {_q(d)})" for d in denied[:9]) + ")")
+    # A kept copy of a product (.shared/deploy/live.py) lies under ~/.bdd-pack/live/<product>/: its
+    # own tree is readable to its commands, nothing else under ~/.bdd-pack (the deploy token).
+    live = os.path.join(home, ".bdd-pack", "live") + os.sep
+    kept = [os.path.realpath(r) for r in readable_env_roots if (os.path.realpath(r) + os.sep).startswith(live)
+            and os.path.realpath(r).count(os.sep) > live.count(os.sep)]
+    if kept:
+        lines.append("(allow file-read* " + " ".join(f"(subpath {_q(r)})" for r in kept) + ")")
     if not allow_docker:
         lines.append('(deny network-outbound (remote unix-socket (path-regex #"docker")))')
         lines.append('(deny file-read* (regex #"docker\\.sock$"))')
