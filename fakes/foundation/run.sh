@@ -1,17 +1,13 @@
-# The foundation sprint's own build (plan step 6), inside fakes/run's wall. Four parts:
+# The foundation sprint's own build (plan step 6), inside fakes/run's wall. Three parts (the dry
+# runs of both ships' graphs moved to fakes/ships with v4's ships):
 #   A. the shared sprint scripts on a foundation ticket and a coding one, through the fake host
 #      (backed by real refs): the claim of each kind refuses the other, refuses a run holding the
 #      deploy token; the labels leave another kind's ticket alone; the draft pull request opens
 #      from the pushed branch; the fake host refuses what GitHub's adapter refuses;
-#   B. the seal: the frozen set without the foundation's unsealed files until freeze_deploy, the
+#   B. the seal: the frozen set without the foundation's unsealed files until the seal, the
 #      deploy files named by the architecture, validate.sh's mode when none is given;
 #   C. the author's check (author_check.py) with a stand-in validation: a failing gate is for the
 #      author's next round, a missing credential stops;
-#   D. Archon's own dry run (the pinned binary, a home of its own) of bdd-foundation-ship and bdd-sprint-ship
-#      on a copy of the pack whose agent nodes are bash nodes (no provider is installed here; the
-#      graph routes the same): the foundation's path to `merged` with and without a deploy
-#      target, a stopped snapshot and a spent author loop never merge, bdd-sprint-ship's snapshot before
-#      its merge.
 H="$FAKES/lib/host.sh"
 fails=0
 pass() { echo "ok   $*"; }
@@ -49,19 +45,6 @@ import { publish } from '$PACK/.bdd/tickets.ts';
 const spec = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 emit(publish({ repo: { host: 'github.com', path: 'acme/shop' }, number: spec.number }, spec.sections, { progress: ['requirements'] }));
 EOF
-python3 - "$F" <<'PY'
-import json, sys
-f = sys.argv[1]
-json.dump({"number": 4, "sections": [
-    {"kind": "file", "path": "docs/architecture/app.yaml", "content": "version: 2\napp: {}\n"},
-    {"kind": "file", "path": ".alint.yml", "content": "rules: []\n"},
-    {"kind": "delta", "path": "docs/requirements/plan/features.yaml", "content": "features: []\n"}]}, open(f"{f}/spec4.json", "w"))
-json.dump({"number": 6, "sections": [
-    {"kind": "file", "path": "docs/requirements/home.yaml", "content": "feature: home\n"}]}, open(f"{f}/spec6.json", "w"))
-PY
-for n in 4 6; do
-  FAKE_FORGE_LOG="$F/publish.log" "$H" -C "$F" "$F/publish.ts" "$F/spec$n.json" > "$F/publish$n.out" 2> "$F/publish$n.err" || fail "publish $n: $(cat "$F/publish$n.err")"
-done
 C="$FAKE_ROOT/checkout"
 git init -q -b main "$C"
 git -C "$C" remote add origin https://github.com/acme/shop.git
@@ -69,6 +52,24 @@ git -C "$C" config "url.$F/shop.git.insteadOf" https://github.com/acme/shop.git
 printf '# shop\n' > "$C/README.md"; gitc -C "$C" add -A; gitc -C "$C" commit -qm base; gitc -C "$C" push -q origin main
 gitc -C "$C" switch -q -c foundation
 BASE="$(git -C "$C" rev-parse HEAD)"
+# The tickets as a requirements workflow publishes them (v4): whole files and the sprint order
+# (C4) at docs/order.yaml, gathered against the checkout's base.
+python3 - "$F" "$BASE" <<'PY'
+import hashlib, json, sys
+f, base = sys.argv[1], sys.argv[2]
+files = {"docs/architecture/app.yaml": "version: 2\napp: {}\n", ".alint.yml": "rules: []\n",
+         "docs/requirements/plan/features.yaml": "features: []\n"}
+order = {"order": 1, "revision": 1, "sprint": 4, "product": 1, "kind": "foundation", "features": [], "base": base,
+         "files": [{"path": p, "sha256": hashlib.sha256(c.encode()).hexdigest()} for p, c in files.items()],
+         "done": "foundation", "review": [], "operator": []}
+json.dump({"number": 4, "sections": [{"kind": "file", "path": p, "content": c} for p, c in files.items()]
+           + [{"kind": "file", "path": "docs/order.yaml", "content": json.dumps(order)}]}, open(f"{f}/spec4.json", "w"))
+json.dump({"number": 6, "sections": [
+    {"kind": "file", "path": "docs/requirements/home.yaml", "content": "feature: home\n"}]}, open(f"{f}/spec6.json", "w"))
+PY
+for n in 4 6; do
+  FAKE_FORGE_LOG="$F/publish.log" "$H" -C "$F" "$F/publish.ts" "$F/spec$n.json" > "$F/publish$n.out" 2> "$F/publish$n.err" || fail "publish $n: $(cat "$F/publish$n.err")"
+done
 host() {  # host <name> <run> <script> [host.sh args]: out/err/log in $F/<name>.*
   local name="$1" run="$2" script="$3"; shift 3
   mkdir -p "$F/art-$name"
@@ -82,8 +83,9 @@ if host claim-f run-f .shared/scripts/sprint-claim.ts -i kind=foundation; then
 import json, os, sys
 out, base, c = json.load(open(sys.argv[1])), sys.argv[2], sys.argv[3]
 ok = out["kind"] == "foundation" and out["features"] == [] and out["base"] == base and out["product"] == 1 \
-    and os.path.isfile(os.path.join(c, "docs/architecture/app.yaml")) and out["deltas"] == ["docs/requirements/plan/features.yaml"]
-print("ok   sprint-claim (foundation) claims the foundation: no feature, the base it branches from, its files" if ok else f"FAIL claim {out}")
+    and os.path.isfile(os.path.join(c, "docs/architecture/app.yaml")) and os.path.isfile(os.path.join(c, "docs/requirements/plan/features.yaml")) \
+    and out["order"] == "docs/order.yaml" and out["revision"] == 1 and out["unseal"] == [] and out["mutate"] == ""
+print("ok   taking the order (foundation): no feature, the base it branches from, its files whole, the order checked" if ok else f"FAIL claim {out}")
 PY
 else fail "claim foundation: $(cat "$F/claim-f.err")"; fi
 host claim-fc run-f-coding .shared/scripts/sprint-claim.ts -i kind=coding && fail "the coding claim took the foundation" || {
@@ -181,7 +183,7 @@ printf 'changed\n' >> "$T/docs/foundation.json"
 out="$(fz check --unsealed)" && fail "check --unsealed let docs/foundation.json change" || pass "docs/foundation.json stays frozen before the seal"
 gitc -C "$T" checkout -q -- . 2>/dev/null || true
 printf '{"base": "x", "kind": "foundation"}\n' > "$T/docs/foundation.json"
-out="$(fz record)" && pass "the seal (freeze_deploy): a full record once every file is there" || fail "seal: $out"
+out="$(fz record)" && pass "the seal: a full record once every file is there" || fail "seal: $out"
 printf 'y\n' >> "$T/vercel.json"
 out="$(fz check --unsealed)" && fail "after the seal a deploy file changed unnoticed" || { echo "$out" | grep -q "changed vercel.json" && pass "after the seal, check --unsealed is strict: a changed deploy file is named" || fail "after seal: $out"; }
 printf 'x\n' > "$T/vercel.json"
@@ -239,113 +241,6 @@ sed -i '' '/^deploy:/,$d' "$T/docs/architecture/app.yaml"
 out="$(ac)" && rc=0 || rc=$?
 [ "$rc" = 0 ] && echo "$out" | grep -q '"verdict": "pass"' && pass "no deploy target: the gates alone decide" || fail "nodeploy: rc $rc $out"
 
-# =============================================================================================
-# D. Archon's dry run of the graphs.
-A="$FAKE_WORKSHOP/.archon-home/bin/archon-0.18.0"
-if [[ ! -x "$A" ]]; then fail "no pinned Archon at $A"; echo "== $fails failed"; exit 1; fi
-export ARCHON_HOME="$FAKE_ROOT/archon-home"; mkdir -p "$ARCHON_HOME"
-NA="$FAKE_ROOT/pack-no-agents"
-python3 "$FAKES/lib/no-agents.py" "$PACK" "$NA"
-R="$FAKE_ROOT/project"; git init -q -b main "$R"; gitc -C "$R" commit -q --allow-empty -m base
-dry() {  # dry <name> <workflow> <stubs file>: the JSON trace in $FAKE_ROOT/<name>.json
-  (cd "$R" && "$A" workflow run "$2" --cwd "$R" --workflow-source "$NA" --dry-run --stubs "$3" --default-stubs --json) \
-    > "$FAKE_ROOT/$1.json" 2> "$FAKE_ROOT/$1.err" || true
-}
-S0="$FAKE_ROOT/stubs-pass.yaml"
-cat > "$S0" <<'EOF'
-claim: {number: 4, url: "https://github.com/acme/shop/issues/4", repo: github.com/acme/shop, title: Foundation, product: 1, features: [], kind: foundation, base: "1111111111111111111111111111111111111111", deltas: [], files: [a]}
-pack: {engineering: e, format: f, standards: s, validate: v, publish: p}
-dcheck: pass
-target: {deploy: true}
-check: {verdict: pass, stage: rehearsal, class: "", reason: "", gates: "== all gates pass"}
-author_note: {posted: false, verdict: pass}
-build__continues: {pull_request: null}
-round: {done: true, ready: true, reason: delivered, pr_url: "https://github.com/acme/shop/pull/5", prior_report: "", contract_left: null, summary: s}
-decide: {done: true, ask: false, pr: "5", report: "{}"}
-snapshot__target: {head: "2222222222222222222222222222222222222222", base: "1111111111111111111111111111111111111111", base_branch: main, pr: 5, url: u, repo: github.com/acme/shop, kind: foundation, deploy: true}
-remote: {verdict: pass, attempt: 1, class: "", reason: "", url: u, files: [vercel.json], max: 3}
-snapshot__report: {passed: true, head: "2222222222222222222222222222222222222222", base: "1111111111111111111111111111111111111111", deploy: true, evidence: "{}"}
-merge: {outcome: merged, number: 4, pr: 5, url: u, commit: "3333333333333333333333333333333333333333"}
-labels: {open: false, labels: []}
-EOF
-dry f-pass bdd-foundation-ship "$S0"
-sed -e 's/^target: {deploy: true}/target: {deploy: false}/' -e 's/kind: foundation, deploy: true}/kind: foundation, deploy: false}/' "$S0" > "$FAKE_ROOT/stubs-nodeploy.yaml"
-dry f-nodeploy bdd-foundation-ship "$FAKE_ROOT/stubs-nodeploy.yaml"
-# A stopped snapshot: its report fails (here an answer outside its schema), so nothing merges.
-sed -e 's/^snapshot__report: .*/snapshot__report: {passed: "no"}/' "$S0" > "$FAKE_ROOT/stubs-stop.yaml"
-dry f-stop bdd-foundation-ship "$FAKE_ROOT/stubs-stop.yaml"
-cat > "$FAKE_ROOT/stubs-ship.yaml" <<'EOF'
-claim: {number: 6, url: "https://github.com/acme/shop/issues/6", repo: github.com/acme/shop, title: Home, product: 1, features: [home], kind: coding, base: "1111111111111111111111111111111111111111", deltas: [], files: [a]}
-pack: {engineering: e, tests_format: t, validate: v, publish: p}
-fit: {fits: true, route: deliver}
-dcheck: pass
-open_pr: {number: 7, url: u, opened: true}
-check_tests: pass
-open_findings: {open_count: 0, ask: false, asked: "", features: ""}
-source_fails: {count: 0, ids: "", lines: ""}
-review_tests: {reviewed: true, not_reviewed_reason: "", findings: []}
-push_tests: {number: 7, url: u, opened: false}
-build__continues: {pull_request: null}
-round: {done: true, ready: true, reason: delivered, pr_url: "https://github.com/acme/shop/pull/7", prior_report: "", contract_left: null, summary: s}
-decide: {done: true, ask: false, pr: "7", report: "{}"}
-snapshot__target: {head: "2222222222222222222222222222222222222222", base: "1111111111111111111111111111111111111111", base_branch: main, pr: 7, url: u, repo: github.com/acme/shop, kind: coding, deploy: true}
-remote: {verdict: pass, attempt: 1, class: "", reason: "", url: u, files: [vercel.json], max: 3}
-snapshot__report: {passed: true, head: "2222222222222222222222222222222222222222", base: "1111111111111111111111111111111111111111", deploy: true, evidence: "{}"}
-merge: {outcome: merged, number: 6, pr: 7, url: u, commit: "3333333333333333333333333333333333333333"}
-labels: {open: false, labels: []}
-owner_answer: {answer: ""}
-build_answer: {answer: ""}
-EOF
-dry ship bdd-sprint-ship "$FAKE_ROOT/stubs-ship.yaml"
-judge "$FAKE_ROOT" <<'PY'
-import json, os, sys
-r = sys.argv[1]
-def load(name):
-    try:
-        return json.JSONDecoder().raw_decode(open(os.path.join(r, name + ".json")).read().lstrip())[0]
-    except ValueError:
-        print(f"FAIL {name}: no trace: {open(os.path.join(r, name + '.err')).read()[-600:]}")
-        return None
-def states(d):
-    out = {}
-    for t in d.get("trace", []):
-        out.setdefault(t["nodeId"], []).append(t["state"])
-    return out
-def order(d):
-    return [t["nodeId"] for t in d.get("trace", []) if t["state"] in ("stubbed", "completed")]
-def ran(s, n):
-    return any(x in ("stubbed", "completed") for x in s.get(n, []))
-d = load("f-pass")
-if d:
-    s, o = states(d), order(d)
-    print("ok   bdd-foundation-ship reaches `merged`" if d["outcome"] == "completed" and d["completedOutcome"] == "merged" else f"FAIL f-pass {d['outcome']} {d.get('completedOutcome')} {d.get('nodeFailures')}")
-    seq = ["claim", "forms", "commit_architecture", "open_pr", "provision", "deploy_note", "write", "check", "commit_foundation",
-           "decide", "freeze_deploy", "snapshot__target", "snapshot__reserve", "snapshot__provision", "begin", "local", "remote",
-           "snapshot__cutover", "snapshot__evidence", "snapshot__publish", "snapshot__report", "merge", "labels"]
-    idx = [o.index(n) if n in o else -1 for n in seq]
-    print("ok   in order: claim, forms, the architecture's commit, the draft, provision, author, the foundation's commit, delivery, the seal, the snapshot, merge, labels"
-          if -1 not in idx and idx == sorted(idx) else f"FAIL order {list(zip(seq, idx))}")
-    skipped = [n for n in ("repair", "scope", "review", "commit") if ran(s, n)]
-    print("ok   no repair on a passing attempt" if not skipped else f"FAIL repair path ran {skipped}")
-d = load("f-nodeploy")
-if d:
-    s = states(d)
-    ok = d["completedOutcome"] == "merged" and not ran(s, "provision") and not ran(s, "deploy_note") and ran(s, "write") \
-        and not ran(s, "snapshot__provision") and not ran(s, "begin") and not ran(s, "snapshot__cutover") and ran(s, "snapshot__evidence")
-    print("ok   no deploy target: no provision, no attempts, no cutover; the author, the evidence and the merge still run" if ok else f"FAIL nodeploy {d.get('completedOutcome')} {s}")
-d = load("f-stop")
-if d:
-    s = states(d)
-    ok = d["outcome"] == "failed" and "failed" in s.get("snapshot__report", []) and not ran(s, "merge") and ran(s, "labels")
-    print("ok   a snapshot whose report fails (it stopped): no merge; the labels still run" if ok else f"FAIL stop {d['outcome']} { {k: s.get(k) for k in ('snapshot__report', 'merge', 'labels')} }")
-d = load("ship")
-if d:
-    o = order(d)
-    ok = d["completedOutcome"] == "merged" and "snapshot__report" in o and "merge" in o and o.index("snapshot__report") < o.index("merge") \
-        and o.index("decide") < o.index("snapshot__target")
-    print("ok   bdd-sprint-ship: the delivery, then the snapshot, then the merge" if ok else f"FAIL ship {d['outcome']} {d.get('completedOutcome')} {d.get('nodeFailures')}")
-PY
-
 # The loops' ends (a dry run without code does not run them): each loop ends only on a pass.
 judge "$PACK" <<'PY'
 import subprocess, sys, yaml
@@ -353,8 +248,7 @@ pack = sys.argv[1]
 def until(path, group):
     doc = yaml.safe_load(open(f"{pack}/{path}"))
     return next(n for n in doc["nodes"] if n["id"] == group)["loop_group"]["until_bash"]
-cases = [("bdd-foundation-ship/bdd-foundation.yaml", "author", "$check.output.verdict"),
-         ("bdd-snapshot/bdd-snapshot.yaml", "attempts", "$remote.output.verdict")]
+cases = [("bdd-snapshot/bdd-snapshot.yaml", "attempts", "$remote.output.verdict")]
 for path, group, ref in cases:
     body = until(path, group)
     got = {v: subprocess.run(["bash", "-c", body.replace(ref, f"'{v}'")]).returncode == 0 for v in ("pass", "repair", "stop")}

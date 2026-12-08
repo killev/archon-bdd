@@ -1,24 +1,23 @@
 name: bdd-foundation-ship
 description: |
   The bdd package's build of the foundation sprint, a product's first, with no feature: the
-  architecture the sprint carries, applied and committed first, then the running skeleton
-  every feature is built on: every service the architecture names in Docker, a standard
-  framework install in an empty configuration, the lifecycle scripts, the deploy files.
+  running skeleton every feature is built on (every service the architecture names in Docker, a
+  standard framework install in an empty configuration, the lifecycle scripts, the deploy files),
+  from the sprint order its requirements workflow published (C4).
 
-  claim (the foundation only) → apply (the ticket's deltas into docs/) → forms → the
-  architecture committed (docs/foundation.json written, the frozen set recorded but for what
-  the foundation writes before its seal) → the draft pull request → provision (the test
-  environment, read back first) → author, at most three rounds: an agent writes the
-  foundation, a script checks it (the launch check and every gate; then a rehearsal on the
-  test environment through the pack's provider operations), and the next round reads what
-  failed → the foundation committed → the delivery's rounds (review, simplify, the full
-  validation) → seal (the deploy files and docs/deploy.json frozen) → the snapshot (the kept
-  copy and the test environment serve the sealed head) → merge. Ends `merged`; a run-ended
-  binding starts bdd-split on the product.
+  The same steps as bdd-sprint-ship, each either doing its job or saying "none" (design,
+  section 4): take the order (whole, a foundation, this sprint's own, on a base whose order files
+  did not move) → commit and freeze its files and docs/foundation.json → the draft pull request →
+  base check: none (a foundation has no base) → provision (the test environment, when the
+  architecture names one; docs/deploy.json committed) → tests: none (a foundation has no
+  examples) → bdd-deliver (the rounds of write, check, review, ask) → seal (the deploy files and
+  the lifecycle scripts, which this sprint wrote, frozen) → the snapshot (the kept copy and the
+  test environment serve the sealed head) → merge. Ends `merged`; a run-ended binding starts
+  bdd-split on the product.
 
-  Use when: bdd-sprint-requirements ends `foundation` on the sprint (a run-ended binding on
-  the sprint item).
-  NOT for: a coding sprint (bdd-sprint-ship builds those; the claim refuses one).
+  Use when: bdd-foundation-requirements ends `ready` on the sprint (a run-ended binding on the
+  sprint item).
+  NOT for: a feature sprint (bdd-sprint-ship builds those; taking the order refuses one).
 
 inputs:
   number:
@@ -36,9 +35,12 @@ returns: { node: merge, outcome: outcome, ends: [merged] }
 model: ['@bdd-writer', large]
 
 nodes:
-  - id: claim
+  # 1. The order (C4), from the sprint ticket into the checkout, checked whole: a foundation, this
+  #    sprint's own, every file as hashed, on a base whose order files did not move.
+  - id: take
     script: sprint-claim
     runtime: bun
+    display: { label: "Take the order" }
     with:
       kind: "foundation"
     output_format:
@@ -50,95 +52,29 @@ nodes:
         title: { type: string }
         product: { type: integer }
         features: { type: array, items: { type: string } }
+        feature_list: { type: string }
         kind: { type: string, enum: [foundation] }
         base: { type: string }
-        deltas: { type: array, items: { type: string } }
-        files: { type: array, items: { type: string } }
-      required: [number, url, title, repo, product, features, kind, base, deltas, files]
+        order: { type: string }
+        revision: { type: integer }
+        unseal: { type: array, items: { type: string } }
+        mutate: { type: string }
+      required: [number, url, repo, title, product, features, feature_list, kind, base, order, revision, unseal, mutate]
 
-  # The bdd pack's files as absolute paths of this run, for the text that goes through an
-  # include's `with:` (where $PACK_DIR would name the included block's pack).
-  - id: pack
+  # 2. The order's files committed and frozen first (the foundation's history requires the
+  #    architecture before any implementation): docs/foundation.json, the frozen set recorded but
+  #    for the files the foundation writes before its seal; pushed at once. Run again, it commits
+  #    nothing twice.
+  - id: freeze
+    depends_on: [take]
+    display: { label: "Commit and freeze the order" }
     bash: |
       set -euo pipefail
-      python3 -I -c 'import json, sys; d = sys.argv[1]; print(json.dumps({
-          "engineering": d + "/.shared/docs/engineering.md", "format": d + "/.shared/docs/architecture-format.md",
-          "standards": d + "/.shared/docs/architecture-standards.md",
-          "validate": d + "/.shared/gates/validate.sh", "publish": d + "/.shared/gates/publish.py"}))' "$PACK_DIR"
-    output_format:
-      type: object
-      properties:
-        engineering: { type: string }
-        format: { type: string }
-        standards: { type: string }
-        validate: { type: string }
-        publish: { type: string }
-      required: [engineering, format, standards, validate, publish]
-
-  # The ticket's deltas merged into the default branch's files: an agent merges, delta.py
-  # checks. A file the ticket carries whole was written by the claim (over a tracked file too:
-  # the change shows in the pull request and is reviewed there).
-  - id: apply
-    depends_on: [claim, pack]
-    loop_group:
-      max_iterations: 3
-      on_exhausted: fail
-      until_bash: |
-        set -euo pipefail
-        out=$dcheck.output
-        [ "$out" = pass ]
-      nodes:
-        - id: dcheck
-          bash: |
-            set -euo pipefail
-            here="$PWD"
-            if [ ! -d "$ARTIFACTS_DIR/delta" ]; then echo pass; exit 0; fi
-            out=""
-            while IFS= read -r -d '' d; do
-              d="${d#./}"
-              base="$ARTIFACTS_DIR/base/$d"; [ -f "$base" ] || base="$ARTIFACTS_DIR/none/$d"
-              r="$(cd "$ARTIFACTS_DIR/delta" && python3 "$PACK_DIR/.shared/gates/delta.py" "$base" "$d" "$here/$d" 2>&1)" || out="$out
-            == $d (the delta is $ARTIFACTS_DIR/delta/$d)
-            $r"
-            done < <(cd "$ARTIFACTS_DIR/delta" && find . -type f -print0)
-            if [ -z "$out" ]; then echo pass; else printf '%s\n' "$out"; fi
-        - id: dmerge
-          depends_on: [dcheck]
-          when: "$dcheck.output != 'pass'"
-          model: ['@bdd-merger', medium]
-          prompt: |
-            Merge each delta below into its file in this checkout. A delta has the shape
-            of the file it changes and carries only what is added or changed: a mapping
-            merges key by key; a list of mappings that each have an `id` merges by id (an
-            entry whose id is there merges into it, a new one is added); anything else
-            replaces what the file has; a top-level `remove: [ids]` removes those entries
-            wherever they are. When the file does not exist, it is the delta without
-            `remove`. Keep the file's comments, order and formatting everywhere the delta
-            does not reach. Change nothing else, and no other file. Do not commit.
-
-            What `$PACK_DIR/.shared/gates/delta.py` reports for each delta not merged yet:
-
-            $dcheck.output
-
-  - id: forms
-    depends_on: [apply]
-    bash: |
-      set -euo pipefail
-      python3 "$PACK_DIR/.shared/gates/architecture.py"
-      python3 "$PACK_DIR/.shared/gates/launch.py" form --kind foundation
-
-  # The architecture first (the foundation's history requires it before any implementation):
-  # docs/foundation.json, the frozen set recorded but for the files the foundation writes before
-  # its seal, committed and pushed at once. Run again, it commits nothing twice.
-  - id: commit_architecture
-    depends_on: [forms]
-    bash: |
-      set -euo pipefail
-      product=$claim.output.product
-      sprint=$claim.output.number
-      base=$claim.output.base
-      repo=$claim.output.repo
-      title=$claim.output.title
+      product=$take.output.product
+      sprint=$take.output.number
+      base=$take.output.base
+      repo=$take.output.repo
+      title=$take.output.title
       printf '{\n  "base": "%s",\n  "kind": "foundation",\n  "product": %s,\n  "sprint": %s,\n  "version": 1\n}\n' \
         "$base" "$product" "$sprint" > docs/foundation.json.tmp
       mv docs/foundation.json.tmp docs/foundation.json
@@ -146,14 +82,21 @@ nodes:
       python3 "$PACK_DIR/.shared/gates/frozen.py" record --unsealed
       git -c core.hooksPath=/dev/null add -- docs/frozen.json
       python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" commit --staged \
-        -m "architecture: $title" -m "The foundation's architecture, frozen in docs/frozen.json; docs/foundation.json."
+        -m "architecture: $title" -m "The sprint order and the foundation's architecture, frozen in docs/frozen.json; docs/foundation.json." >&2
+      python3 -I -c 'import json, sys; print(json.dumps({"head": sys.argv[1]}))' "$(git rev-parse HEAD)"
+    output_format:
+      type: object
+      properties:
+        head: { type: string }
+      required: [head]
 
+  # 3. The draft pull request, at the first commit.
   - id: open_pr
-    depends_on: [commit_architecture]
+    depends_on: [freeze]
     script: sprint-open-pr
     runtime: bun
     with:
-      title: $claim.output.title
+      title: $take.output.title
       kind: "foundation"
       create: "true"
     output_format:
@@ -164,46 +107,46 @@ nodes:
         opened: { type: boolean }
       required: [number, url, opened]
 
-  # The test environment, when the architecture names one: read back first (the ledger, the ids
-  # docs/deploy.json records), only what is missing created; its ids and address into
-  # docs/deploy.json (committed with the foundation). A deterministic node, never retried.
-  - id: target
+  # 4. The base check: none. A foundation has no base to stand on.
+  - id: base_check
     depends_on: [open_pr]
+    display: { label: "Base check: none" }
     bash: |
       set -euo pipefail
-      files="$(python3 "$PACK_DIR/.shared/gates/frozen.py" deploy-files)"
-      if [ "$files" = "[]" ]; then echo '{"deploy": false}'; else echo '{"deploy": true}'; fi
+      echo '{"checked": false, "why": "a foundation has no base to stand on"}'
     output_format:
       type: object
       properties:
-        deploy: { type: boolean }
-      required: [deploy]
+        checked: { type: boolean }
+        why: { type: string }
+      required: [checked, why]
 
+  # 5. The test environment, when the architecture names one: read back first, only what is
+  #    missing created; docs/deploy.json committed. A deterministic step, never retried.
   - id: provision
-    depends_on: [target]
-    when: "$target.output.deploy == 'true'"
+    depends_on: [take, base_check]
+    display: { label: "Provision the test environment" }
     bash: |
       set -euo pipefail
-      repo=$claim.output.repo
-      python3 "$PACK_DIR/.shared/deploy/vercel.py" provision --repo "$repo" --phase provision
+      repo=$take.output.repo
+      base=$take.output.base
+      python3 "$PACK_DIR/.shared/deploy/ship_provision.py" --kind foundation --base "$base" --repo "$repo"
     output_format:
       type: object
       properties:
-        ok: { type: boolean }
-        project: { type: object }
-        url: { type: string }
-        created: { type: array, items: { type: string } }
-        generated: { type: array, items: { type: string } }
-        resources: { type: array, items: { type: object } }
-      required: [ok, project, url, created, generated, resources]
+        provisioned: { type: boolean }
+        reason: { type: string }
+        detail: { type: string }
+      required: [provisioned, reason, detail]
 
   - id: deploy_note
     depends_on: [provision]
+    when: "$provision.output.provisioned == 'true'"
     script: deploy-note
     runtime: bun
     with:
-      provision: "$provision.output"
-      product: "$claim.output.product"
+      provision: "$provision.output.detail"
+      product: "$take.output.product"
     output_format:
       type: object
       properties:
@@ -211,291 +154,73 @@ nodes:
         created: { type: integer }
       required: [comment, created]
 
-  # The foundation itself: an agent writes it (files only), a script checks it, the next round
-  # reads what failed. The author never deploys: the check rehearses on the test environment
-  # through the pack's provider operations, on the exported working tree.
-  - id: author
-    depends_on: [target, provision, deploy_note]
+  # 6. The tests: none. A foundation has no examples.
+  - id: tests
+    depends_on: [provision, deploy_note]
     trigger_rule: none_failed_min_one_success
-    loop_group:
-      max_iterations: 3
-      on_exhausted: fail
-      until_bash: |
-        set -euo pipefail
-        v=$check.output.verdict
-        [ "$v" = pass ]
-      nodes:
-        - id: write
-          retry: { max_attempts: 1, on_error: transient }
-          output_format:
-            type: object
-            required: [summary]
-            properties:
-              summary: { type: string }
-          prompt: |
-            Write the foundation of the product of sprint $claim.output.url
-            ("$claim.output.title"): its first sprint, with no feature. Its contract is the
-            architecture committed in this checkout (`docs/architecture/`, `.alint.yml`, the
-            linter's configuration `docs/architecture/code.yaml` names), frozen in
-            docs/frozen.json: change none of it (when a check fails only on a frozen file or a
-            file the pack writes, such as the linter reporting docs/ or .alint.yml, the frozen
-            architecture is at fault: say so in your report and stop; no change of yours can
-            pass it). Read $pack.output.format,
-            $pack.output.standards and $pack.output.engineering first.
-
-            Build exactly what `docs/architecture/app.yaml` (version 2) names:
-            - every service of `app.services` in the Compose file `app.compose`, each with
-              `restart: unless-stopped`, only the web service publishing its port, on
-              127.0.0.1 and chosen by Docker (`127.0.0.1::<port>`), every name from `$NAME`;
-            - the framework the architecture chose, installed as its standard install in an
-              empty configuration (no feature, no page of the product's own), answering the
-              probes' markers, with `ready` and `revision` (`$BDD_REVISION`, given to the build
-              only, built into the image) as the format says;
-            - the lifecycle scripts `build`, `start` (detached, exits 0), `stop` (the only
-              teardown), `reset`, `dirty`, `fingerprint`, each a bash script in the repository;
-              every `docker compose` call in them names `-p "$NAME" -f "$COMPOSE_FILE" -f
-              "$BDD_COMPOSE_OVERRIDE"` (the gates' override: a service started without it fails
-              the launch check);
-            - when app.yaml has `deploy`: exactly the files `deploy.files` names (the
-              provider's configuration, the seed endpoint at `deploy.seed.endpoint` that loads
-              the committed content and answers JSON `{"loaded": <how many>}`, the revision the
-              deployment answers from `BDD_REVISION`), and nothing that holds a secret: the
-              secrets' values live with the provider, by `deploy.secret_names`.
-            docs/deploy.json is written by the pack's provision step: never write or change it.
-
-            Check your work with `bash $pack.output.validate foundation` and read what it
-            prints (the launch check starts the app in Docker twice and stops it). Never run a
-            deploy or a provider command, never read ~/.bdd-pack or any credential, never call
-            the network beyond installing packages: the check after you rehearses on the test
-            environment itself. Do not commit: the pack commits when the check passes. Write no
-            feature requirement and no test (only `tests/changes.md` may exist under tests/).
-
-            On a later round, what the check said of the last round (its gates, then the
-            rehearsal on the test environment):
-
-            $LOOP_PREV.check.output
-
-            Fix exactly what it names. Reply with `summary`: what you wrote or changed.
-
-        - id: check
-          depends_on: [write]
-          bash: |
-            set -euo pipefail
-            repo=$claim.output.repo
-            pr=$open_pr.output.number
-            base=$claim.output.base
-            python3 "$PACK_DIR/.shared/deploy/author_check.py" --repo "$repo" --pr "$pr" --base "$base" \
-              --out "$ARTIFACTS_DIR/author-check.json"
-          output_format:
-            type: object
-            properties:
-              verdict: { type: string, enum: [pass, repair, stop] }
-              stage: { type: string }
-              class: { type: string }
-              reason: { type: string }
-              gates: { type: string }
-            required: [verdict, stage, class, reason, gates]
-
-  # The reason the author loop stopped, on the sprint issue (nothing when it passed).
-  - id: author_note
-    depends_on: [author]
-    trigger_rule: all_done
-    script: author-note
-    runtime: bun
+    display: { label: "Tests: none" }
+    bash: |
+      set -euo pipefail
+      python3 -I -c 'import json, sys; print(json.dumps({"outcome": "none", "head": sys.argv[1], "summary": "a foundation has no examples"}))' "$(git rev-parse HEAD)"
     output_format:
       type: object
       properties:
-        posted: { type: boolean }
-        verdict: { type: string }
-      required: [posted, verdict]
+        outcome: { type: string, enum: [none] }
+        head: { type: string }
+        summary: { type: string }
+      required: [outcome, head, summary]
 
-  - id: commit_foundation
-    depends_on: [author]
+  # 7. The delivery: rounds of write, check, review and ask, until the pull request is ready.
+  - id: deliver
+    depends_on: [take, open_pr, tests]
+    include: bdd-deliver
+    with:
+      order: "$take.output.order"
+      repo: "$take.output.repo"
+      pull_request: "$open_pr.output.number"
+      since: "$tests.output.head"
+      mutate: "$take.output.mutate"
+
+  # 8. The seal: from here the deploy files, the lifecycle scripts and docs/deploy.json are frozen
+  #    like the architecture (a later change needs its `requirements:` line in tests/changes.md).
+  - id: seal
+    depends_on: [take, deliver]
+    display: { label: "Seal the deploy files" }
     bash: |
       set -euo pipefail
-      repo=$claim.output.repo
-      title=$claim.output.title
-      git -c core.hooksPath=/dev/null add -A -- .
-      python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" commit --staged \
-        -m "foundation: $title" -m "The running skeleton: the services, the framework, the lifecycle scripts, the deploy files; checked by the launch check and rehearsed on the test environment."
-
-  # The delivery's rounds on the pull request (review, simplify, the full validation). Its
-  # route and work order are given here: a foundation has no triage verdict. When it is stuck,
-  # one question goes to the architect; the answer is applied and committed at the start of the
-  # next round.
-  - id: build_loop
-    depends_on: [commit_foundation]
-    loop_group:
-      max_iterations: 5
-      on_exhausted: fail
-      until_bash: |
-        set -euo pipefail
-        done=$decide.output.done
-        [ "$done" = true ]
-      nodes:
-        # Every round starts here (a node that always runs, for the joins below). A foundation
-        # has no triage: its route is delivery, named here.
-        - id: start_round
-          bash: |
-            set -euo pipefail
-            echo '{"route": "deliver"}'
-          output_format:
-            type: object
-            properties:
-              route: { type: string, enum: [deliver] }
-            required: [route]
-
-        - id: apply_answer
-          depends_on: [start_round]
-          when: "$LOOP_PREV.decide.output.ask == 'true'"
-          prompt: |
-            The architect answered a question the delivery of the foundation raised. The
-            question:
-
-            $LOOP_PREV.question.output.question
-
-            The answer:
-
-            $LOOP_PREV.ask_person.output.text
-
-            Apply it to `docs/architecture/` and `.alint.yml`, exactly as the answer says, in
-            their format ($pack.output.format), quoting the answer. Change no other file.
-            `python3 $PACK_DIR/.shared/gates/architecture.py` and `python3
-            $PACK_DIR/.shared/gates/launch.py form --kind foundation` must pass. Do not commit.
-
-        - id: commit_answer
-          depends_on: [apply_answer]
-          bash: |
-            set -euo pipefail
-            repo=$claim.output.repo
-            python3 "$PACK_DIR/.shared/gates/architecture.py"
-            python3 "$PACK_DIR/.shared/gates/launch.py" form --kind foundation
-            python3 "$PACK_DIR/.shared/gates/frozen.py" record --unsealed
-            python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" commit \
-              -m "architecture: the architect's answer" -- docs .alint.yml
-
-        - id: build
-          depends_on: [start_round, commit_answer]
-          trigger_rule: none_failed_min_one_success
-          include: archon-build
-          with:
-            route: "$start_round.output.route"
-            work: >-
-              Deliver the foundation of the sprint issue $claim.output.url
-              ("$claim.output.title"): a product's first sprint, with no feature. Its contract
-              is the architecture committed in this checkout (docs/architecture/, .alint.yml,
-              the linter's configuration), frozen in docs/frozen.json: change none of it. The
-              foundation is already written and committed (the services in Docker, the
-              framework's standard install, the lifecycle scripts, the deploy files), checked
-              by the launch check and rehearsed on the test environment: review it, correct
-              what the review finds, and keep every decision. Write no feature requirement and
-              no test. Never deploy, never read ~/.bdd-pack or any credential;
-              docs/deploy.json is the pack's own. Commit through `python3 $pack.output.publish
-              --repo $claim.output.repo commit -m "<what changed>" -- <the paths you changed>`:
-              it commits and pushes at once; a merge is started with `git merge --no-commit
-              --no-ff` and finished through `python3 $pack.output.publish --repo
-              $claim.output.repo commit --staged -m "<merge message>"`. Never amend, rebase or
-              reset a commit. $pack.output.engineering says how; done is `bash
-              $pack.output.validate foundation --base $claim.output.base` passing at the head.
-              When a decision cannot be met as written, stop and say which and why: the
-              architect decides.
-            pull_request: "$LOOP_PREV.decide.output.pr"
-            mutate: ""
-
-        - id: decide
-          depends_on: [build]
-          bash: |
-            set -euo pipefail
-            r=$build.output
-            printf '%s' "$r" > "$ARTIFACTS_DIR/build-report.json"
-            python3 -I - "$ARTIFACTS_DIR" <<'PY'
-            import json, re, sys
-            art = sys.argv[1]
-            r = json.load(open(f"{art}/build-report.json"))
-            m = re.search(r"/pull/(\d+)", r.get("pr_url") or "")
-            pr = m.group(1) if m else ""
-            if pr:
-                open(f"{art}/pr", "w").write(pr)
-            reason = r.get("reason") or ""
-            PERSON = {"implement_blocked", "replan", "ask", "blocked", "needs_contract", "refuted", "not_rooted", "split", "no_action"}
-            if r.get("delivered"):
-                out = {"done": True, "ask": False}
-            elif reason == "round_cap":
-                out = {"done": False, "ask": False}
-            elif reason in PERSON:
-                out = {"done": False, "ask": True}
-            else:
-                sys.exit(f"the delivery stopped for a technical reason ({reason or 'none given'}), not a question for a person: {r.get('summary', '')}")
-            print(json.dumps({**out, "pr": pr, "report": json.dumps(r)}))
-            PY
-          output_format:
-            type: object
-            properties:
-              done: { type: boolean }
-              ask: { type: boolean }
-              pr: { type: string }
-              report: { type: string }
-            required: [done, ask, pr, report]
-
-        - id: question
-          depends_on: [decide]
-          when: "$decide.output.ask == 'true'"
-          mutates_checkout: false
-          output_format:
-            type: object
-            required: [question]
-            properties:
-              question: { type: string }
-          prompt: |
-            The delivery of the foundation stopped without delivering. Its report:
-
-            $decide.output.report
-
-            Turn it into one question for the architect: say what is in conflict, quoting
-            the decision of `docs/architecture/`, and recommend an answer. Read only this
-            checkout's `docs/` and the report. Change no file.
-
-        - id: ask_person
-          depends_on: [question]
-          when: "$decide.output.ask == 'true'"
-          wait:
-            form: message
-            attention: |
-              The delivery of $claim.output.title (the foundation) is stuck. A question for
-              the architect:
-
-              $question.output.question
-
-  # The seal: from here the deploy files, the lifecycle scripts and docs/deploy.json are frozen
-  # like the architecture (a later change needs its `requirements:` line in tests/changes.md).
-  - id: freeze_deploy
-    depends_on: [build_loop]
-    bash: |
-      set -euo pipefail
-      repo=$claim.output.repo
+      repo=$take.output.repo
       python3 "$PACK_DIR/.shared/gates/frozen.py" record
       paths="docs/frozen.json"
       [ -f docs/deploy.json ] && paths="$paths docs/deploy.json"
       # shellcheck disable=SC2086  # the paths are words on purpose
       python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" commit \
-        -m "seal: the foundation's deploy files" -m "The lifecycle scripts, the deploy files and docs/deploy.json frozen in docs/frozen.json." -- $paths
+        -m "seal: the foundation's deploy files" -m "The lifecycle scripts, the deploy files and docs/deploy.json frozen in docs/frozen.json." -- $paths >&2
+      echo '{"sealed": true, "why": "the deploy files and the lifecycle scripts this sprint wrote"}'
+    output_format:
+      type: object
+      properties:
+        sealed: { type: boolean }
+        why: { type: string }
+      required: [sealed, why]
 
+  # 9. The snapshot: the sealed head kept running here and deployed to the test environment.
   - id: snapshot
-    depends_on: [claim, open_pr, freeze_deploy]
+    depends_on: [take, open_pr, seal]
     include: bdd-snapshot
     with:
-      repo: { from: "$claim.output.repo" }
-      product: { from: "$claim.output.product" }
-      sprint: { from: "$claim.output.number" }
+      repo: { from: "$take.output.repo" }
+      product: { from: "$take.output.product" }
+      sprint: { from: "$take.output.number" }
       pr: { from: "$open_pr.output.number" }
       kind: "foundation"
 
+  # 10. The merge, only at the head both copies serve and the full validation passed.
   - id: merge
     depends_on: [snapshot]
     script: sprint-merge
     runtime: bun
     with:
-      product: "$claim.output.product"
+      product: "$take.output.product"
       pr: "$open_pr.output.number"
       kind: "foundation"
     output_format:

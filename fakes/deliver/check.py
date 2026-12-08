@@ -78,7 +78,11 @@ def script(name, cwd, artifacts, at=None, **inputs):
     env["PACK_DIR"] = PACK
     commit = at or git(cwd, "rev-parse", "HEAD")
     env["ARCHON_NODE_EXECUTION"] = json.dumps({"attempt": {"checkoutStart": {"kind": "git", "commit": commit}}})
-    p = subprocess.run([BUN, "--preload", PRELOAD, os.path.join(SCRIPTS, f"{name}.ts")], cwd=cwd, env=env,
+    # The amendment's scripts are shared with bdd-tests (.shared/scripts/amend-<name>.ts).
+    path = os.path.join(SCRIPTS, f"{name}.ts")
+    if not os.path.isfile(path):
+        path = os.path.join(PACK, ".shared", "scripts", f"amend-{name}.ts")
+    p = subprocess.run([BUN, "--preload", PRELOAD, path], cwd=cwd, env=env,
                        capture_output=True, text=True, timeout=120)
     try:
         out = json.loads(p.stdout.strip().splitlines()[-1]) if p.returncode == 0 else None
@@ -208,7 +212,7 @@ check(rc == 0 and out["round"] == 3 and out["amend"] is True and out["dir"].ends
       "start: a round after a question begins with the amendment", (rc, out, err))
 
 rec = dict(answer="Q1: keep A1, but say one or two.", questions="**Q1** (for the architect; A1): one?",
-           asks=json.dumps([{"role": "architect", "ids": ["A1"], "question": "one?"}]), kind="foundation", features="", round="3")
+           asks=json.dumps([{"role": "architect", "ids": ["A1"], "question": "one?"}]), kind="foundation", features="", round="3", stage="deliver")
 rc, out1, err = script("record", repo, A, **rec)
 rc2, out2, err2 = script("record", repo, A, **rec)
 log = open(os.path.join(repo, "docs/architecture/architecture.owner.md")).read()
@@ -293,7 +297,7 @@ state = {"repos": [{"host": "github.com", "path": "acme/shop", "default_branch":
          "items": [{"key": "issue-7", "projectKey": "acme/shop", "runs": ["fake-run"]}]}
 json.dump(state, open(os.path.join(FH, "state.json"), "w"))
 p = subprocess.run(["bash", os.path.join(FAKES, "lib", "host.sh"), "-C", repo, "-i", "paths=docs/order.yaml",
-                    "-i", "repo_host=github.com", "-i", "repo_path=acme/shop", "bdd-deliver/scripts/save.ts"],
+                    "-i", "repo_host=github.com", "-i", "repo_path=acme/shop", ".shared/scripts/amend-save.ts"],
                    env=dict(GITENV, FAKE_FORGE_STATE=os.path.join(FH, "state.json")), capture_output=True, text=True, timeout=120)
 after = json.load(open(os.path.join(FH, "state.json")))["repos"][0]["issues"][0]["body"]
 saved = json.loads(after.split("~~~~json\n", 1)[1].split("\n~~~~", 1)[0]) if "~~~~json" in after else {}

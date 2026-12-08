@@ -106,24 +106,25 @@ def walk(o):
             if r: return r
 body = walk(doc)
 # Archon single-quotes a small node output it substitutes into bash (variables.md, "Shell quoting").
-print(body.replace("$PACK_DIR", sys.argv[3]).replace("$claim.output.title", "'Sprint fake'")
-      .replace("$claim.output.repo", "'file:" + sys.argv[4] + "'"))
+repo = "'file:" + sys.argv[4] + "'"
+print(body.replace("$PACK_DIR", sys.argv[3]).replace("$take.output.title", "'Sprint fake'").replace("$INPUTS.features", "'Sprint fake'")
+      .replace("$take.output.repo", repo).replace("$INPUTS.repo", repo))
 PY
 }
 mkdir -p docs/requirements docs/architecture && echo "x: 1" > docs/requirements/f.yaml
-node_bash "$PACK/bdd-ship/bdd-ship.yaml" commit_requirements > "$W/commit_requirements.sh"
+node_bash "$PACK/bdd-sprint-ship/bdd-sprint-ship.yaml" freeze > "$W/commit_requirements.sh"
 out="$(bash "$W/commit_requirements.sh" 2>&1)" && rc=0 || rc=$?
 [ "$rc" = 0 ] && [ "$(there)" = "$(git rev-parse HEAD)" ] && git log -1 --format=%s | grep -q '^requirements: Sprint fake' \
-  && pass "commit_requirements commits and pushes" || fail "commit_requirements: exit $rc: $out"
+  && pass "freeze (the order committed and frozen) commits and pushes" || fail "freeze: exit $rc: $out"
 out="$(bash "$W/commit_requirements.sh" 2>&1)" && rc=0 || rc=$?
-[ "$rc" = 0 ] && echo "$out" | grep -q 'nothing to commit' && pass "commit_requirements run again commits nothing" || fail "commit_requirements again: exit $rc: $out"
+[ "$rc" = 0 ] && echo "$out" | grep -q 'nothing to commit' && pass "freeze run again commits nothing" || fail "freeze again: exit $rc: $out"
 mkdir -p tests && echo 'test' > tests/a.spec.ts
-node_bash "$PACK/bdd-ship/bdd-ship.yaml" commit_tests > "$W/commit_tests.sh"
+node_bash "$PACK/bdd-tests/bdd-tests.yaml" commit_tests > "$W/commit_tests.sh"
 out="$(bash "$W/commit_tests.sh" 2>&1)" && rc=0 || rc=$?
 [ "$rc" = 0 ] && [ "$(there)" = "$(git rev-parse HEAD)" ] && git log -1 --format=%s | grep -q '^tests: Sprint fake' \
   && pass "commit_tests commits and pushes" || fail "commit_tests: exit $rc: $out"
 echo e > docs/e.txt; git add docs/e.txt; gitc commit -q -m "the implementer forgot to push"
-node_bash "$PACK/deliver/archon-deliver.yaml" published > "$W/published.sh"
+node_bash "$PACK/bdd-deliver/bdd-deliver.yaml" published > "$W/published.sh"
 out="$(bash "$W/published.sh" 2>&1)" && rc=0 || rc=$?
 [ "$rc" = 0 ] && [ "$(there)" = "$(git rev-parse HEAD)" ] && echo "$out" | grep -q 'left commits unpushed' \
   && pass "published finds the implementer's unpushed commit and pushes it" || fail "published: exit $rc: $out"

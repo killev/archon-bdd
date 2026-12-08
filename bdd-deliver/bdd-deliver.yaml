@@ -92,10 +92,11 @@ nodes:
         - id: record
           depends_on: [start]
           when: "$start.output.amend == 'true'"
-          script: record
+          script: amend-record
           runtime: bun
           display: { label: "Record the answer" }
           with:
+            stage: "deliver"
             answer: "$LOOP_PREV.ask.output.text"
             questions: "$LOOP_PREV.round.output.questions"
             asks: "$LOOP_PREV.round.output.asks"
@@ -194,7 +195,7 @@ nodes:
         - id: save
           depends_on: [reorder]
           when: "$reorder.output.amended == 'true'"
-          script: save
+          script: amend-save
           runtime: bun
           display: { label: "Save the amendment" }
           with:

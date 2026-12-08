@@ -21,6 +21,15 @@ gates and judged by no one again.
       Refused (exit 1, nothing written) when the run deleted a file of the base, left a file that
       is no regular file, or the kind and the features do not agree.
 
+  order.py take --sprint <n> --product <n> --kind foundation|coding [--feature <id>]...
+      A ship's first step, after the ticket is unpacked: docs/order.yaml is this sprint's own
+      (sprint, product, kind, features, done), every hashed file is the one the order hashed,
+      every `unseal` entry names a sealed file, and the base rule holds (the default branch may
+      have moved since the order's base, but not under a file of the order). Prints JSON
+      {base, head, revision, unseal, files}; exits 1 naming every problem.
+  order.py unseals
+      JSON list: the paths docs/order.yaml lists as `unseal` (the ship seals them again).
+
 A sealed file (the lifecycle scripts, the Compose file, the deploy files: `frozen.py unsealed`)
 that this sprint's data needs changed is named in docs/architecture/interview/unseal.yaml by the
 architecture interview, with the decision that needs it; the order lists it under `files` as
@@ -232,6 +241,88 @@ def write(argv):
     return 0
 
 
+def read_order():
+    """docs/order.yaml as the ticket carried it, or an exit naming why it is no order."""
+    if not os.path.isfile(ORDER_PATH) or os.path.islink(ORDER_PATH):
+        raise SystemExit(f"order.py: the sprint ticket carries no {ORDER_PATH}")
+    try:
+        doc = yaml.safe_load(open(ORDER_PATH))
+    except yaml.YAMLError as e:
+        raise SystemExit(f"order.py: {ORDER_PATH} is not YAML: {e}")
+    if not isinstance(doc, dict) or not isinstance(doc.get("files"), list):
+        raise SystemExit(f"order.py: {ORDER_PATH} is no sprint order (no list of files)")
+    return doc
+
+
+def unseal_paths(doc):
+    return [f["path"] for f in doc["files"] if isinstance(f, dict) and "unseal" in f and isinstance(f.get("path"), str)]
+
+
+def take(argv):
+    """The ship's first step: the order the ticket carried, checked whole before anything is committed."""
+    opts, features = {}, []
+    it = iter(argv)
+    for a in it:
+        if a == "--feature":
+            features.append(next(it, ""))
+        elif a in ("--sprint", "--product", "--kind"):
+            opts[a] = next(it, "")
+        else:
+            return fail(f"order.py take: unknown argument {a!r}")
+    kind = opts.get("--kind")
+    if kind not in ("foundation", "coding") or not opts.get("--sprint", "").isdigit() or not opts.get("--product", "").isdigit():
+        return fail("order.py take: --sprint <n> --product <n> --kind foundation|coding [--feature <id>]...")
+    doc = read_order()
+    problems = []
+    want = {"order": 1, "sprint": int(opts["--sprint"]), "product": int(opts["--product"]), "kind": kind,
+            "features": features, "done": "foundation" if kind == "foundation" else "all"}
+    for key, value in want.items():
+        if doc.get(key) != value:
+            problems.append(f"`{key}` is {doc.get(key)!r}, not this sprint's {value!r}")
+    revision = doc.get("revision")
+    if not isinstance(revision, int) or revision < 1:
+        problems.append(f"`revision` is {revision!r}, not a number from 1")
+    base = str(doc.get("base") or "")
+    if len(base) != 40 or subprocess.run(["git", "cat-file", "-e", f"{base}^{{commit}}"], capture_output=True).returncode != 0:
+        problems.append(f"`base` {base!r} is no commit of this repository")
+        base = ""
+    seal = sealed()
+    paths = []
+    for entry in doc["files"]:
+        path = entry.get("path") if isinstance(entry, dict) else None
+        if not isinstance(path, str) or not path or path.startswith("/") or ".." in path.split("/"):
+            problems.append(f"a file entry {entry!r} names no path in the repository")
+            continue
+        paths.append(path)
+        if "sha256" in entry:
+            if not os.path.isfile(path) or os.path.islink(path):
+                problems.append(f"{path}: the order lists it and the ticket did not carry it")
+            elif sha256(path) != entry["sha256"]:
+                problems.append(f"{path}: not the file the order hashed (the ticket carries another)")
+        elif "unseal" in entry:
+            if not isinstance(entry["unseal"], str) or not entry["unseal"].strip():
+                problems.append(f"{path}: an `unseal` entry names the decision that needs it")
+            if path not in seal:
+                problems.append(f"{path}: `unseal` names no sealed file of this product")
+        else:
+            problems.append(f"{path}: an entry is hashed (`sha256`) or unsealed (`unseal`)")
+    # The base rule (plan, step 8): the order was gathered against `base`; the default branch may
+    # have moved since, but not under any file of the order.
+    head = git("rev-parse", "HEAD").strip()
+    if base and head != base:
+        if subprocess.run(["git", "merge-base", "--is-ancestor", base, head], capture_output=True).returncode != 0:
+            problems.append(f"the order's base {base[:12]} is not in the history of this checkout's {head[:12]}")
+        else:
+            moved = [p for p in git("diff", "--name-only", base, head, "--", *paths).split("\n") if p] if paths else []
+            if moved:
+                problems.append("the default branch changed files of the order after it was gathered: "
+                                + ", ".join(moved) + "; gather the sprint's requirements again")
+    if problems:
+        return fail(f"order.py take: {ORDER_PATH} of sprint {opts['--sprint']} is refused:\n- " + "\n- ".join(problems))
+    print(json.dumps({"base": base, "head": head, "revision": revision, "unseal": unseal_paths(doc), "files": len(paths)}))
+    return 0
+
+
 def fail(msg):
     print(msg, file=sys.stderr)
     return 1
@@ -255,6 +346,11 @@ def main(argv):
         return 0
     if cmd == "write":
         return write(rest)
+    if cmd == "take":
+        return take(rest)
+    if cmd == "unseals":
+        print(json.dumps(unseal_paths(read_order())))
+        return 0
     return fail(f"order.py: unknown command {cmd!r}")
 
 

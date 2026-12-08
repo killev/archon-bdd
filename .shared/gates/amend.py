@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The amendment (C6, plan R7): what an answer during a delivery changed, checked and written into
-the sprint order, by script. bdd-deliver runs it after the answer was logged and applied, before
-the order and the changed files are saved into the ticket and committed.
+the sprint order, by script. bdd-deliver and bdd-tests run it after the answer was logged and
+applied, before the order and the changed files are saved into the ticket and committed.
 
   amend.py check --kind foundation|coding --round <n> [--keep <file>]
       Checks what the working tree changed against HEAD (the last commit, before the answer):
@@ -15,6 +15,11 @@ the order and the changed files are saved into the ticket and committed.
       outside those, or a failing gate, is found. With --keep, the reopened ids are added to that
       JSON list, where they wait until a review has read them (bdd-deliver's round script takes
       them out): a resumed round and a round whose validation fails lose none.
+  amend.py check|order ... --stage tests
+      The same in bdd-tests, before any code: the tests under tests/ are the writer's work in
+      progress, not the answer's: they are neither checked nor carried here (the tests' own commit
+      carries them); the gate is the requirements' and the architecture's form only, and no
+      `requirements:` line is written (a change before the code needs none).
   amend.py order --round <n>
       Writes docs/order.yaml again from the order committed at HEAD: `revision` one above HEAD's,
       every hashed file hashed again, the answer logs and any new file of the requirements or the
@@ -94,13 +99,27 @@ def allowed(path, order, kind):
     return kind == "coding" and path.startswith("tests/")
 
 
+def stage_of(argv):
+    stage = argv[argv.index("--stage") + 1] if "--stage" in argv else "deliver"
+    if stage not in ("deliver", "tests"):
+        raise SystemExit(f"amend.py: --stage is deliver or tests, not {stage!r}")
+    return stage
+
+
+def answer_paths(stage):
+    """What the answer changed: in bdd-tests the tests in progress are the writer's, not the answer's."""
+    return [p for p in changed_paths() if not (stage == "tests" and p.startswith("tests/"))]
+
+
 def run_gate(cmd):
     p = subprocess.run(cmd, capture_output=True, text=True)
     return p.returncode, (p.stdout + p.stderr)[-4000:]
 
 
-def gates(kind):
-    if kind == "foundation":
+def gates(kind, stage="deliver"):
+    if stage == "tests":
+        cmds = [["bash", os.path.join(GATES, "validate.sh"), "requirements"]]
+    elif kind == "foundation":
         cmds = [[sys.executable, "-B", os.path.join(GATES, "architecture.py")],
                 [sys.executable, "-B", os.path.join(GATES, "launch.py"), "form", "--kind", "foundation"]]
     else:
@@ -129,11 +148,15 @@ def check(argv):
     if kind not in ("foundation", "coding") or not n.isdigit():
         print("amend.py check: --kind foundation|coding --round <n>", file=sys.stderr)
         return 2
+    stage = stage_of(argv)
     order = committed_order()
     if order.get("kind") != kind:
         print(f"amend.py check: the order is a {order.get('kind')} sprint, not {kind}", file=sys.stderr)
         return 1
-    changed = changed_paths()
+    if stage == "tests" and kind != "coding":
+        print("amend.py check: bdd-tests amends a feature sprint only", file=sys.stderr)
+        return 1
+    changed = answer_paths(stage)
     code = sorted(set(changed) & unsealed(order))
     if code:
         print("amend.py check: the answer was applied to " + ", ".join(code) + ", which the order lists as `unseal`: "
@@ -143,7 +166,7 @@ def check(argv):
     if outside:
         print("amend.py check: the answer was applied outside the order's files: " + ", ".join(outside), file=sys.stderr)
         return 1
-    if kind == "coding":
+    if kind == "coding" and stage == "deliver":
         reqs = [p for p in changed if p.startswith("docs/") and not is_log(p) and p not in (ORDER, FROZEN)]
         if reqs:
             line = changes_line(n, reqs)
@@ -152,7 +175,7 @@ def check(argv):
                 os.makedirs("tests", exist_ok=True)
                 with open(CHANGES, "a") as f:
                     f.write(("" if text == "" or text.endswith("\n") else "\n") + line + "\n")
-    problems = gates(kind)
+    problems = gates(kind, stage)
     if problems:
         print("\n\n".join(problems), file=sys.stderr)
         return 1
@@ -169,7 +192,7 @@ def check(argv):
         with open(keep + ".tmp", "w") as f:
             json.dump(sorted(set(held) | set(reopened)), f)
         os.replace(keep + ".tmp", keep)
-    print(json.dumps({"changed": changed_paths(), "reopened": reopened}))
+    print(json.dumps({"changed": answer_paths(stage), "reopened": reopened}))
     return 0
 
 
@@ -178,8 +201,9 @@ def write_order(argv):
     if not n.isdigit():
         print("amend.py order: --round <n>", file=sys.stderr)
         return 2
+    stage = stage_of(argv)
     head = committed_order()
-    changed = [p for p in changed_paths() if p != ORDER]
+    changed = [p for p in answer_paths(stage) if p != ORDER]
     if not [p for p in changed if p != FROZEN]:
         print(json.dumps({"amended": False, "revision": int(head.get("revision") or 1), "reopened": [], "paths": [],
                           "paths_text": ""}))

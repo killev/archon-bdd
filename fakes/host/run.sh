@@ -71,8 +71,10 @@ specs = {
     9: [{"kind": "file", "path": "../x", "text": "escaped\n"}],
 }
 for n, sections in specs.items():
+    # #8 and #9 are published as a requirements workflow publishes (so their paths are what is refused).
+    options = {} if n == 7 else {"complete": True, "progress": ["requirements"]}
     with open(os.path.join(w, f"spec{n}.json"), "w") as f:
-        json.dump({"repo": repo, "number": n, "sections": sections}, f)
+        json.dump({"repo": repo, "number": n, "sections": sections, "options": options}, f)
 with open(os.path.join(w, "expect7.json"), "w") as f:
     json.dump({"docs/requirements/cart.yaml": specs[7][0]["text"],
                "tests/e2e/big.txt": big, "assets/logo.bin:b64": base64.b64encode(binary).decode(),
@@ -128,10 +130,40 @@ snapshot() {  # every file under the folder with its sha256, sorted
   (cd "$1" && find . -type f -print0 | sort -z | xargs -0 shasum -a 256)
 }
 
-# 2. claim on #7 (the run is on item issue-7): files into the checkout, a delta under artifacts.
+# 2. Taking the order on #7 (the run is on item issue-7). The ticket as published in 1 (a delta,
+#    no order, no published requirements) is refused, writing nothing; the ticket as a requirements
+#    workflow publishes it (whole files and docs/order.yaml) is taken: files into the checkout.
+snapshot "$C" > "$W/checkout-before7.sums"
+if FAKE_FORGE_LOG="$W/claim7old.log" "$H" -C "$C" -e WORKFLOW_ID=run-claim-7 -e ARTIFACTS_DIR="$W/art7old" \
+  -i kind=coding .shared/scripts/sprint-claim.ts > "$W/claim7old.out" 2> "$W/claim7old.err"; then
+  fail "a ticket with no published order was taken"
+else
+  snapshot "$C" > "$W/checkout-after7.sums"
+  grep -q "carries no published order yet" "$W/claim7old.err" && cmp -s "$W/checkout-before7.sums" "$W/checkout-after7.sums" \
+    && pass "a ticket with no published order (a delta, no requirements stage) is refused, writing nothing" || fail "claim7old: $(cat "$W/claim7old.err")"
+fi
+python3 - "$W" "$(git -C "$C" rev-parse HEAD)" <<'PY'
+import base64, hashlib, json, os, sys
+w, head = sys.argv[1], sys.argv[2]
+spec = json.load(open(os.path.join(w, "spec7.json")))
+want = json.load(open(os.path.join(w, "expect7.json")))
+sections = [s for s in spec["sections"] if s["kind"] != "delta"]
+sections.append({"kind": "file", "path": "docs/requirements/home.yaml", "text": "feature: home\nscenarios:\n  - the cart badge\n"})
+def data(s):
+    return base64.b64decode(s["base64"]) if "base64" in s else s["text"].encode()
+order = {"order": 1, "revision": 1, "sprint": 7, "product": 3, "kind": "coding", "features": ["cart", "checkout"], "base": head,
+         "files": [{"path": s["path"], "sha256": hashlib.sha256(data(s)).hexdigest()} for s in sections],
+         "done": "all", "review": [], "operator": []}
+sections.append({"kind": "file", "path": "docs/order.yaml", "text": json.dumps(order)})
+spec.update(sections=sections, options={"complete": True, "progress": ["requirements"]})
+json.dump(spec, open(os.path.join(w, "spec7.json"), "w"))
+want["docs/requirements/home.yaml"] = sections[-2]["text"]
+json.dump(want, open(os.path.join(w, "expect7.json"), "w"))
+PY
+publish "$W" 7 || fail "publish the order of #7: $(cat "$W/publish7.err")"
 if FAKE_FORGE_LOG="$W/claim7.log" "$H" -C "$C" -e WORKFLOW_ID=run-claim-7 -e ARTIFACTS_DIR="$W/art7" \
   -i kind=coding .shared/scripts/sprint-claim.ts > "$W/claim7.out" 2> "$W/claim7.err"; then
-  pass "sprint-claim.ts claims sprint #7"
+  pass "sprint-claim.ts takes the order of sprint #7"
 else
   fail "claim #7: $(cat "$W/claim7.err")"
 fi
@@ -145,22 +177,20 @@ try:
 except ValueError:
     out = None
 ok = out is not None and out["number"] == 7 and out["product"] == 3 and out["features"] == ["cart", "checkout"] \
-    and sorted(out["files"]) == ["assets/logo.bin", "docs/requirements/cart.yaml", "tests/e2e/big.txt"] \
-    and out["deltas"] == ["docs/requirements/home.yaml"] and out["url"] == "https://github.com/acme/shop/issues/7"
-print("ok   claim emits the sprint, its product and features, files and deltas" if ok else f"FAIL emitted: {out}")
+    and out["feature_list"] == "cart,checkout" and out["order"] == "docs/order.yaml" and out["revision"] == 1 \
+    and out["unseal"] == [] and out["mutate"] == "Sprint #7" and out["url"] == "https://github.com/acme/shop/issues/7"
+print("ok   taking the order emits the sprint, its product and features, the order and the mutation heading" if ok else f"FAIL emitted: {out}")
 def same(path, data):
     try:
         return open(path, "rb").read() == data
     except OSError:
         return False
-for p in ("docs/requirements/cart.yaml", "tests/e2e/big.txt"):
+for p in ("docs/requirements/cart.yaml", "tests/e2e/big.txt", "docs/requirements/home.yaml"):
     print(f"ok   {p} written as published" if same(os.path.join(c, p), want[p].encode()) else f"FAIL {p}")
 binary = base64.b64decode(want["assets/logo.bin:b64"])
 print("ok   a file64 section is written as its bytes" if same(os.path.join(c, "assets/logo.bin"), binary) else "FAIL assets/logo.bin")
-ok = same(os.path.join(art, "delta/docs/requirements/home.yaml"), want["delta"].encode()) \
-    and same(os.path.join(art, "base/docs/requirements/home.yaml"), b"feature: home\n") \
-    and same(os.path.join(c, "docs/requirements/home.yaml"), b"feature: home\n")
-print("ok   a delta goes to artifacts with its base; the checkout's file is untouched" if ok else "FAIL delta/base")
+ok = os.path.isfile(os.path.join(c, "docs/order.yaml")) and not os.path.exists(os.path.join(art, "delta"))
+print("ok   the order is written into the checkout; nothing goes to artifacts" if ok else "FAIL order/artifacts")
 st = json.load(open(os.path.join(w, "state.json")))
 repo = st["repos"][0]
 issue = next(i for i in repo["issues"] if i["number"] == 7)
@@ -195,7 +225,7 @@ w, n, before = sys.argv[1], int(sys.argv[2]), json.loads(sys.argv[3])
 c = os.path.join(w, "checkout")
 err = open(os.path.join(w, f"claim{n}.err")).read()
 bad = ".GIT/config" if n == 8 else "../x"
-print(f"ok   the refusal names {bad}" if err.startswith("sprint-claim:") and bad in err else f"FAIL stderr: {err!r}")
+print(f"ok   the refusal names {bad}" if err.startswith("take the order:") and bad in err else f"FAIL stderr: {err!r}")
 print("ok   nothing was emitted" if open(os.path.join(w, f"claim{n}.out")).read() == "" else "FAIL claim emitted a result")
 art = os.path.join(w, f"art{n}")
 left = [os.path.join(b, f) for b, _, fs in os.walk(art) for f in fs]

@@ -1,5 +1,6 @@
 /**
- * The first step of an amendment (C6, plan R7 and R9): the person's answer, word for word, into the
+ * The first step of an amendment (C6, plan R7 and R9), in bdd-deliver and in bdd-tests (`stage`,
+ * default `deliver`): the person's answer, word for word, into the
  * log of each role that was asked (the architect's `docs/architecture/architecture.owner.md`; the
  * owner's `docs/requirements/<feature>.owner.md` for each feature the question was about), with the
  * questions it answers. Every answer is logged, even one that changes nothing else.
@@ -8,7 +9,11 @@
  * run again logs nothing twice. When the amendment of that answer is already committed (its key is
  * in the history), it says so and the steps after it are skipped.
  *
- * Bound inputs: answer (the wait's text), questions (what the wait showed), asks (JSON
+ * The key names the run, the stage and the round that asked; the amendment's commit carries it as
+ * `bdd-<stage>-amendment: <key>`, so the two loops of one ship never take each other's commit for
+ * their own.
+ *
+ * Bound inputs: stage (deliver or tests), answer (the wait's text), questions (what the wait showed), asks (JSON
  * [{role, ids, question}]), kind, features (comma-separated, the order's), round (this round; the
  * answer is to the question the round before it asked).
  */
@@ -45,13 +50,15 @@ try {
   if (answer.trim() === '') throw new Error('the last round asked a person and the answer is empty');
   const round = Number(input('round'));
   if (!Number.isInteger(round) || round < 2) throw new Error(`an amendment starts a round after the first, not round ${input('round')}`);
-  const key = `${runId()}:round-${String(round - 1)}`;
+  const stage = input('stage').trim();
+  if (stage !== 'deliver' && stage !== 'tests') throw new Error(`stage is deliver or tests, not ${JSON.stringify(stage)}`);
+  const key = stage === 'deliver' ? `${runId()}:round-${String(round - 1)}` : `${runId()}:${stage}:round-${String(round - 1)}`;
   const kind = input('kind');
   const features = input('features').split(',').map(f => f.trim()).filter(Boolean);
   const asks = JSON.parse(input('asks').trim() || '[]') as Asked[];
   const committed =
-    execFileSync('git', ['log', '-F', `--grep=bdd-deliver-amendment: ${key}`, '--format=%H', '-1'], { encoding: 'utf8' }).trim() !== '';
-  const marker = `<!-- bdd-deliver ${key} -->`;
+    execFileSync('git', ['log', '-F', `--grep=bdd-${stage}-amendment: ${key}`, '--format=%H', '-1'], { encoding: 'utf8' }).trim() !== '';
+  const marker = `<!-- bdd-${stage} ${key} -->`;
   const logged: string[] = [];
   for (const path of logsFor(asks, kind, features)) {
     const text = existsSync(path) ? readFileSync(path, 'utf8') : '';
@@ -69,5 +76,5 @@ try {
   }
   emit({ key, committed, logged });
 } catch (error) {
-  refuse(`bdd-deliver record: ${error instanceof Error ? error.message : String(error)}`);
+  refuse(`amend-record: ${error instanceof Error ? error.message : String(error)}`);
 }

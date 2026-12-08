@@ -1,5 +1,5 @@
 /**
- * The amendment's save (C6: save before commit): the amended order and the files the answer
+ * The amendment's save in bdd-deliver and bdd-tests (C6: save before commit): the amended order and the files the answer
  * changed, into the sprint ticket, so a new run takes the order as amended. Unlike the
  * interviews' checkpoint, the ticket keeps its manifest's `complete` and `progress` as they were:
  * a ship takes a sprint only from a complete ticket (sprint-claim.ts), and an amendment changes
@@ -12,7 +12,7 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { emit, input, refuse } from 'archon:script';
-import { viewIssue } from '../../.shared/issue.ts';
+import { viewIssue } from '../issue.ts';
 import { manifestFull, publish, type Section, thisIssue } from '../../.bdd/tickets.ts';
 import { retriedRead } from '../../.bdd/retry.ts';
 
@@ -40,5 +40,5 @@ try {
   });
   emit({ saved: paths.length, entries: entries.length, complete: before.complete });
 } catch (error) {
-  refuse(`bdd-deliver save: ${error instanceof Error ? error.message : String(error)}`);
+  refuse(`amend-save: ${error instanceof Error ? error.message : String(error)}`);
 }

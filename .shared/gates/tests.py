@@ -777,10 +777,21 @@ def base():
     raise RuntimeError("no base: set BASE, or have origin/main or main")
 
 
+def unsealed_by_order():
+    """The sealed files this sprint's order unseals (docs/order.yaml, `unseal`): this sprint's code
+    may change them, as the writer's code, with no `requirements:` line."""
+    try:
+        doc = yaml.safe_load(open("docs/order.yaml")) or {}
+    except (OSError, yaml.YAMLError):
+        return set()
+    files = doc.get("files") if isinstance(doc, dict) else None
+    return {os.path.normpath(f["path"]) for f in files or [] if isinstance(f, dict) and "unseal" in f and isinstance(f.get("path"), str)}
+
+
 def history(problems):
     b = base()
     commits = git("rev-list", "--reverse", f"{b}..HEAD").split()
-    lint = lint_config() | {os.path.normpath(p) for p in frozen.extra_paths()}
+    lint = (lint_config() | {os.path.normpath(p) for p in frozen.extra_paths()}) - unsealed_by_order()
     kinds = [{kind(f, lint) for f in git("diff-tree", "--no-commit-id", "--name-only", "-r", "-m", "-z", c).split("\0") if f}
              for c in commits]
     first_code = next((i for i, k in enumerate(kinds) if "code" in k), None)

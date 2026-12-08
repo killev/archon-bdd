@@ -10,7 +10,8 @@
 #                                            tests of the source's examples passing on
 #                                            the reference, and every new or changed
 #                                            test failing on a check
-#   <pack>/.shared/gates/validate.sh all            the full validation: the requirements, the
+#   <pack>/.shared/gates/validate.sh all [--allow <path>]...
+#                                            the full validation: the requirements, the
 #                                            architecture (its form, app.yaml's form, then
 #                                            `alint check`), the lint command of
 #                                            docs/architecture/code.yaml (after its install,
@@ -20,7 +21,9 @@
 #                                            on every page the tests opened, the history, every
 #                                            feature the base recorded still recorded, the
 #                                            launch check when the base has a version 2
-#                                            foundation, and the frozen set unchanged
+#                                            foundation, and the frozen set unchanged but the
+#                                            paths named after --allow (the sealed files the
+#                                            sprint order unseals for this sprint's data)
 #   <pack>/.shared/gates/validate.sh lint           only the lint command (after its install)
 # A foundation sprint (a product's first: no feature):
 #   <pack>/.shared/gates/validate.sh foundation [--allow <path>]...
@@ -67,8 +70,8 @@ if [ -z "$mode_given" ]; then
   else echo "validate.sh: the sprint's kind cannot be told: $k"; exit 2; fi
   echo "== mode: $mode (no mode given; the base and the tree say $k)"
 fi
-if [ "${#allow[@]}" -gt 0 ] && [ "$mode" != foundation ]; then
-  echo "validate.sh: --allow is for the foundation only"; exit 2
+if [ "${#allow[@]}" -gt 0 ] && [ "$mode" != foundation ] && [ "$mode" != all ]; then
+  echo "validate.sh: --allow is for the foundation and the full validation only"; exit 2
 fi
 fail=0
 run() { echo "== $*"; "$@" || fail=1; }
@@ -97,7 +100,7 @@ case "$mode" in
   requirements) run python3 "$G/requirements.py"; run python3 "$G/architecture.py" --form-only ;;
   tests) run python3 "$G/requirements.py"; run python3 "$G/architecture.py" --form-only
          run python3 "$G/tests.py" static; run python3 "$G/tests.py" reference; run python3 "$G/tests.py" red ;;
-  all) run python3 "$G/frozen.py" check
+  all) run python3 "$G/frozen.py" check --allow ${allow[@]+"${allow[@]}"}
        run python3 "$G/requirements.py"; run python3 "$G/architecture.py"; run python3 "$G/launch.py" form --kind coding
        run alint check -c .alint.yml
        linter

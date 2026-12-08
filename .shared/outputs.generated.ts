@@ -3,90 +3,12 @@
 
 /** Each workflow's node outputs, as the node's `output_format` declares them. */
 export interface WorkflowOutputs {
-  'archon-build': {
-    continues: {
-      readonly pull_request: number | null;
-    };
-    report: {
-      readonly delivered: boolean;
-      readonly reason: string;
-      readonly pr_url: string;
-      readonly summary: string;
-    };
-  };
-  'archon-deliver': {
-    'prior-review': {
-      readonly report: string;
-    };
-    'settle-threads': {
-      readonly answers: ReadonlyArray<{
-        readonly thread: string;
-        readonly reply: string;
-      }>;
-      readonly ask: boolean;
-      readonly summary: string;
-    };
-    ci: {
-      readonly state: 'ready' | 'pr_caused' | 'other';
-      readonly summary: string;
-      readonly validation: {
-        readonly head: string;
-        readonly passed: boolean;
-      } | null;
-    };
-    threads: {
-      readonly open: number;
-      readonly summary: string;
-    };
-    round: {
-      readonly done: boolean;
-      readonly ready: boolean;
-      readonly reason: string;
-      readonly pr_url: string;
-      readonly prior_report: string;
-      readonly contract_left: ReadonlyArray<string> | null;
-      readonly summary: string;
-    };
-    'update-pr-body': {
-      readonly changed: boolean;
-      readonly summary: string;
-    };
-    report: {
-      readonly ready: boolean;
-      readonly reason: string;
-      readonly pr_url: string;
-      readonly summary: string;
-    };
-  };
   'archon-implement': {
     implement: {
       readonly done: boolean;
       readonly green: boolean;
       readonly red_cause: 'introduced' | 'inherited' | 'environment' | 'incomplete' | '';
       readonly summary: string;
-    };
-  };
-  'archon-investigate': {
-    investigate: {
-      readonly verdict: 'rooted' | 'refuted' | 'inconclusive';
-      readonly summary: string;
-      readonly report: {
-        readonly type: 'archon_artifact';
-        readonly run_id: string;
-        readonly path: 'investigation.md';
-      };
-    };
-  };
-  'archon-plan': {
-    plan: {
-      readonly ready: boolean;
-      readonly open_questions: ReadonlyArray<string>;
-      readonly summary: string;
-      readonly report: {
-        readonly type: 'archon_artifact';
-        readonly run_id: string;
-        readonly path: 'plan.md';
-      };
     };
   };
   'archon-pr': {
@@ -134,200 +56,6 @@ export interface WorkflowOutputs {
       readonly head_revision: string | null;
       readonly base_revision: string | null;
       readonly maintainer_can_modify: boolean | null;
-    };
-  };
-  'archon-review': {
-    mode: {
-      readonly continuation: boolean;
-      readonly head: string;
-      readonly cursor: string;
-      readonly risks: string;
-      readonly seams: boolean;
-      readonly code: boolean;
-      readonly tests: boolean;
-      readonly errors: boolean;
-      readonly docs: boolean;
-      readonly ux: boolean;
-      readonly part: {
-        readonly delivers: number;
-        readonly parts: ReadonlyArray<{
-          readonly part: number;
-          readonly items: ReadonlyArray<string>;
-        }>;
-      } | null;
-    };
-    scope: {
-      readonly pr: {
-        readonly repo: {
-          readonly host: string;
-          readonly path: string;
-        };
-        readonly number: number;
-      } | null;
-      readonly report: {
-        readonly type: 'archon_artifact';
-        readonly run_id: string;
-        readonly path: 'review/scope.md';
-      };
-    };
-    route: {
-      readonly seams: boolean;
-      readonly code: boolean;
-      readonly tests: boolean;
-      readonly errors: boolean;
-      readonly docs: boolean;
-      readonly ux: boolean;
-      readonly reason: string;
-    };
-    'review-complete': Readonly<Record<string, string>>;
-    synthesize: {
-      readonly ready: boolean;
-      readonly action: 'none' | 'correct' | 'replan' | 'ask';
-      readonly findings_summary: string;
-      readonly report: {
-        readonly type: 'archon_artifact';
-        readonly run_id: string;
-        readonly path: 'review/report.md';
-      };
-      readonly discoveries: ReadonlyArray<{
-        readonly title: string;
-        readonly claim: string;
-        readonly evidence: ReadonlyArray<string>;
-        readonly relation: 'unrelated' | 'scope_conflict' | 'note';
-        readonly source_nodes: ReadonlyArray<string>;
-      }>;
-      readonly contract_left: ReadonlyArray<string>;
-      readonly coverage_gaps: ReadonlyArray<string>;
-    };
-    settle: {
-      readonly ready: boolean;
-      readonly action: 'none' | 'correct' | 'replan' | 'ask';
-      readonly findings_summary: string;
-      readonly report: {
-        readonly type: 'archon_artifact';
-        readonly run_id: string;
-        readonly path: 'review/report.md';
-      };
-      readonly discoveries: ReadonlyArray<{
-        readonly title: string;
-        readonly claim: string;
-        readonly evidence: ReadonlyArray<string>;
-        readonly relation: 'unrelated' | 'scope_conflict' | 'note';
-        readonly source_nodes: ReadonlyArray<string>;
-      }>;
-      readonly contract_left: ReadonlyArray<string>;
-    };
-    publish: {
-      readonly ready: boolean;
-      readonly action: 'none' | 'correct' | 'replan' | 'ask';
-      readonly findings_summary: string;
-      readonly report: {
-        readonly type: 'archon_artifact';
-        readonly run_id: string;
-        readonly path: 'review/report.md';
-      };
-      readonly discoveries: ReadonlyArray<{
-        readonly title: string;
-        readonly claim: string;
-        readonly evidence: ReadonlyArray<string>;
-        readonly relation: 'unrelated' | 'scope_conflict' | 'note';
-        readonly source_nodes: ReadonlyArray<string>;
-      }>;
-      readonly contract_left: ReadonlyArray<string>;
-    };
-  };
-  'archon-simplify': {
-    simplify: {
-      readonly findings: boolean;
-    };
-  };
-  'archon-triage-block': {
-    triage: {
-      readonly decision: {
-        readonly contract: 'READY';
-        readonly route: 'investigate' | 'plan' | 'deliver' | 'split';
-      } | {
-        readonly contract: 'READY';
-        readonly route: 'continue';
-        readonly pull_request: number;
-      } | {
-        readonly contract: 'NEEDS_CONTRACT_WORK';
-        readonly questions: ReadonlyArray<string>;
-      } | {
-        readonly contract: 'BLOCKED';
-        readonly blocked_reason: string;
-        readonly blocked_by: ReadonlyArray<string>;
-      } | {
-        readonly contract: 'NO_ACTION';
-        readonly closure: {
-          readonly kind: 'duplicate';
-          readonly url: string;
-          readonly original: {
-            readonly repo: {
-              readonly host: string;
-              readonly path: string;
-            };
-            readonly number: number;
-          };
-        } | {
-          readonly kind: 'delivered';
-          readonly url: string;
-        };
-      } | {
-        readonly contract: 'NOT_TRIAGED';
-        readonly failed: ReadonlyArray<{
-          readonly op: string;
-          readonly kind: string;
-        }>;
-      };
-      readonly type: {
-        readonly value: 'bug' | 'feature' | 'refactor' | 'maintenance' | 'docs' | 'question';
-        readonly reason: string;
-      };
-      readonly size: {
-        readonly value: 's' | 'm' | 'l';
-        readonly reason: string;
-      };
-      readonly complexity: {
-        readonly value: 'low' | 'medium' | 'high';
-        readonly reason: string;
-      };
-      readonly importance: {
-        readonly value: 'low' | 'medium' | 'high';
-        readonly reason: string;
-      };
-      readonly urgency: {
-        readonly value: 'none' | 'soon' | 'now';
-        readonly reason: string;
-      };
-      readonly item: {
-        readonly repo: {
-          readonly host: string;
-          readonly path: string;
-        };
-        readonly number: number;
-      } | {
-        readonly repo: {
-          readonly host: '';
-          readonly path: '';
-        };
-        readonly number: 0;
-      };
-      readonly area_labels: ReadonlyArray<string>;
-      readonly related: ReadonlyArray<{
-        readonly url: string;
-        readonly relation: string;
-      }>;
-      readonly summary: string;
-      readonly report: {
-        readonly type: 'archon_artifact';
-        readonly run_id: string;
-        readonly path: 'triage.md';
-      };
-    };
-    labels: {
-      readonly labels: ReadonlyArray<string>;
-      readonly published: boolean;
     };
   };
   'bdd-deliver': {
@@ -449,70 +177,50 @@ export interface WorkflowOutputs {
     };
   };
   'bdd-foundation-ship': {
-    claim: {
+    take: {
       readonly number: number;
       readonly url: string;
       readonly repo: string;
       readonly title: string;
       readonly product: number;
       readonly features: ReadonlyArray<string>;
+      readonly feature_list: string;
       readonly kind: 'foundation';
       readonly base: string;
-      readonly deltas: ReadonlyArray<string>;
-      readonly files: ReadonlyArray<string>;
+      readonly order: string;
+      readonly revision: number;
+      readonly unseal: ReadonlyArray<string>;
+      readonly mutate: string;
     };
-    pack: {
-      readonly engineering: string;
-      readonly format: string;
-      readonly standards: string;
-      readonly validate: string;
-      readonly publish: string;
+    freeze: {
+      readonly head: string;
     };
     open_pr: {
       readonly number: number;
       readonly url: string;
       readonly opened: boolean;
     };
-    target: {
-      readonly deploy: boolean;
+    base_check: {
+      readonly checked: boolean;
+      readonly why: string;
     };
     provision: {
-      readonly ok: boolean;
-      readonly project: Readonly<Record<string, unknown>>;
-      readonly url: string;
-      readonly created: ReadonlyArray<string>;
-      readonly generated: ReadonlyArray<string>;
-      readonly resources: ReadonlyArray<Readonly<Record<string, unknown>>>;
+      readonly provisioned: boolean;
+      readonly reason: string;
+      readonly detail: string;
     };
     deploy_note: {
       readonly comment: string;
       readonly created: number;
     };
-    write: {
+    tests: {
+      readonly outcome: 'none';
+      readonly head: string;
       readonly summary: string;
     };
-    check: {
-      readonly verdict: 'pass' | 'repair' | 'stop';
-      readonly stage: string;
-      readonly class: string;
-      readonly reason: string;
-      readonly gates: string;
-    };
-    author_note: {
-      readonly posted: boolean;
-      readonly verdict: string;
-    };
-    start_round: {
-      readonly route: 'deliver';
-    };
-    decide: {
-      readonly done: boolean;
-      readonly ask: boolean;
-      readonly pr: string;
-      readonly report: string;
-    };
-    question: {
-      readonly question: string;
+    seal: {
+      readonly sealed: boolean;
+      readonly why: string;
     };
     merge: {
       readonly outcome: 'merged';
@@ -1181,34 +889,78 @@ export interface WorkflowOutputs {
     };
   };
   'bdd-sprint-ship': {
-    claim: {
+    take: {
       readonly number: number;
       readonly url: string;
       readonly repo: string;
       readonly title: string;
       readonly product: number;
       readonly features: ReadonlyArray<string>;
+      readonly feature_list: string;
       readonly kind: 'coding';
       readonly base: string;
-      readonly deltas: ReadonlyArray<string>;
-      readonly files: ReadonlyArray<string>;
+      readonly order: string;
+      readonly revision: number;
+      readonly unseal: ReadonlyArray<string>;
+      readonly mutate: string;
     };
-    pack: {
-      readonly engineering: string;
-      readonly tests_format: string;
-      readonly validate: string;
-      readonly publish: string;
-    };
-    fit: {
-      readonly fits: boolean;
-      readonly route: 'deliver';
+    freeze: {
+      readonly head: string;
     };
     open_pr: {
       readonly number: number;
       readonly url: string;
       readonly opened: boolean;
     };
-    write_tests: {
+    base_check: {
+      readonly checked: boolean;
+      readonly why: string;
+    };
+    provision: {
+      readonly provisioned: boolean;
+      readonly reason: string;
+      readonly detail: string;
+    };
+    deploy_note: {
+      readonly comment: string;
+      readonly created: number;
+    };
+    seal: {
+      readonly sealed: boolean;
+      readonly why: string;
+    };
+    merge: {
+      readonly outcome: 'merged';
+      readonly number: number;
+      readonly pr: number;
+      readonly url: string;
+      readonly commit: string;
+    };
+  };
+  'bdd-tests': {
+    start: {
+      readonly round: number;
+    };
+    record: {
+      readonly key: string;
+      readonly committed: boolean;
+      readonly logged: ReadonlyArray<string>;
+    };
+    apply: {
+      readonly summary: string;
+    };
+    check: {
+      readonly changed: ReadonlyArray<string>;
+      readonly reopened: ReadonlyArray<string>;
+    };
+    reorder: {
+      readonly amended: boolean;
+      readonly revision: number;
+      readonly reopened: ReadonlyArray<string>;
+      readonly paths: ReadonlyArray<string>;
+      readonly paths_text: string;
+    };
+    write: {
       readonly replies: ReadonlyArray<{
         readonly id: string;
         readonly done: 'fixed' | 'declined';
@@ -1216,37 +968,11 @@ export interface WorkflowOutputs {
       }>;
       readonly summary: string;
     };
-    source_fails: {
-      readonly count: number;
-      readonly ids: string;
-      readonly lines: string;
+    validate: {
+      readonly verdict: 'pass' | 'fail';
+      readonly output: string;
     };
-    source_recheck: {
-      readonly examples: ReadonlyArray<{
-        readonly id: string;
-        readonly verdict: 'holds' | 'differs' | 'not_seen';
-        readonly seen: string;
-        readonly at: string;
-      }>;
-    };
-    source_record: {
-      readonly examples: number;
-      readonly holds: number;
-      readonly differs: number;
-      readonly not_seen: number;
-      readonly missing?: number;
-      readonly unknown?: number;
-    };
-    amend_from_source: {
-      readonly rewritten: ReadonlyArray<string>;
-      readonly unmarked: ReadonlyArray<{
-        readonly id: string;
-        readonly by: string;
-        readonly quote: string;
-      }>;
-      readonly summary: string;
-    };
-    review_tests: {
+    review: {
       readonly reviewed: boolean;
       readonly not_reviewed_reason: string;
       readonly findings: ReadonlyArray<{
@@ -1258,50 +984,22 @@ export interface WorkflowOutputs {
         readonly what: string;
       }>;
     };
-    open_findings: {
-      readonly open_count: number;
-      readonly ask: boolean;
-      readonly asked: string;
-      readonly features: string;
-    };
-    push_tests: {
-      readonly number: number;
-      readonly url: string;
-      readonly opened: boolean;
-    };
-    decide: {
+    round: {
       readonly done: boolean;
       readonly ask: boolean;
-      readonly pr: string;
-      readonly report: string;
+      readonly open_count: number;
+      readonly questions: string;
+      readonly asks: string;
     };
-    question: {
-      readonly question: string;
-      readonly role: 'owner' | 'architect';
-      readonly feature: string;
-    };
-    provision_request: {
-      readonly base: string;
-      readonly provision: boolean;
-      readonly target_added: boolean;
-      readonly project_changed: boolean;
-      readonly added_resources: ReadonlyArray<string>;
-      readonly changed_resources: ReadonlyArray<string>;
-      readonly removed_resources: ReadonlyArray<string>;
-      readonly added_secret_names: ReadonlyArray<string>;
-      readonly removed_secret_names: ReadonlyArray<string>;
-    };
-    merge: {
-      readonly outcome: 'merged';
-      readonly number: number;
-      readonly pr: number;
-      readonly url: string;
-      readonly commit: string;
+    commit_tests: {
+      readonly outcome: 'committed';
+      readonly head: string;
+      readonly summary: string;
     };
   };
 }
 
-/** One node's output, for example `NodeOutput<'archon-build', 'continues'>`. */
+/** One node's output, for example `NodeOutput<'archon-implement', 'implement'>`. */
 export type NodeOutput<
   W extends keyof WorkflowOutputs,
   N extends keyof WorkflowOutputs[W],
@@ -1314,27 +1012,9 @@ export type NodeOutput<
  * is the schema itself.
  */
 export const OUTPUT_ENUMS = {
-  'archon-deliver': {
-    ci: {
-      state: ['ready', 'pr_caused', 'other'],
-    },
-  },
   'archon-implement': {
     implement: {
       red_cause: ['introduced', 'inherited', 'environment', 'incomplete', ''],
-    },
-  },
-  'archon-investigate': {
-    investigate: {
-      verdict: ['rooted', 'refuted', 'inconclusive'],
-      'report.type': ['archon_artifact'],
-      'report.path': ['investigation.md'],
-    },
-  },
-  'archon-plan': {
-    plan: {
-      'report.type': ['archon_artifact'],
-      'report.path': ['plan.md'],
     },
   },
   'archon-pr': {
@@ -1347,54 +1027,6 @@ export const OUTPUT_ENUMS = {
     publish: {
       schemaVersion: [1],
       state: ['open', 'closed', 'merged'],
-    },
-  },
-  'archon-review': {
-    scope: {
-      'report.type': ['archon_artifact'],
-      'report.path': ['review/scope.md'],
-    },
-    synthesize: {
-      action: ['none', 'correct', 'replan', 'ask'],
-      'report.type': ['archon_artifact'],
-      'report.path': ['review/report.md'],
-      'discoveries[].relation': ['unrelated', 'scope_conflict', 'note'],
-    },
-    settle: {
-      action: ['none', 'correct', 'replan', 'ask'],
-      'report.type': ['archon_artifact'],
-      'report.path': ['review/report.md'],
-      'discoveries[].relation': ['unrelated', 'scope_conflict', 'note'],
-    },
-    publish: {
-      action: ['none', 'correct', 'replan', 'ask'],
-      'report.type': ['archon_artifact'],
-      'report.path': ['review/report.md'],
-      'discoveries[].relation': ['unrelated', 'scope_conflict', 'note'],
-    },
-  },
-  'archon-triage-block': {
-    triage: {
-      'decision.anyOf[0].contract': ['READY'],
-      'decision.anyOf[0].route': ['investigate', 'plan', 'deliver', 'split'],
-      'decision.anyOf[1].contract': ['READY'],
-      'decision.anyOf[1].route': ['continue'],
-      'decision.anyOf[2].contract': ['NEEDS_CONTRACT_WORK'],
-      'decision.anyOf[3].contract': ['BLOCKED'],
-      'decision.anyOf[4].contract': ['NO_ACTION'],
-      'decision.anyOf[4].closure.anyOf[0].kind': ['duplicate'],
-      'decision.anyOf[4].closure.anyOf[1].kind': ['delivered'],
-      'decision.anyOf[5].contract': ['NOT_TRIAGED'],
-      'type.value': ['bug', 'feature', 'refactor', 'maintenance', 'docs', 'question'],
-      'size.value': ['s', 'm', 'l'],
-      'complexity.value': ['low', 'medium', 'high'],
-      'importance.value': ['low', 'medium', 'high'],
-      'urgency.value': ['none', 'soon', 'now'],
-      'item.anyOf[1].repo.host': [''],
-      'item.anyOf[1].repo.path': [''],
-      'item.anyOf[1].number': [0],
-      'report.type': ['archon_artifact'],
-      'report.path': ['triage.md'],
     },
   },
   'bdd-deliver': {
@@ -1417,14 +1049,11 @@ export const OUTPUT_ENUMS = {
     },
   },
   'bdd-foundation-ship': {
-    claim: {
+    take: {
       kind: ['foundation'],
     },
-    check: {
-      verdict: ['pass', 'repair', 'stop'],
-    },
-    start_round: {
-      route: ['deliver'],
+    tests: {
+      outcome: ['none'],
     },
     merge: {
       outcome: ['merged'],
@@ -1522,26 +1151,25 @@ export const OUTPUT_ENUMS = {
     },
   },
   'bdd-sprint-ship': {
-    claim: {
+    take: {
       kind: ['coding'],
-    },
-    fit: {
-      route: ['deliver'],
-    },
-    write_tests: {
-      'replies[].done': ['fixed', 'declined'],
-    },
-    source_recheck: {
-      'examples[].verdict': ['holds', 'differs', 'not_seen'],
-    },
-    review_tests: {
-      'findings[].kind': ['test', 'example'],
-    },
-    question: {
-      role: ['owner', 'architect'],
     },
     merge: {
       outcome: ['merged'],
+    },
+  },
+  'bdd-tests': {
+    write: {
+      'replies[].done': ['fixed', 'declined'],
+    },
+    validate: {
+      verdict: ['pass', 'fail'],
+    },
+    review: {
+      'findings[].kind': ['test', 'example'],
+    },
+    commit_tests: {
+      outcome: ['committed'],
     },
   },
 } as const;

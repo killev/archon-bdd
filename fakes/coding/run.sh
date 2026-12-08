@@ -7,7 +7,7 @@
 #   - the red check tells a check from the rest: a test failing on the harness, a server error, a
 #     runner that reports an error or exits otherwise, an app not well after the tests;
 #   - a broken base with a working branch fails the foundation check (launch.py base, and
-#     bdd-sprint-ship's foundation_check node as Archon runs it); a base without docs/foundation.json
+#     bdd-sprint-ship's base_check node as Archon runs it); a base without docs/foundation.json
 #     fails it; a working base passes it, in a checkout apart that is removed after;
 #   - a stale image is never tested: an image not built from this tree fails the start; a changed
 #     tree gets a key of its own, which the app it builds answers;
@@ -240,21 +240,22 @@ out="$(cd "$d2" && python3 "$G/launch.py" base --base HEAD --no-tailscale 2>&1)"
 [ "$rc" = 1 ] && echo "$out" | grep -q "has no docs/foundation.json" && [ "$(left)" = empty ] \
   && pass "a base without docs/foundation.json fails the foundation check before anything starts" || fail "unfounded base: $rc $out"
 
-# 4b. bdd-sprint-ship's foundation_check and provision_request nodes, their bodies as Archon runs them
-#     ($PACK_DIR the pack, $ARTIFACTS_DIR the run's, its base/ folder the claim's), in the sprint's
-#     checkout as the node meets it: cut from main (the commit the sprint is pinned to), the
-#     sprint's deltas merged but not committed. Main broken and the working tree repaired: the
-#     tree passes launch local, the node fails (it checks the base apart). Main repaired: it
-#     passes, records the base, and provision_request reads it.
-node_body() {  # <node id> <out file>
-  python3 - "$PACK/bdd-ship/bdd-ship.yaml" "$1" "$2" <<'PY'
+# 4b. bdd-sprint-ship's base_check node, its body as Archon runs it ($PACK_DIR the pack,
+#     $ARTIFACTS_DIR the run's, $take.output.base the commit the sprint was cut from), and the
+#     provision step's script, in the sprint's checkout: cut from main (the commit the sprint is
+#     pinned to), the sprint's files written. Main broken and the working tree repaired: the tree
+#     passes launch local, the node fails (it checks the base apart). Main repaired: it passes,
+#     records the base, and the provision step reads it (nothing to provision).
+node_body() {  # <node id> <out file>: the node's bash, the base the sprint was cut from as Archon substitutes it
+  python3 - "$PACK/bdd-sprint-ship/bdd-sprint-ship.yaml" "$1" "$2" <<'PY'
 import sys, yaml
 wf = yaml.safe_load(open(sys.argv[1]))
-open(sys.argv[3], "w").write(next(n for n in wf["nodes"] if n.get("id") == sys.argv[2])["bash"])
+body = next(n for n in wf["nodes"] if n.get("id") == sys.argv[2])["bash"]
+open(sys.argv[3], "w").write(body.replace("$take.output.base", '"$(git rev-parse --verify main)"'))
 PY
 }
-node_body foundation_check "$FAKE_ROOT/foundation_check.sh"
-node_body provision_request "$FAKE_ROOT/provision_request.sh"
+node_body base_check "$FAKE_ROOT/foundation_check.sh"
+printf '%s\n' 'set -euo pipefail' 'python3 "$PACK_DIR/.shared/deploy/ship_provision.py" --kind coding --base "$(git rev-parse --verify main)" --repo github.com/acme/shop' > "$FAKE_ROOT/provision_request.sh"
 quality() {  # the quality files a coding sprint's tree holds
   mkdir -p "$1/docs/architecture"
   printf 'area: code\ndecisions: []\nlint:\n  config: [.lintrc]\n  command: [bash, ops/lint.sh]\n' > "$1/docs/architecture/code.yaml"
@@ -270,9 +271,9 @@ out="$(cd "$d" && python3 "$G/launch.py" local --no-tailscale 2>&1)" && rc=0 || 
 out="$(cd "$d" && PACK_DIR="$PACK" ARTIFACTS_DIR="$art" bash "$FAKE_ROOT/foundation_check.sh" 2>&1)" && rc=0 || rc=$?
 if [ "$rc" != 0 ] && echo "$out" | grep -q "the quality files are here" && echo "$out" | grep -q "launch base: FAIL: the base is not a working foundation" \
    && [ ! -e "$art/pinned-base" ] && [ "$(worktrees)" = 1 ] && [ "$(left)" = empty ] && [ "$(records)" = 0 ]; then
-  pass "the foundation_check node in a sprint whose base (main) is broken and whose branch works: fails, records no base, leaves nothing"
+  pass "the base_check node in a sprint whose base (main) is broken and whose branch works: fails, records no base, leaves nothing"
 else
-  fail "foundation_check node on a broken base: $rc, worktrees $(worktrees), left $(left): $out"
+  fail "base_check node on a broken base: $rc, worktrees $(worktrees), left $(left): $out"
 fi
 (cd "$d" && git checkout -q -- ops/stop.sh && git checkout -q main && git checkout -q "$good_base" -- ops/stop.sh && git commit -qam "main repaired" \
    && git checkout -q -b sprint3)
@@ -281,16 +282,16 @@ main_now="$(cd "$d" && git rev-parse main)"
 out="$(cd "$d" && PACK_DIR="$PACK" ARTIFACTS_DIR="$art" bash "$FAKE_ROOT/foundation_check.sh" 2>&1)" && rc=0 || rc=$?
 out2="$(cd "$d" && PACK_DIR="$PACK" ARTIFACTS_DIR="$art" bash "$FAKE_ROOT/provision_request.sh" 2>&1)" && rc2=0 || rc2=$?
 if [ "$rc" = 0 ] && [ "$(cat "$art/pinned-base" 2>/dev/null)" = "$main_now" ] && echo "$out" | grep -q "base: ok   A: through this machine's Tailscale address" \
-   && [ "$rc2" = 0 ] && echo "$out2" | grep -q "\"base\": \"$main_now\"" && echo "$out2" | grep -q '"provision": false' \
+   && [ "$rc2" = 0 ] && echo "$out2" | grep -q '"provisioned": false' \
    && [ "$(worktrees)" = 1 ] && [ "$(left)" = empty ] && [ "$(records)" = 0 ]; then
-  pass "the foundation_check node on a working base: the launch check (with Tailscale) passes there, the base is recorded; provision_request reads it"
+  pass "the base_check node on a working base: the launch check (with Tailscale) passes there, the base is recorded; the provision step reads it (nothing to provision)"
 else
-  fail "foundation_check node on a good base: $rc/$rc2, base $(cat "$art/pinned-base" 2>/dev/null) vs $main_now: $out | $out2"
+  fail "base_check node on a good base: $rc/$rc2, base $(cat "$art/pinned-base" 2>/dev/null) vs $main_now: $out | $out2"
 fi
 rm -f "$d/.lintrc"
 out="$(cd "$d" && PACK_DIR="$PACK" ARTIFACTS_DIR="$art" bash "$FAKE_ROOT/foundation_check.sh" 2>&1)" && rc=0 || rc=$?
 [ "$rc" != 0 ] && echo "$out" | grep -q "the quality files are missing: .lintrc" && ! echo "$out" | grep -q "pinned base" \
-  && pass "the foundation_check node without a quality file: fails before the base is checked" || fail "missing quality file: $rc $out"
+  && pass "the base_check node without a quality file: fails before the base is checked" || fail "missing quality file: $rc $out"
 (cd "$d" && git checkout -q -- .lintrc)
 
 # 5. A stale image is never tested; a changed tree gets a key of its own.

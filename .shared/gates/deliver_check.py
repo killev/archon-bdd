@@ -6,7 +6,8 @@
 - `done: foundation`: the foundation's acceptance (`validate.sh foundation --base <order base>`)
   and, when the architecture names a deploy target, the rehearsal on the test environment through
   the pack's provider operations (author_check.py, plan R5); the rehearsal needs --repo and --pr.
-- `done: all`: `validate.sh all --base <order base>`.
+- `done: all`: `validate.sh all --base <order base>`, each file the order lists as `unseal` allowed
+  to differ from the frozen record (the ship seals it again after the delivery).
 
 Writes everything the validation printed to --out (the reviewer and the next writer read it) and
 prints one JSON document {verdict: pass|repair|stop, head, reason, output}: `repair` when the
@@ -69,7 +70,10 @@ def main(argv):
             res = {"verdict": "pass" if r.returncode == 0 else "repair" if r.returncode == 1 else "stop",
                    "reason": "" if r.returncode == 0 else "the foundation's validation fails", "text": r.stdout + r.stderr}
     elif done == "all":
-        r = subprocess.run(["bash", os.path.join(GATES, "validate.sh"), "all", "--base", base], capture_output=True, text=True)
+        unsealed = [f["path"] for f in order.get("files") or [] if isinstance(f, dict) and "unseal" in f and f.get("path")]
+        allow = [a for p in unsealed for a in ("--allow", p)]
+        r = subprocess.run(["bash", os.path.join(GATES, "validate.sh"), "all", "--base", base, *allow],
+                           capture_output=True, text=True)
         res = {"verdict": "pass" if r.returncode == 0 else "repair" if r.returncode == 1 else "stop",
                "reason": "" if r.returncode == 0 else "the validation fails", "text": r.stdout + r.stderr}
     else:

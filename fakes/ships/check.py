@@ -1,0 +1,404 @@
+#!/usr/bin/env python3
+"""The two ships, model-free (plan step 8, E3): their own scripts on a scratch repository, and
+Archon's dry run of both graphs on a copy of the pack whose agent nodes are bash nodes.
+
+What must hold:
+- taking the order (.shared/gates/order.py take): a whole order of this sprint is taken; another
+  sprint's, another kind's, a file not as hashed or not carried, a base not in the history, a
+  base under which the default branch changed an order file, or an `unseal` naming no sealed file
+  is refused; the default branch moving elsewhere is accepted (the base rule);
+- the provision step provisions nothing, and calls no provider, when the order adds nothing to the
+  test environment;
+- bdd-tests' round: a finding on an example is asked at once, a finding on a test from the third
+  round on; the owner's log of each feature is named; done only when the gates pass and nothing is
+  open; a review not done is not a clean one;
+- the amendment in bdd-tests: the tests in progress are the writer's, not the answer's: neither
+  refused nor carried; its record carries a key of its own (`bdd-tests-amendment`), apart from
+  bdd-deliver's;
+- an `unseal` file of the order is code for the history gate (no `requirements:` line needed);
+- the dry runs: both ships reach `merged` with the same steps in the same order, the foundation
+  with no tests and no mutation, the feature sprint with bdd-tests before bdd-deliver; no deploy
+  target, no provision note; a delivery that ends without delivering (here: its report fails, as
+  report.ts refuses rounds that are not done) never reaches the seal, the snapshot or the merge
+  (E3: a resumed round that runs again and does not deliver fails the ship);
+- the shape: the ships' steps after the delivery run only on its success.
+"""
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+import yaml
+
+ROOT = os.environ["FAKE_ROOT"]
+PACK = os.environ["PACK"]
+FAKES = os.environ["FAKES"]
+WORKSHOP = os.environ.get("FAKE_WORKSHOP", os.path.dirname(PACK))
+BUN = os.environ.get("BDD_BUN", "bun")
+if os.path.isdir(BUN):
+    BUN = os.path.join(BUN, "bin", "bun") if os.path.isfile(os.path.join(BUN, "bin", "bun")) else os.path.join(BUN, "bun")
+GATES = os.path.join(PACK, ".shared", "gates")
+PRELOAD = os.path.join(FAKES, "lib", "archon-script.preload.ts")
+fails = 0
+
+
+def check(cond, msg, detail=""):
+    global fails
+    if cond:
+        print(f"ok   {msg}")
+    else:
+        fails += 1
+        print(f"FAIL {msg}{': ' + str(detail)[:700] if detail else ''}")
+
+
+GITCFG = os.path.join(ROOT, "gitconfig")
+open(GITCFG, "w").write("[user]\n\tname = fake\n\temail = fake@example.invalid\n[init]\n\tdefaultBranch = main\n")
+GITENV = dict(os.environ, GIT_CONFIG_GLOBAL=GITCFG)
+
+
+def git(repo, *args):
+    return subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, check=True, env=GITENV).stdout.strip()
+
+
+def write(repo, path, text):
+    p = os.path.join(repo, path)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    open(p, "w").write(text)
+
+
+def sha(repo, path):
+    return hashlib.sha256(open(os.path.join(repo, path), "rb").read()).hexdigest()
+
+
+def py(repo, script, *args):
+    p = subprocess.run([sys.executable, "-B", script, *args], cwd=repo, capture_output=True, text=True, env=GITENV, timeout=300)
+    return p.returncode, p.stdout.strip(), p.stderr.strip()
+
+
+def bun(name, cwd, artifacts, **inputs):
+    env = {k: v for k, v in GITENV.items() if not k.startswith("INPUTS_")}
+    env.update({f"INPUTS_{k.upper()}": v for k, v in inputs.items()})
+    env.update(ARTIFACTS_DIR=artifacts, WORKFLOW_ID="run-ship-1", PACK_DIR=PACK)
+    p = subprocess.run([BUN, "--preload", PRELOAD, name], cwd=cwd, env=env, capture_output=True, text=True, timeout=120)
+    try:
+        out = json.loads(p.stdout.strip().splitlines()[-1]) if p.returncode == 0 else None
+    except (ValueError, IndexError):
+        out = None
+    return p.returncode, out, p.stderr.strip()
+
+
+# ------------------------------------------------------------------ taking the order
+repo = os.path.join(ROOT, "repo")
+os.makedirs(repo)
+git(repo, "init", "-q")
+write(repo, "README.md", "product\n")
+write(repo, "docs/architecture/app.yaml", "version: 2\napp:\n  reset: [bash, ops/reset.sh]\n")
+write(repo, "ops/reset.sh", "#!/bin/bash\necho reset\n")
+git(repo, "add", "-A")
+git(repo, "commit", "-qm", "base")
+base = git(repo, "rev-parse", "HEAD")
+# The sprint's files, as the ticket writes them into the checkout.
+write(repo, "docs/requirements/counter.yaml", "feature: counter\nrules: []\n")
+write(repo, "docs/architecture/data.yaml", "area: data\ndecisions: []\n")
+FILES = ["docs/architecture/data.yaml", "docs/requirements/counter.yaml"]
+
+
+def order(**over):
+    o = {"order": 1, "revision": 1, "sprint": 6, "product": 1, "kind": "coding", "features": ["counter"], "base": base,
+         "files": [{"path": p, "sha256": sha(repo, p)} for p in FILES], "done": "all", "review": [], "operator": []}
+    o.update(over)
+    write(repo, "docs/order.yaml", yaml.safe_dump(o, sort_keys=False))
+    return o
+
+
+TAKE = os.path.join(GATES, "order.py")
+ARGS = ["take", "--sprint", "6", "--product", "1", "--kind", "coding", "--feature", "counter"]
+order()
+rc, out, err = py(repo, TAKE, *ARGS)
+got = json.loads(out) if rc == 0 else {}
+check(rc == 0 and got.get("base") == base and got.get("revision") == 1 and got.get("unseal") == [] and got.get("files") == 2,
+      "a whole order of this sprint is taken: its base, revision, files", (rc, out, err))
+for what, over, args, word in [
+        ("another sprint's order", {"sprint": 7}, ARGS, "sprint"),
+        ("another kind's order", {"kind": "foundation", "features": [], "done": "foundation"}, ARGS, "kind"),
+        ("a feature list that is not the ticket's", {"features": ["other"]}, ARGS, "features"),
+        ("a base that is no commit", {"base": "f" * 40}, ARGS, "no commit")]:
+    order(**over)
+    rc, out, err = py(repo, TAKE, *args)
+    check(rc == 1 and word in err, f"{what} is refused", (rc, err))
+o = order()
+write(repo, "docs/requirements/counter.yaml", "feature: counter\nrules: [changed]\n")
+rc, out, err = py(repo, TAKE, *ARGS)
+check(rc == 1 and "not the file the order hashed" in err, "a file the ticket carries otherwise than the order hashed is refused", (rc, err))
+write(repo, "docs/requirements/counter.yaml", "feature: counter\nrules: []\n")
+os.remove(os.path.join(repo, "docs/architecture/data.yaml"))
+rc, out, err = py(repo, TAKE, *ARGS)
+check(rc == 1 and "did not carry it" in err, "a file the order lists and the ticket did not carry is refused", (rc, err))
+write(repo, "docs/architecture/data.yaml", "area: data\ndecisions: []\n")
+order(files=[{"path": p, "sha256": sha(repo, p)} for p in FILES] + [{"path": "ops/other.sh", "unseal": "A3"}])
+rc, out, err = py(repo, TAKE, *ARGS)
+check(rc == 1 and "no sealed file" in err, "an `unseal` entry naming no sealed file is refused", (rc, err))
+order(files=[{"path": p, "sha256": sha(repo, p)} for p in FILES] + [{"path": "ops/reset.sh", "unseal": "A3"}])
+rc, out, err = py(repo, TAKE, *ARGS)
+check(rc == 0 and json.loads(out)["unseal"] == ["ops/reset.sh"], "an `unseal` entry naming a sealed file is taken, and named", (rc, out, err))
+rc, out, err = py(repo, TAKE, "unseals")
+check(rc == 0 and json.loads(out) == ["ops/reset.sh"], "`order.py unseals` lists what the ship seals again", (rc, out, err))
+# The base rule: the default branch moved after the order was gathered; the ticket's files are
+# written over its tip.
+def tip(path, text, msg):
+    git(repo, "reset", "-q", "--hard")
+    git(repo, "clean", "-qfd")
+    write(repo, path, text)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", msg)
+    write(repo, "docs/requirements/counter.yaml", "feature: counter\nrules: []\n")
+    write(repo, "docs/architecture/data.yaml", "area: data\ndecisions: []\n")
+    order()
+
+
+tip("NOTES.md", "elsewhere\n", "the default branch moved elsewhere")
+rc, out, err = py(repo, TAKE, *ARGS)
+check(rc == 0 and json.loads(out)["base"] == base and json.loads(out)["head"] != base,
+      "the default branch moved, but under no file of the order: taken", (rc, out, err))
+tip("docs/architecture/data.yaml", "area: data\ndecisions: [moved]\n", "the default branch changed an order file")
+rc, out, err = py(repo, TAKE, *ARGS)
+check(rc == 1 and "changed files of the order after it was gathered" in err and "docs/architecture/data.yaml" in err,
+      "the default branch changed a file of the order after its base: refused (gather again)", (rc, err))
+git(repo, "reset", "-q", "--hard", base)
+git(repo, "clean", "-qfd")
+
+# ------------------------------------------------------------------ provision: nothing to provision
+write(repo, "docs/architecture/app.yaml", "version: 2\napp:\n  reset: [bash, ops/reset.sh]\n")
+rc, out, err = py(repo, os.path.join(PACK, ".shared", "deploy", "ship_provision.py"), "--kind", "foundation", "--base", base,
+                  "--repo", "github.com/acme/shop")
+got = json.loads(out) if rc == 0 else {}
+check(rc == 0 and got.get("provisioned") is False and got.get("detail") == "" and git(repo, "rev-parse", "HEAD") == base,
+      "a foundation with no deploy target: nothing provisioned, no provider called, nothing committed", (rc, out, err))
+
+# ------------------------------------------------------------------ bdd-tests' round
+art = os.path.join(ROOT, "art")
+os.makedirs(art)
+write(repo, "docs/requirements/counter.yaml", "feature: counter\nrules:\n  - id: R1\n  - id: R2\n")
+write(repo, "docs/requirements/history.yaml", "feature: history\nrules:\n  - id: R5\n")
+RJ, WJ, GT = (os.path.join(art, n) for n in ("review.json", "replies.json", "gate.txt"))
+
+
+def tround(n, verdict, findings, replies=(), reviewed=True, gate=""):
+    json.dump({"reviewed": reviewed, "not_reviewed_reason": "" if reviewed else "x", "findings": list(findings)}, open(RJ, "w"))
+    json.dump({"replies": list(replies), "summary": "s"}, open(WJ, "w"))
+    open(GT, "w").write(gate)
+    rc, out, err = py(repo, os.path.join(GATES, "tests_round.py"), "--round", str(n), "--verdict", verdict,
+                      "--features", "counter,history", "--review", RJ, "--replies", WJ, "--gate", GT)
+    return json.loads(out) if rc == 0 else {"error": err}
+
+
+T1 = {"id": "T1", "kind": "test", "example_id": "R1.a", "example": "then", "test": "line", "what": "too loose"}
+T2 = {"id": "T2", "kind": "example", "example_id": "R5.b", "example": "then", "test": "", "what": "no test can check it"}
+r = tround(1, "pass", [])
+check(r.get("done") is True and r.get("ask") is False, "no finding and the gates pass: done", r)
+r = tround(1, "fail", [])
+check(r.get("done") is False and r.get("ask") is False, "the gates fail: another round, nobody asked", r)
+r = tround(1, "pass", [T1], replies=[{"id": "T1", "done": "declined", "why": "it checks the then"}])
+check(r.get("done") is False and r.get("ask") is False and r.get("open_count") == 1,
+      "a finding on a test in round 1: the writer's next round, the owner not asked", r)
+r = tround(1, "pass", [T1, T2], gate="reference: [R5.b] fails on the reference: the source shows 3\n")
+asks = json.loads(r.get("asks", "[]"))
+check(r.get("ask") is True and "T2" in r.get("questions", "") and "T1" not in r.get("questions", "")
+      and asks == [{"role": "owner", "ids": ["history/R5.b"], "question": asks[0]["question"] if asks else ""}]
+      and "on the source" in r.get("questions", ""),
+      "a finding on an example goes to the owner at once, with what the gates saw on the source; its feature's log is named", r)
+r = tround(3, "pass", [T1], replies=[{"id": "T1", "done": "declined", "why": "it checks the then"}])
+check(r.get("ask") is True and "the writer declined it: it checks the then" in r.get("questions", ""),
+      "from the third round on, every open finding goes to the owner, with the writer's word on it", r)
+r = tround(1, "pass", [], reviewed=False)
+check(r.get("done") is False and r.get("open_count") == 1, "a review not done is not a clean one", r)
+
+# ------------------------------------------------------------------ the amendment in bdd-tests
+git(repo, "add", "-A")
+git(repo, "commit", "-qm", "requirements")
+o = {"order": 1, "revision": 1, "sprint": 6, "product": 1, "kind": "coding", "features": ["counter", "history"], "base": base,
+     "files": [{"path": p, "sha256": sha(repo, p)} for p in ("docs/requirements/counter.yaml", "docs/requirements/history.yaml")],
+     "done": "all", "review": [], "operator": []}
+write(repo, "docs/order.yaml", yaml.safe_dump(o, sort_keys=False))
+git(repo, "add", "-A")
+git(repo, "commit", "-qm", "the order")
+write(repo, "tests/counter.spec.ts", "// the writer's test in progress\n")
+write(repo, "docs/requirements/history.yaml", "feature: history\nrules:\n  - id: R5\n    by: owner\n")
+rc, out, err = py(repo, os.path.join(GATES, "amend.py"), "order", "--round", "2", "--stage", "tests")
+got = json.loads(out) if rc == 0 else {}
+check(rc == 0 and got.get("amended") is True and not any(p.startswith("tests/") for p in got.get("paths", []))
+      and "docs/requirements/history.yaml" in got.get("paths", []),
+      "bdd-tests' amendment carries the order's changed file, never the tests in progress", (rc, out, err))
+rc, out, err = py(repo, os.path.join(GATES, "amend.py"), "check", "--kind", "coding", "--round", "2", "--stage", "tests")
+check("outside the order" not in err and not os.path.isfile(os.path.join(repo, "tests", "changes.md")),
+      "bdd-tests' amendment check does not refuse the tests in progress, and writes no `requirements:` line before code", (rc, err[-400:]))
+git(repo, "checkout", "-q", "--", ".")
+git(repo, "clean", "-qfd")
+answer = dict(answer="T2: by review", questions="**T2** (example)", asks=json.dumps([{"role": "owner", "ids": ["history/R5.b"], "question": "q"}]),
+              kind="coding", features="counter,history", round="2")
+rc, t_out, err = bun(os.path.join(PACK, ".shared", "scripts", "amend-record.ts"), repo, art, stage="tests", **answer)
+rc2, d_out, err2 = bun(os.path.join(PACK, ".shared", "scripts", "amend-record.ts"), repo, art, stage="deliver", **answer)
+log = open(os.path.join(repo, "docs/requirements/history.owner.md")).read() if os.path.isfile(os.path.join(repo, "docs/requirements/history.owner.md")) else ""
+check(rc == 0 and rc2 == 0 and t_out["key"] == "run-ship-1:tests:round-1" and d_out["key"] == "run-ship-1:round-1"
+      and t_out["logged"] == ["docs/requirements/history.owner.md"] and log.count("## Round") == 2,
+      "the answer in bdd-tests is logged under a key of its own, apart from bdd-deliver's (each logs once)", (rc, t_out, err, rc2, d_out, err2))
+git(repo, "commit", "-qam", "x", "--allow-empty")
+subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", "clarification", "-m", "bdd-deliver-amendment: run-ship-1:round-1"],
+               cwd=repo, env=GITENV, check=True)
+rc, t2, err = bun(os.path.join(PACK, ".shared", "scripts", "amend-record.ts"), repo, art, stage="tests", **answer)
+check(rc == 0 and t2["committed"] is False, "bdd-deliver's amendment commit is not taken for bdd-tests' own", (rc, t2, err))
+
+# ------------------------------------------------------------------ the history gate and `unseal`
+probe = ("import os, sys; sys.path.insert(0, sys.argv[1]); os.chdir(sys.argv[2]); import tests; "
+         "print(sorted(tests.unsealed_by_order()))")
+write(repo, "docs/order.yaml", yaml.safe_dump({**o, "files": o["files"] + [{"path": "ops/reset.sh", "unseal": "A3"}]}, sort_keys=False))
+p = subprocess.run([sys.executable, "-B", "-c", probe, GATES, repo], capture_output=True, text=True, env=GITENV)
+check(p.returncode == 0 and p.stdout.strip() == "['ops/reset.sh']",
+      "the history gate counts the order's `unseal` files as code (no `requirements:` line for them)", (p.stdout, p.stderr[-300:]))
+
+# ------------------------------------------------------------------ the dry runs
+A = os.path.join(WORKSHOP, ".archon-home", "bin", "archon-0.18.0")
+if not os.access(A, os.X_OK):
+    check(False, f"no pinned Archon at {A}")
+    print(f"== {fails} failed")
+    sys.exit(1)
+HOME = os.path.join(ROOT, "archon-home")
+os.makedirs(HOME)
+NA = os.path.join(ROOT, "pack-no-agents")
+subprocess.run([sys.executable, os.path.join(FAKES, "lib", "no-agents.py"), PACK, NA], check=True)
+PROJ = os.path.join(ROOT, "project")
+os.makedirs(PROJ)
+git(PROJ, "init", "-q")
+git(PROJ, "commit", "-q", "--allow-empty", "-m", "base")
+H40 = {c: c * 40 for c in "1235"}
+PR = "https://github.com/acme/shop/pull/5"
+TAKE_F = {"number": 4, "url": "u", "repo": "github.com/acme/shop", "title": "Foundation", "product": 1, "features": [],
+          "feature_list": "", "kind": "foundation", "base": H40["1"], "order": "docs/order.yaml", "revision": 1, "unseal": [], "mutate": ""}
+DELIVER = {
+    "start": {"amend": False, "dir": "/a/r1", "features": "", "kind": "foundation", "order": "docs/order.yaml", "round": 1, "task": "/p/t.md"},
+    "brief": {"reopened": "[]", "work": "w", "writer": "/a/r1/writer.json"},
+    "implement__implement": {"done": True, "green": True, "red_cause": "", "summary": "built"},
+    "writer": {"answered": False, "answers": "", "changed": True, "conflicts": "[]", "machine": "[]", "unanswered": ""},
+    "published": "ok",
+    "validate": {"head": H40["2"], "output": "/a/r1/validation.txt", "reason": "", "verdict": "pass"},
+    "pr__prepare": {"base": "main", "body": None, "description": None, "existing": 5, "head": "sprint",
+                    "head_repo": {"host": "github.com", "path": "acme/shop"}, "repo": {"host": "github.com", "path": "acme/shop"},
+                    "summary": "s", "title": "Sprint"},
+    "pr__publish": {"base": "main", "base_revision": H40["1"], "head": "sprint", "head_repo": {"host": "github.com", "path": "acme/shop"},
+                    "head_revision": H40["2"], "is_draft": True, "maintainer_can_modify": None, "number": 5,
+                    "repo": {"host": "github.com", "path": "acme/shop"}, "schemaVersion": 1, "state": "open", "url": PR},
+    "threads": {"open": 0, "summary": "none"},
+    "ready": {"head": H40["2"], "ready": True, "url": PR},
+    # bdd-deliver's and bdd-tests' rounds share their ids (a dry run stubs by id): one stub holds both outputs.
+    "round": {"ask": False, "asks": "[]", "done": True, "pr_url": PR, "questions": "", "reason": "delivered", "report": "/a/r.md",
+              "report_json": "/a/r.json", "rounds": 1, "summary": "d", "threads_open": 0, "validation_red": "", "verdict": "ready",
+              "open_count": 0},
+    "deliver__update-pr-body": {"changed": False, "summary": "accurate"},
+    "deliver__report": {"outcome": "delivered", "pr_url": PR, "ready": True, "reason": "delivered", "summary": "done"},
+}
+REVIEW = {"asks": [], "elsewhere": [], "head": H40["2"], "report": "/a/r.md", "report_json": "/a/r.json", "summary": "s",
+          "verdict": "ready", "writer_open": 0}
+SNAP = {"snapshot__target": {"head": H40["2"], "base": H40["1"], "base_branch": "main", "pr": 5, "url": "u",
+                             "repo": "github.com/acme/shop", "kind": "foundation", "deploy": True},
+        "remote": {"verdict": "pass", "attempt": 1, "class": "", "reason": "", "url": "u", "files": ["vercel.json"], "max": 3},
+        "snapshot__report": {"passed": True, "head": H40["2"], "base": H40["1"], "deploy": True, "evidence": "{}"}}
+TAIL = {"merge": {"outcome": "merged", "number": 4, "pr": 5, "url": "u", "commit": H40["3"]}, "labels": {"open": False, "labels": []}}
+F_STUBS = {"take": TAKE_F, "freeze": {"head": H40["1"]}, "open_pr": {"number": 5, "url": "u", "opened": True},
+           "provision": {"provisioned": True, "reason": "r", "detail": "{}"},
+           "tests": {"outcome": "none", "head": H40["5"], "summary": "s"}, **DELIVER,
+           "review_foundation__publish": REVIEW, "seal": {"sealed": True, "why": "w"}, **SNAP, **TAIL}
+C_STUBS = {**F_STUBS,
+           "take": {**TAKE_F, "number": 6, "features": ["counter"], "feature_list": "counter", "kind": "coding", "mutate": "Sprint #6"},
+           "start": {**DELIVER["start"], "kind": "coding", "features": "counter"},
+           "validate": {**DELIVER["validate"], "verdict": "pass"},
+           "write": {"replies": [], "summary": "s"},
+           "review": {"reviewed": True, "not_reviewed_reason": "", "findings": []},
+           "tests__commit_tests": {"outcome": "committed", "head": H40["5"], "summary": "s"},
+           "review_sprint__publish": REVIEW, "seal": {"sealed": False, "why": "w"},
+           "snapshot__target": {**SNAP["snapshot__target"], "kind": "coding"}}
+del C_STUBS["tests"], C_STUBS["review_foundation__publish"]
+
+
+def dry(name, wf, stubs):
+    path = os.path.join(ROOT, f"{name}.stubs.yaml")
+    yaml.safe_dump(stubs, open(path, "w"), sort_keys=False)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("VERCEL")}
+    env["ARCHON_HOME"] = HOME
+    p = subprocess.run([A, "workflow", "run", wf, "--cwd", PROJ, "--workflow-source", NA, "--dry-run", "--stubs", path,
+                        "--default-stubs", "--json"], cwd=PROJ, env=env, capture_output=True, text=True, timeout=600)
+    try:
+        d = json.JSONDecoder().raw_decode(p.stdout.lstrip())[0]
+    except ValueError:
+        check(False, f"{name}: a trace", (p.stdout[-600:], p.stderr[-600:]))
+        return None, {}, []
+    states = {}
+    for t in d.get("trace", []):
+        states.setdefault(t["nodeId"], []).append(t["state"])
+    order_ = [t["nodeId"] for t in d.get("trace", []) if t["state"] in ("stubbed", "completed")]
+    return d, states, order_
+
+
+def ran(s, n):
+    return any(x in ("stubbed", "completed") for x in s.get(n, []))
+
+
+STEPS = ["take", "freeze", "open_pr", "base_check", "provision", "tests", "deliver__report", "seal", "snapshot__report", "merge", "labels"]
+d, s, o = dry("f-pass", "bdd-foundation-ship", F_STUBS)
+if d:
+    check(d["outcome"] == "completed" and d.get("completedOutcome") == "merged", "bdd-foundation-ship reaches `merged`",
+          (d["outcome"], d.get("completedOutcome"), d.get("nodeFailures")))
+    idx = [o.index(n) if n in o else -1 for n in STEPS]
+    check(-1 not in idx and idx == sorted(idx), "the foundation's steps in order: take, freeze, draft, base check (none), provision, "
+          "tests (none), the delivery, seal, snapshot, merge, labels", list(zip(STEPS, idx)))
+    check(ran(s, "review_foundation__publish") and not ran(s, "review_sprint__publish") and not ran(s, "mutate__needed"),
+          "the foundation's delivery: its own reviewer, no mutation", {k: s.get(k) for k in ("review_foundation__publish", "mutate__needed")})
+d, s, o = dry("f-nodeploy", "bdd-foundation-ship", {**F_STUBS, "provision": {"provisioned": False, "reason": "none", "detail": ""}})
+if d:
+    check(d.get("completedOutcome") == "merged" and not ran(s, "deploy_note"),
+          "no deploy target: nothing provisioned, no provision note; still merged", (d.get("completedOutcome"), s.get("deploy_note")))
+d, s, o = dry("c-pass", "bdd-sprint-ship", C_STUBS)
+if d:
+    check(d["outcome"] == "completed" and d.get("completedOutcome") == "merged", "bdd-sprint-ship reaches `merged`",
+          (d["outcome"], d.get("completedOutcome"), d.get("nodeFailures")))
+    steps = [n if n != "tests" else "tests__commit_tests" for n in STEPS]
+    idx = [o.index(n) if n in o else -1 for n in steps]
+    check(-1 not in idx and idx == sorted(idx), "the feature sprint's steps in order, the UI tests committed before the delivery",
+          list(zip(steps, idx)))
+    check(ran(s, "review_sprint__publish") and not ran(s, "review_foundation__publish") and ran(s, "mutate__needed"),
+          "the feature sprint's delivery: its own reviewer, the mutation step", {k: s.get(k) for k in ("review_sprint__publish", "mutate__needed")})
+# E3: a delivery that does not deliver (a resumed round that runs again and ends without a delivered
+# round: report.ts refuses it) fails the ship before the seal, the snapshot and the merge.
+d, s, o = dry("f-undelivered", "bdd-foundation-ship", {**F_STUBS, "deliver__report": {"outcome": "not-delivered"}})
+if d:
+    check(d["outcome"] == "failed" and not ran(s, "seal") and not ran(s, "snapshot__target") and not ran(s, "merge") and ran(s, "labels"),
+          "a delivery that does not deliver: no seal, no snapshot, no merge; the labels still run (E3)",
+          (d["outcome"], {k: s.get(k) for k in ("deliver__report", "seal", "snapshot__target", "merge", "labels")}))
+d, s, o = dry("c-undelivered", "bdd-sprint-ship", {**C_STUBS, "deliver__report": {"outcome": "not-delivered"}})
+if d:
+    check(d["outcome"] == "failed" and not ran(s, "seal") and not ran(s, "merge"), "the same in a feature sprint (E3)",
+          (d["outcome"], {k: s.get(k) for k in ("seal", "merge")}))
+
+# E3, the pieces a dry run does not execute: the rounds end only on a delivered round, and the
+# delivery's report refuses rounds that did not deliver.
+deliver = yaml.safe_load(open(os.path.join(PACK, "bdd-deliver", "bdd-deliver.yaml")))
+until = deliver["nodes"][0]["loop_group"]["until_bash"]
+got = {v: subprocess.run(["bash", "-c", until.replace("$round.output.done", v)]).returncode == 0 for v in ("true", "false")}
+check(got == {"true": True, "false": False}, "bdd-deliver's rounds end only on a delivered round (a resumed round runs until one is)", got)
+rc, out, err = bun(os.path.join(PACK, "bdd-deliver", "scripts", "report.ts"), repo, art,
+                   rounds=json.dumps({"done": False, "reason": "another_round"}))
+check(rc != 0 and "without a delivered round" in err, "the delivery's report refuses rounds that did not deliver", (rc, err))
+rc, out, err = bun(os.path.join(PACK, "bdd-deliver", "scripts", "report.ts"), repo, art,
+                   rounds=json.dumps({"done": True, "reason": "delivered", "pr_url": PR}))
+check(rc == 0 and out["ready"] is True, "and passes a delivered one", (rc, out, err))
+for name in ("bdd-foundation-ship", "bdd-sprint-ship"):
+    wf = yaml.safe_load(open(os.path.join(PACK, name, f"{name}.yaml")))
+    nodes = {n["id"]: n for n in wf["nodes"]}
+    after = all("trigger_rule" not in nodes[n] for n in ("seal", "snapshot", "merge"))
+    chain = "deliver" in nodes["seal"]["depends_on"] and "seal" in nodes["snapshot"]["depends_on"] and "snapshot" in nodes["merge"]["depends_on"]
+    check(after and chain, f"{name}: seal, snapshot and merge each wait on the step before, with no rule that runs them past a failure",
+          {n: nodes[n].get("depends_on") for n in ("seal", "snapshot", "merge")})
+
+print(f"== {fails} failed")
+sys.exit(1 if fails else 0)

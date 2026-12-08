@@ -119,7 +119,7 @@ export function createPr(intent: CreatePrIntent): PrRecord {
 
 /**
  * The markers around the description section a delivery round publishes.
- * `deliver/commands/update-pr-body.md` names them literally; a test holds it to these.
+ * `bdd-deliver/commands/update-pr-body.md` names them literally; a test holds it to these.
  */
 export const DESCRIPTION_SECTION = {
   start: '<!-- archon-delivery-description -->',

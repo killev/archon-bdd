@@ -16,7 +16,7 @@ the way) is refused, never hashed as its target or its text. A named file that i
 refused too, unless it is named after --allow, or is unsealed (below).
 
 The unsealed set: what a foundation writes after its architecture and before its seal (the
-bdd-foundation-ship node freeze_deploy): the files app.yaml names but the lint configuration (the
+bdd-foundation-ship step `seal`): the files app.yaml names but the lint configuration (the
 Compose file, the lifecycle scripts and what they source, the helpers, the deploy files) and
 docs/deploy.json. `record --unsealed` leaves them out of the record (the architecture's commit);
 `check --unsealed` lets one that the record does not hold be added or changed, and holds every

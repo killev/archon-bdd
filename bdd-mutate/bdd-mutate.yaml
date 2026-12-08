@@ -14,7 +14,7 @@ description: |
   resumed run starts the round again: this step then discards what its failed attempt left
   in tests/ and runs again.
 
-  Use when: archon-deliver includes it with its `mutate` input (bdd-sprint-ship passes it).
+  Use when: bdd-deliver includes it in a feature sprint, with its `mutate` input (bdd-sprint-ship passes it).
   NOT for: running by hand.
 
 model: ['@bdd-writer', large]
