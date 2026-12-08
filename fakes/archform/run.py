@@ -1,0 +1,466 @@
+"""The form of docs/architecture/app.yaml (versions 1 and 2, the deploy target), the frozen set's named
+files, the history's order and the foundation's history: model-free, inside the wall."""
+import json
+import os
+import re
+import shutil
+import sys
+
+sys.path.insert(0, os.path.join(os.environ["FAKES"], "lib"))
+from fake import *  # noqa: E402,F403
+
+os.environ["GIT_CONFIG_GLOBAL"] = f"{FAKE_ROOT}/gitconfig"
+write(os.environ["GIT_CONFIG_GLOBAL"], "[user]\n\tname = fake\n\temail = fake@example.invalid\n[init]\n\tdefaultBranch = main\n")
+
+V2 = '''version: 2
+app:
+  cwd: .
+  compose: compose.yaml
+  services: [web, db]
+  web: {service: web, container_port: 3000}
+  build: [bash, ops/build.sh]
+  start: [bash, ops/start.sh]
+  stop: [bash, ops/stop.sh]
+  reset: [bash, ops/reset.sh]
+  dirty: [bash, ops/dirty.sh]
+  fingerprint: [bash, ops/fingerprint.sh]
+  ready: {path: /__bdd/ready, timeout_seconds: 180}
+  revision: /__bdd/revision
+  helpers: [Dockerfile]
+  probes:
+    - {path: /, status: 200, contains: "<meta name=\\"generator\\""}
+    - {path: /__bdd/ready, status: 200, contains: "\\"database\\":\\"ok\\"", needs: [db]}'''
+DEPLOY = '''deploy:
+  provider: vercel
+  project: my-product
+  resources: [{id: db, integration: neon, plan: free}]
+  secret_names: [DATABASE_URL, APP_SECRET]
+  build: vercel
+  seed: {endpoint: /__bdd/seed}
+  files: [vercel.json, content/seed.json]
+  probes:
+    - {path: /, status: 200, contains: "<meta name=\\"generator\\""}'''
+
+
+def without(text, needle):
+    """grep -v: the lines that do not hold `needle`."""
+    return "\n".join(l for l in text.split("\n") if needle not in l)
+
+
+def until(text, line):
+    """sed '/^line$/,$d': everything before the first line equal to `line`."""
+    lines = text.split("\n")
+    return "\n".join(lines[:lines.index(line)] if line in lines else lines)
+
+
+FORM = '''import sys
+sys.path.insert(0, sys.argv[1])
+import architecture
+problems = []
+architecture.app_spec("docs/architecture/app.yaml", problems)
+print("\\n".join(problems) if problems else "FORM-OK")
+'''
+
+
+def form(name, text):
+    """The problems of app.yaml (architecture.py's app_spec), in $FAKE_ROOT/forms/<name>."""
+    d = f"{FAKE_ROOT}/forms/{name}"
+    os.makedirs(f"{d}/docs/architecture", exist_ok=True)
+    write(f"{d}/docs/architecture/app.yaml", text + "\n")
+    return run(["python3", "-", G], cwd=d, input=FORM, merge=True).out.rstrip("\n")
+
+
+def found(name, text, expected):
+    out = form(name, text)
+    if expected in out:
+        ok(f"{name}: refused ({expected})")
+    else:
+        fail(f"{name}: expected '{expected}', got: {out}")
+
+
+def launch_form(d):
+    r = run(["python3", f"{G}/launch.py", "form"], cwd=d, merge=True)
+    r.out = r.out.rstrip("\n")
+    return r
+
+
+# 1. Accepted forms.
+out = form("legacy", '''app:
+  cwd: .
+  start: "python3 -m http.server $PORT"
+  ready: /
+  reset: [bash, scripts/reset.sh]''')
+ok("a legacy version 1 app.yaml is read as before") if out == "FORM-OK" else fail(f"legacy: {out}")
+out = form("v2", V2)
+ok("version 2 without a deploy target") if out == "FORM-OK" else fail(f"v2: {out}")
+out = form("v2deploy", f"{V2}\n{DEPLOY}")
+ok("version 2 with a deploy target") if out == "FORM-OK" else fail(f"v2 deploy: {out}")
+r = launch_form(f"{FAKE_ROOT}/forms/v2deploy")
+if r.rc == 0 and "launch form (foundation): pass" in r.out:
+    ok("launch.py form: a complete version 2 is a foundation's")
+else:
+    fail(f"launch form: {r.out}")
+out = form("v2plain", '''version: 2
+app:
+  start: [python3, -m, http.server, $PORT]
+  stop: [bash, ops/stop.sh]
+  ready: {path: /, timeout_seconds: 30}''')
+ok("version 2 without services (a foreground start on $PORT)") if out == "FORM-OK" else fail(f"v2 plain: {out}")
+r = launch_form(f"{FAKE_ROOT}/forms/v2plain")
+if r.rc == 1 and "missing: services, compose, web, build, reset, dirty, fingerprint, revision" in r.out:
+    ok("launch.py form: a version 2 without everything the launch check runs is not a foundation's")
+else:
+    fail(f"launch form incomplete: {r.out}")
+
+# 2. Malformed.
+found("string-command", V2.replace("start: [bash, ops/start.sh]", 'start: "bash ops/start.sh"'), "app.start must be a list of words (version 2)")
+found("no-stop", without(V2, "  stop:"), "app.stop is required")
+found("no-compose", without(V2, "  compose:"), "app.compose is required with services")
+found("web-unknown", V2.replace("service: web,", "service: api,"), "app.web.service (api) must be one of app.services")
+found("probe-no-contains", V2.replace(', contains: "<meta name=\\"generator\\""', ""), "contains must be text the answer holds")
+found("needs-unknown", V2.replace("needs: [db]", "needs: [cache]"), "needs names cache, which is not in app.services")
+found("dirty-alone", without(V2, "fingerprint:"), "app.dirty and app.fingerprint come with app.reset")
+found("ready-string", V2.replace("ready: {path: /__bdd/ready, timeout_seconds: 180}", "ready: /__bdd/ready"), "app.ready must be {path")
+found("port-with-services", V2.replace("start: [bash, ops/start.sh]", "start: [bash, ops/start.sh, $PORT]"), "uses $PORT: with services")
+found("unknown-key", f"{V2}\n  deploy_now: true", "app has unknown keys: deploy_now")
+found("deploy-url", f"{V2}\n{DEPLOY}\n  url: https://my-product.vercel.app", "deploy has unknown keys: url")
+found("deploy-team", f"{V2}\n{DEPLOY}\n  team: kavoon", "deploy has unknown keys: team")
+found("deploy-local-build", f"{V2}\n{DEPLOY}".replace("  build: vercel", "  build: local"), "deploy.build must be `vercel`")
+found("deploy-secret-value", f"{V2}\n{DEPLOY}".replace("secret_names: [DATABASE_URL, APP_SECRET]", "secret_names: [postgres://u:p@h/db]"),
+      "deploy.secret_names must be a list of variable names")
+found("deploy-no-probes", f"{V2}\n{until(DEPLOY, '  probes:')}", "deploy.probes must list at least one")
+found("version-3", V2.replace("version: 2", "version: 3"), "version must be 1 or 2")
+
+# 3. Paths that leave the tree.
+found("cwd-escape", V2.replace("  cwd: .", "  cwd: ../other"), "app.cwd (../other) must be a path inside the repository")
+found("compose-escape", V2.replace("compose: compose.yaml", "compose: ../compose.yaml"), "app.compose (../compose.yaml) must be a path inside the repository")
+found("script-escape", V2.replace("reset: [bash, ops/reset.sh]", "reset: [bash, ../../evil.sh]"), "app.reset's script (../../evil.sh) must be a path inside the repository")
+found("script-absolute", V2.replace("stop: [bash, ops/stop.sh]", "stop: [/etc/stop.sh]"), "app.stop's script (/etc/stop.sh) must be a path inside the repository")
+d = f"{FAKE_ROOT}/forms/helper-link"
+os.makedirs(d)
+write(f"{FAKE_ROOT}/outside-Dockerfile", "FROM x\n")
+os.symlink(f"{FAKE_ROOT}/outside-Dockerfile", f"{d}/Dockerfile")
+found("helper-link", V2, "app.helpers entry (Dockerfile) leads outside the repository")
+d = f"{FAKE_ROOT}/forms/inner-link"
+write(f"{d}/real/Dockerfile", "FROM x\n")
+os.symlink("real/Dockerfile", f"{d}/Dockerfile")
+found("inner-link", V2, "app.helpers entry (Dockerfile) is a link (or is reached through one)")
+found("bash-c", V2.replace("reset: [bash, ops/reset.sh]", 'reset: [bash, -c, "rm -rf data"]'), "app.reset would be refused by the runner: a shell string")
+found("zsh", V2.replace("reset: [bash, ops/reset.sh]", "reset: [zsh, ops/reset.sh]"), "app.reset would be refused by the runner: a shell string or another shell")
+found("nested-dotdot", V2.replace("  cwd: .", "  cwd: app").replace("start: [bash, ops/start.sh]", "start: [bash, ../ops/start.sh]"),
+      "app.start's script (../ops/start.sh) must be a path inside the repository")
+found("numeric-helper", V2.replace("helpers: [Dockerfile]", "helpers: [42]"), "app.helpers entry 42 must be a path")
+out = form("d5", V2.replace(", needs: [db]", ""))
+r2 = launch_form(f"{FAKE_ROOT}/forms/d5")
+if out == "FORM-OK" and r2.rc == 1 and "no probe `needs: [db]`" in r2.out:
+    ok("a foundation's probes prove every service (D5); a coding sprint's form does not ask it")
+else:
+    fail(f"d5: {out} | {r2.out}")
+d = f"{FAKE_ROOT}/forms/exe"
+write(f"{d}/docs/architecture/app.yaml", V2.replace("build: [bash, ops/build.sh]", "build: [docker, compose, build]") + "\n")
+r = launch_form(d)
+if r.rc == 1 and "app.build must run a script in the repository" in r.out:
+    ok("a foundation's lifecycle commands each run a script in the repository (so they are frozen)")
+else:
+    fail(f"exe: {r.rc} {r.out}")
+d = f"{FAKE_ROOT}/forms/ops-link"
+os.makedirs(d)
+write(f"{FAKE_ROOT}/outside-ops/start.sh", "true\n")
+os.symlink(f"{FAKE_ROOT}/outside-ops", f"{d}/ops")
+found("ops-link", V2, "app.start's script (ops/start.sh) leads outside the repository")
+
+# 4. The frozen set's named files.
+d = f"{FAKE_ROOT}/frozen"
+for sub in ("docs/architecture", "docs/requirements", "ops"):
+    os.makedirs(f"{d}/{sub}", exist_ok=True)
+write(f"{d}/docs/architecture/app.yaml", V2 + "\n")
+write(f"{d}/docs/architecture/code.yaml", "lint:\n  config: [.lintrc]\n  command: [bash, ops/lint.sh]\n")
+write(f"{d}/.lintrc", "rules\n")
+write(f"{d}/.alint.yml", "version: 1\n")
+write(f"{d}/docs/foundation.json", '{"version": 1}\n')
+write(f"{d}/Dockerfile", "FROM scratch\n")
+write(f"{d}/compose.yaml", "{}\n")
+for c in ("build", "start", "stop", "reset", "dirty", "fingerprint"):
+    write(f"{d}/ops/{c}.sh", "#!/usr/bin/env bash\ntrue\n")
+write(f"{d}/ops/start.sh", "#!/usr/bin/env bash\nsource ops/lib.sh\ntrue\n")
+write(f"{d}/ops/lib.sh", "X=1\n")
+must(["git", "init", "-q"], cwd=d)
+
+
+def frozen(*args):
+    r = run(["python3", f"{G}/frozen.py", *args], cwd=d, merge=True)
+    r.out = r.out.rstrip("\n")
+    return r
+
+
+def lines(text):
+    return text.split("\n")
+
+
+def same_file(a, b):
+    try:
+        return open(a, "rb").read() == open(b, "rb").read()
+    except OSError:
+        return False
+
+
+r = frozen("record")
+try:
+    rec = sorted(jload(f"{d}/docs/frozen.json"))
+except (OSError, ValueError):
+    rec = []
+want = sorted("compose.yaml docs/architecture/app.yaml docs/architecture/code.yaml docs/foundation.json Dockerfile .alint.yml .lintrc "
+              "ops/build.sh ops/dirty.sh ops/fingerprint.sh ops/lib.sh ops/reset.sh ops/start.sh ops/stop.sh".split())
+if r.rc == 0 and rec == want:
+    ok("frozen.py record: the files app.yaml names, what they source, its helpers, the lint configuration and docs/foundation.json")
+else:
+    fail(f"frozen record: exit {r.rc}: {r.out} | recorded: {' '.join(rec)}")
+paths = run(["python3", f"{G}/frozen.py", "paths"], cwd=d).out.rstrip("\n")
+if '"ops/lib.sh"' in paths and '"docs/deploy.json"' in paths:
+    ok("frozen.py paths lists the named files (for the history and the clarification's commit)")
+else:
+    fail(f"frozen paths: {paths}")
+kinds = run(["python3", "-", G], cwd=d, input='''import os, sys
+sys.path.insert(0, sys.argv[1])
+import tests, frozen
+lint = tests.lint_config() | {os.path.normpath(p) for p in frozen.extra_paths()}
+print(tests.kind("ops/start.sh", lint), tests.kind("ops/lib.sh", lint), tests.kind("compose.yaml", lint), tests.kind("web/app.py", lint), tests.kind("docs/deploy.json", lint))
+''').out.rstrip("\n")
+if kinds == "requirements requirements requirements code requirements":
+    ok("the history's order: a change to a frozen ops file is the requirements' (it needs its tests/changes.md line)")
+else:
+    fail(f"kinds: {kinds}")
+with open(f"{d}/ops/lib.sh", "a") as f:
+    f.write("echo changed\n")
+r = frozen("check")
+if r.rc == 1 and "changed ops/lib.sh" in lines(r.out):
+    ok("frozen.py check: a changed helper behind an untouched entry point is a change")
+else:
+    fail(f"frozen check lib: {r.rc} {r.out}")
+r = frozen("check", "--allow", "ops/")
+if r.rc == 0 and "changed ops/lib.sh (allowed)" in r.out:
+    ok("frozen.py check --allow ops/: the folder's files may differ")
+else:
+    fail(f"frozen allow: {r.rc} {r.out}")
+write(f"{d}/docs/deploy.json", '{"url": "https://x.vercel.app"}\n')
+r = frozen("check", "--allow", "ops/")
+if r.rc == 1 and "added docs/deploy.json" in lines(r.out):
+    ok("frozen.py check: docs/deploy.json written after the record is a change")
+else:
+    fail(f"frozen deploy.json: {r.rc} {r.out}")
+os.remove(f"{d}/ops/stop.sh")
+shutil.copy(f"{d}/docs/frozen.json", f"{FAKE_ROOT}/frozen.before")
+r = frozen("record")
+if r.rc == 1 and "missing ops/stop.sh: the frozen set names it" in r.out and same_file(f"{d}/docs/frozen.json", f"{FAKE_ROOT}/frozen.before"):
+    ok("frozen.py record refuses a missing named file and writes nothing")
+else:
+    fail(f"frozen missing: {r.rc} {r.out}")
+r = frozen("record", "--allow", "ops/stop.sh")
+if r.rc == 0 and '"ops/stop.sh"' not in read(f"{d}/docs/frozen.json"):
+    ok("frozen.py record --allow: a named file not written yet is left out")
+else:
+    fail(f"frozen allow missing: {r.rc} {r.out}")
+write(f"{d}/ops/stop.sh", "#!/usr/bin/env bash\ntrue\n")
+os.symlink("../app.yaml", f"{d}/docs/architecture/link.yaml")
+shutil.copy(f"{d}/docs/frozen.json", f"{FAKE_ROOT}/frozen.before")
+r = frozen("record")
+r2 = frozen("check")
+if (r.rc == 1 and "docs/architecture/link.yaml is reached through a link" in r.out
+        and same_file(f"{d}/docs/frozen.json", f"{FAKE_ROOT}/frozen.before") and r2.rc == 1 and "through a link" in r2.out):
+    ok("frozen.py refuses a link in the frozen set (record and check)")
+else:
+    fail(f"frozen link: {r.rc} {r.out} | {r2.rc} {r2.out}")
+os.remove(f"{d}/docs/architecture/link.yaml")
+shutil.move(f"{d}/docs/frozen.json", f"{FAKE_ROOT}/frozen.real")
+write(f"{FAKE_ROOT}/frozen-target", "{}\n")
+os.symlink(f"{FAKE_ROOT}/frozen-target", f"{d}/docs/frozen.json")
+r = frozen("record")
+if r.rc != 0 and read(f"{FAKE_ROOT}/frozen-target").rstrip("\n") == "{}" and "is a link or not a regular file: nothing recorded" in r.out:
+    ok("frozen.py record never writes through a linked docs/frozen.json")
+else:
+    fail(f"frozen output link: {r.rc} {r.out}")
+os.remove(f"{d}/docs/frozen.json")
+shutil.move(f"{FAKE_ROOT}/frozen.real", f"{d}/docs/frozen.json")
+os.makedirs(f"{d}/shared")
+shutil.move(f"{d}/ops/lib.sh", f"{d}/shared/lib.sh")
+os.symlink("../shared/lib.sh", f"{d}/ops/lib.sh")
+r = frozen("check")
+if r.rc == 1 and "ops/lib.sh is reached through a link (ops/lib.sh)" in r.out:
+    ok("frozen.py: a sourced helper reached through a link is refused (the link is named, not only its target)")
+else:
+    fail(f"frozen sourced link: {r.rc} {r.out}")
+os.remove(f"{d}/ops/lib.sh")
+shutil.move(f"{d}/shared/lib.sh", f"{d}/ops/lib.sh")
+write(f"{d}/docs/architecture/code.yaml", "lint:\n  config: [../outside.cfg]\n  command: [bash, ops/lint.sh]\n")
+r = frozen("check")
+if r.rc == 1 and "../outside.cfg: a named file must be a path inside the repository" in r.out:
+    ok("frozen.py: a lint configuration path outside the repository is refused, never read")
+else:
+    fail(f"frozen lint path: {r.rc} {r.out}")
+v = run(["python3", f"{G}/frozen.py", "lint-value", "command"], cwd=d).out.rstrip("\n")
+if v == '["bash", "ops/lint.sh"]':
+    ok("frozen.py lint-value reads code.yaml with the pack's own script")
+else:
+    fail(f"lint-value: {v}")
+write(f"{d}/docs/architecture/code.yaml", "lint:\n  config: [.lintrc]\n  command: [bash, ops/lint.sh]\n")
+write(f"{d}/yaml.py", 'raise SystemExit("PLANTED yaml.py RAN")\n')
+r = run(["bash", f"{G}/validate.sh", "lint"], cwd=d, merge=True)
+if "PLANTED" not in r.out:
+    ok("validate.sh never imports a module the checkout holds (a planted yaml.py does not run)")
+else:
+    fail(f"planted yaml: {r.out.rstrip()}")
+os.remove(f"{d}/yaml.py")
+
+
+# 5. The foundation's history.
+def repo(name):
+    """A product repository with a base commit; its folder."""
+    r_ = f"{FAKE_ROOT}/h/{name}"
+    os.makedirs(r_)
+    must(["git", "init", "-q"], cwd=r_)
+    write(f"{r_}/README.md", "# p\n")
+    must(["git", "add", "-A"], cwd=r_)
+    must(["git", "commit", "-qm", "base"], cwd=r_)
+    return r_
+
+
+def commit(r_, message):
+    must(["git", "add", "-A"], cwd=r_)
+    must(["git", "commit", "-qm", message], cwd=r_)
+
+
+def head(r_):
+    return must(["git", "rev-parse", "HEAD"], cwd=r_).strip()
+
+
+def arch(r_):
+    write(f"{r_}/docs/architecture/app.yaml", V2 + "\n")
+    write(f"{r_}/docs/architecture/code.yaml", "lint:\n  config: [.lintrc]\n")
+    write(f"{r_}/.lintrc", "r\n")
+
+
+def impl(r_):
+    write(f"{r_}/ops/start.sh", "true\n")
+    write(f"{r_}/compose.yaml", "{}\n")
+
+
+def hist(r_, base):
+    res = run(["python3", f"{G}/foundation_history.py", "foundation", "--base", base], cwd=r_, merge=True)
+    res.out = res.out.rstrip("\n")
+    return res
+
+
+r = repo("good")
+b = head(r)
+arch(r)
+commit(r, "architecture")
+impl(r)
+write(f"{r}/tests/changes.md", "requirements: x\n")
+commit(r, "implementation")
+h = hist(r, b)
+if h.rc == 0 and "foundation history: the architecture at" in h.out:
+    ok("foundation history: the architecture (with its lint configuration), then the implementation, tests/changes.md only")
+else:
+    fail(f"history good: {h.rc} {h.out}")
+r = repo("early")
+b = head(r)
+impl(r)
+commit(r, "implementation")
+arch(r)
+commit(r, "architecture")
+h = hist(r, b)
+if h.rc == 1 and "writes implementation (compose.yaml, ops/start.sh) before the architecture commit" in h.out:
+    ok("foundation history: implementation before the architecture fails")
+else:
+    fail(f"history early: {h.rc} {h.out}")
+r = repo("mixed")
+b = head(r)
+arch(r)
+impl(r)
+commit(r, "all at once")
+h = hist(r, b)
+if h.rc == 1 and "before the architecture commit" in h.out:
+    ok("foundation history: the architecture committed with the implementation fails")
+else:
+    fail(f"history mixed: {h.rc} {h.out}")
+r = repo("tests")
+b = head(r)
+arch(r)
+commit(r, "architecture")
+impl(r)
+write(f"{r}/tests/home.spec.ts", "test()\n")
+commit(r, "implementation")
+h = hist(r, b)
+if h.rc == 1 and "writes tests/home.spec.ts: a foundation writes no test" in h.out:
+    ok("foundation history: a test file fails")
+else:
+    fail(f"history tests: {h.rc} {h.out}")
+r = repo("feature-base")
+write(f"{r}/docs/requirements/search.yaml", "x\n")
+write(f"{r}/tests/a.spec.ts", "x\n")
+commit(r, "an old product")
+b = head(r)
+arch(r)
+commit(r, "architecture")
+h = hist(r, b)
+if h.rc == 1 and re.search(r"the base .* holds a feature requirement", h.out) and "holds tests/a.spec.ts under tests/" in h.out:
+    ok("foundation history: a base with a feature or tests is no foundation's")
+else:
+    fail(f"history base: {h.rc} {h.out}")
+r = repo("noarch")
+b = head(r)
+h = hist(r, b)
+if h.rc == 1 and "no architecture commit on the branch" in h.out:
+    ok("foundation history: no architecture commit fails")
+else:
+    fail(f"history noarch: {h.rc} {h.out}")
+r = repo("untracked")
+b = head(r)
+arch(r)
+commit(r, "architecture")
+write(f"{r}/docs/requirements/nav.yaml", "x\n")
+h = hist(r, b)
+if h.rc == 1 and "the tree holds a feature requirement (docs/requirements/nav.yaml)" in h.out:
+    ok("foundation history: a feature file not yet committed fails too")
+else:
+    fail(f"history untracked: {h.rc} {h.out}")
+
+# 6. A coding sprint keeps the base's features; the base's kind is read from the base.
+r = repo("features")
+write(f"{r}/docs/frozen.json", '{"docs/requirements/a.yaml": "1", "docs/requirements/b.yaml": "2", "docs/requirements/questions.yaml": "3"}\n')
+write(f"{r}/docs/requirements/a.yaml", "a\n")
+write(f"{r}/docs/requirements/b.yaml", "b\n")
+arch(r)
+commit(r, "two features, a v2 foundation")
+b = head(r)
+
+
+def features(r_, base):
+    res = run(["python3", f"{G}/foundation_history.py", "features", "--base", base], cwd=r_, merge=True)
+    res.out = res.out.rstrip("\n")
+    return res
+
+
+f_ = features(r, b)
+if f_.rc == 0:
+    ok("features: the tree records the base's features")
+else:
+    fail(f"features same: {f_.rc} {f_.out}")
+os.remove(f"{r}/docs/requirements/b.yaml")
+write(f"{r}/docs/frozen.json", '{"docs/requirements/a.yaml": "1"}\n')
+commit(r, "a feature and its record removed together")
+f_ = features(r, b)
+if f_.rc == 1 and "records 1 feature(s), fewer than the base's 2" in f_.out and "docs/requirements/b.yaml is no longer recorded" in f_.out:
+    ok("features: a feature removed with its record fails (the record cannot vouch for itself)")
+else:
+    fail(f"features fewer: {f_.rc} {f_.out}")
+v2 = run(["python3", f"{G}/foundation_history.py", "base-v2", "--base", b], cwd=r).out.rstrip("\n")
+r2 = repo("legacy")
+b2 = head(r2)
+v1 = run(["python3", f"{G}/foundation_history.py", "base-v2", "--base", b2], cwd=r2).out.rstrip("\n")
+if v2 == "yes" and v1 == "no":
+    ok("base-v2: a version 2 foundation on the base is read from the base")
+else:
+    fail(f"base-v2: {v2} {v1}")
+
+finish()

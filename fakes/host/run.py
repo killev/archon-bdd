@@ -1,27 +1,18 @@
-# The fake host (fakes/lib/fake-host.py, run through fakes/lib/host.sh) runs real pack scripts
-# end to end with no Archon and no forge: the pack's own publish() files sprint tickets on a
-# fake issue, .shared/scripts/sprint-claim.ts (kind coding) unpacks one into a checkout and labels the sprint, and a
-# ticket naming .GIT/config or ../x writes nothing. Runs inside fakes/run's wall; every file is
-# in $FAKE_ROOT.
-H="$FAKES/lib/host.sh"
-FH="$FAKES/lib/fake-host.py"
-fails=0
-pass() { echo "ok   $*"; }
-fail() { echo "FAIL $*"; fails=$((fails + 1)); }
-# judge <python program on stdin> <args>: the program prints ok/FAIL lines; a crash is a FAIL.
-judge() {
-  local out rc
-  out="$(python3 - "$@" 2>&1)" && rc=0 || rc=$?
-  echo "$out"
-  fails=$((fails + $(grep -c '^FAIL' <<<"$out" || true)))
-  if ((rc != 0)) && ! grep -q '^FAIL' <<<"$out"; then fail "a check crashed (exit $rc)"; fi
-}
+"""The fake host (fakes/lib/fake-host.py, run through fake.host()) runs real pack scripts end to end
+with no Archon and no forge: the pack's own publish() files sprint tickets on a fake issue,
+.shared/scripts/sprint-claim.ts (kind coding) unpacks one into a checkout and labels the sprint, and
+a ticket naming .GIT/config or ../x writes nothing. Runs inside fakes/run's wall; every file is in
+$FAKE_ROOT."""
+import json
+import os
+import sys
 
-# The fake forge's world: one repository and three sprint issues. #7 is on a run's item.
-seed() {
-  mkdir -p "$1"
-  cat > "$1/state.json" <<'EOF'
-{
+sys.path.insert(0, os.path.join(os.environ["FAKES"], "lib"))
+from fake import *  # noqa: E402,F403
+
+FH = f"{FAKES}/lib/fake-host.py"
+
+STATE = r'''{
   "repos": [{
     "host": "github.com", "path": "acme/shop",
     "labels": [{"name": "bdd-sprint", "color": "c5def5", "description": "A sprint ticket"}],
@@ -36,27 +27,32 @@ seed() {
   }],
   "items": [{"key": "issue-7", "projectKey": "acme/shop", "runs": ["run-claim-7"]}]
 }
-EOF
-}
-W="$FAKE_ROOT/forge"
-seed "$W"
-export FAKE_FORGE_STATE="$W/state.json"
+'''
+
+
+def seed(d):
+    """The fake forge's world: one repository and three sprint issues. #7 is on a run's item."""
+    os.makedirs(d, exist_ok=True)
+    write(f"{d}/state.json", STATE)
+
+
+W = f"{FAKE_ROOT}/forge"
+seed(W)
+STATE_FILE = f"{W}/state.json"
 
 # A ticket is written the way the pack writes it: .bdd/tickets.ts publish(), through the fake.
-cat > "$W/publish.ts" <<EOF
-import { readFileSync } from 'node:fs';
-import { emit } from 'archon:script';
-import { publish, type Section } from '$PACK/.bdd/tickets.ts';
+write(f"{W}/publish.ts", f'''import {{ readFileSync }} from 'node:fs';
+import {{ emit }} from 'archon:script';
+import {{ publish, type Section }} from '{PACK}/.bdd/tickets.ts';
 const spec = JSON.parse(readFileSync(process.argv[2], 'utf8'));
-const sections: Section[] = spec.sections.map((s: { path: string; kind: Section['kind']; text?: string; base64?: string }) => ({
+const sections: Section[] = spec.sections.map((s: {{ path: string; kind: Section['kind']; text?: string; base64?: string }}) => ({{
   path: s.path,
   kind: s.kind,
   content: s.base64 === undefined ? s.text : new Uint8Array(Buffer.from(s.base64, 'base64')),
-}));
-emit(publish({ repo: spec.repo, number: spec.number }, sections, spec.options ?? {}));
-EOF
-python3 - "$W" <<'PY'
-import base64, json, os, sys
+}}));
+emit(publish({{ repo: spec.repo, number: spec.number }}, sections, spec.options ?? {{}}));
+''')
+must(["python3", "-", W], input=r'''import base64, json, os, sys
 w = sys.argv[1]
 repo = {"host": "github.com", "path": "acme/shop"}
 big = "".join(f"line {i:05d} of a file longer than one comment holds\n" for i in range(1500))
@@ -79,17 +75,23 @@ with open(os.path.join(w, "expect7.json"), "w") as f:
     json.dump({"docs/requirements/cart.yaml": specs[7][0]["text"],
                "tests/e2e/big.txt": big, "assets/logo.bin:b64": base64.b64encode(binary).decode(),
                "delta": specs[7][3]["text"]}, f)
-PY
+''')
 
-publish() {  # publish <dir holding state.json> <issue>
-  FAKE_FORGE_STATE="$1/state.json" FAKE_FORGE_LOG="$1/publish.log" \
-    "$H" -C "$1" "$W/publish.ts" "$W/spec$2.json" > "$1/publish$2.out" 2> "$1/publish$2.err"
-}
+
+def publish(d, n):
+    """publish() of ticket #n, in the world in folder d; output in d/publish<n>.out|err."""
+    r = host(f"{W}/publish.ts", f"{W}/spec{n}.json", state=f"{d}/state.json", log=f"{d}/publish.log", cwd=d)
+    write(f"{d}/publish{n}.out", r.out)
+    write(f"{d}/publish{n}.err", r.err)
+    return r.rc == 0
+
 
 # 1. publish() through the fake: comments in the tickets format, a manifest in the body.
-if publish "$W" 7; then pass "publish() files sprint #7 through the fake forge"; else fail "publish #7: $(cat "$W/publish7.err")"; fi
-judge "$W" <<'PY'
-import json, os, sys
+if publish(W, 7):
+    ok("publish() files sprint #7 through the fake forge")
+else:
+    fail(f"publish #7: {read(f'{W}/publish7.err').rstrip()}")
+judge(r'''import json, os, sys
 w = sys.argv[1]
 st = json.load(open(os.path.join(w, "state.json")))
 issue = next(i for i in st["repos"][0]["issues"] if i["number"] == 7)
@@ -105,45 +107,63 @@ ops = [json.loads(l)["op"] for l in open(os.path.join(w, "publish.log"))]
 writes = sorted({json.loads(l)["op"] for l in open(os.path.join(w, "publish.log")) if json.loads(l)["write"]})
 ok = writes == ["workitem.comment.upsert", "workitem.edit-body"] and ops.count("workitem.comment.upsert") == 5
 print("ok   the log holds every call: 5 comment upserts and one body edit" if ok else f"FAIL log writes: {writes} {ops}")
-PY
+''', W)
+
+
+def same_bytes(a, b):
+    try:
+        return open(a, "rb").read() == open(b, "rb").read()
+    except OSError:
+        return False
+
 
 # The same calls on the same world give the same world and the same log, byte for byte.
-seed "$FAKE_ROOT/twin"
-publish "$FAKE_ROOT/twin" 7 || true
-if cmp -s "$W/state.json" "$FAKE_ROOT/twin/state.json" && cmp -s "$W/publish.log" "$FAKE_ROOT/twin/publish.log"; then
-  pass "deterministic: a second world holds the same state and log"
-else
-  fail "the twin world differs from the first"
-fi
-for n in 8 9; do
-  if publish "$W" "$n"; then pass "publish() files ticket #$n"; else fail "publish #$n: $(cat "$W/publish$n.err")"; fi
-done
+TWIN = f"{FAKE_ROOT}/twin"
+seed(TWIN)
+publish(TWIN, 7)
+if same_bytes(f"{W}/state.json", f"{TWIN}/state.json") and same_bytes(f"{W}/publish.log", f"{TWIN}/publish.log"):
+    ok("deterministic: a second world holds the same state and log")
+else:
+    fail("the twin world differs from the first")
+for n in (8, 9):
+    if publish(W, n):
+        ok(f"publish() files ticket #{n}")
+    else:
+        fail(f"publish #{n}: {read(f'{W}/publish{n}.err').rstrip()}")
 
 # A checkout whose origin names the repository: claim resolves it through the fake's `resolve`.
-C="$W/checkout"
-mkdir -p "$C/docs/requirements"
-git -C "$C" init -q
-git -C "$C" -c user.email=f@f -c user.name=f -c core.hooksPath=/dev/null commit -q --allow-empty -m base
-git -C "$C" remote add origin https://github.com/acme/shop.git
-printf 'feature: home\n' > "$C/docs/requirements/home.yaml"
-snapshot() {  # every file under the folder with its sha256, sorted
-  (cd "$1" && find . -type f -print0 | sort -z | xargs -0 shasum -a 256)
-}
+C = f"{W}/checkout"
+os.makedirs(f"{C}/docs/requirements")
+must(["git", "-C", C, "init", "-q"])
+git("-C", C, "commit", "-q", "--allow-empty", "-m", "base")
+must(["git", "-C", C, "remote", "add", "origin", "https://github.com/acme/shop.git"])
+write(f"{C}/docs/requirements/home.yaml", "feature: home\n")
+
+
+def claim(name, n=None, **inputs):
+    """sprint-claim.ts (kind coding) in the checkout; output in W/<name>.out|err, its log W/<name>.log."""
+    ins = {"kind": "coding", **inputs}
+    r = host(".shared/scripts/sprint-claim.ts", state=STATE_FILE, log=f"{W}/{name}.log", cwd=C, inputs=ins,
+             engine={"WORKFLOW_ID": f"run-claim-{n}", "ARTIFACTS_DIR": f"{W}/art{name[len('claim'):]}"})
+    write(f"{W}/{name}.out", r.out)
+    write(f"{W}/{name}.err", r.err)
+    return r
+
 
 # 2. Taking the order on #7 (the run is on item issue-7). The ticket as published in 1 (a delta,
 #    no order, no published requirements) is refused, writing nothing; the ticket as a requirements
 #    workflow publishes it (whole files and docs/order.yaml) is taken: files into the checkout.
-snapshot "$C" > "$W/checkout-before7.sums"
-if FAKE_FORGE_LOG="$W/claim7old.log" "$H" -C "$C" -e WORKFLOW_ID=run-claim-7 -e ARTIFACTS_DIR="$W/art7old" \
-  -i kind=coding .shared/scripts/sprint-claim.ts > "$W/claim7old.out" 2> "$W/claim7old.err"; then
-  fail "a ticket with no published order was taken"
-else
-  snapshot "$C" > "$W/checkout-after7.sums"
-  grep -q "carries no published order yet" "$W/claim7old.err" && cmp -s "$W/checkout-before7.sums" "$W/checkout-after7.sums" \
-    && pass "a ticket with no published order (a delta, no requirements stage) is refused, writing nothing" || fail "claim7old: $(cat "$W/claim7old.err")"
-fi
-python3 - "$W" "$(git -C "$C" rev-parse HEAD)" <<'PY'
-import base64, hashlib, json, os, sys
+before = tree_sums(C)
+r = claim("claim7old", 7)
+if r.rc == 0:
+    fail("a ticket with no published order was taken")
+else:
+    after = tree_sums(C)
+    if "carries no published order yet" in r.err and before == after:
+        ok("a ticket with no published order (a delta, no requirements stage) is refused, writing nothing")
+    else:
+        fail(f"claim7old: {r.err.rstrip()}")
+must(["python3", "-", W, git("-C", C, "rev-parse", "HEAD").out.strip()], input=r'''import base64, hashlib, json, os, sys
 w, head = sys.argv[1], sys.argv[2]
 spec = json.load(open(os.path.join(w, "spec7.json")))
 want = json.load(open(os.path.join(w, "expect7.json")))
@@ -159,16 +179,15 @@ spec.update(sections=sections, options={"complete": True, "progress": ["requirem
 json.dump(spec, open(os.path.join(w, "spec7.json"), "w"))
 want["docs/requirements/home.yaml"] = sections[-2]["text"]
 json.dump(want, open(os.path.join(w, "expect7.json"), "w"))
-PY
-publish "$W" 7 || fail "publish the order of #7: $(cat "$W/publish7.err")"
-if FAKE_FORGE_LOG="$W/claim7.log" "$H" -C "$C" -e WORKFLOW_ID=run-claim-7 -e ARTIFACTS_DIR="$W/art7" \
-  -i kind=coding .shared/scripts/sprint-claim.ts > "$W/claim7.out" 2> "$W/claim7.err"; then
-  pass "sprint-claim.ts takes the order of sprint #7"
-else
-  fail "claim #7: $(cat "$W/claim7.err")"
-fi
-judge "$W" <<'PY'
-import base64, json, os, sys
+''')
+if not publish(W, 7):
+    fail(f"publish the order of #7: {read(f'{W}/publish7.err').rstrip()}")
+r = claim("claim7", 7)
+if r.rc == 0:
+    ok("sprint-claim.ts takes the order of sprint #7")
+else:
+    fail(f"claim #7: {r.err.rstrip()}")
+judge(r'''import base64, json, os, sys
 w = sys.argv[1]
 c, art = os.path.join(w, "checkout"), os.path.join(w, "art7")
 want = json.load(open(os.path.join(w, "expect7.json")))
@@ -207,20 +226,19 @@ writes = [(e["op"], e["request"].get("name")) for e in log if e["write"]]
 ok = ("workitem.label.add", "bdd-sprint-active") in writes and ("workitem.label.remove", "bdd-sprint-blocked") in writes \
     and {op for op, _ in writes} <= {"repo.label.ensure", "workitem.label.add", "workitem.label.remove"}
 print("ok   claim's only forge writes are labels" if ok else f"FAIL writes: {writes}")
-PY
+''', W)
 
 # 3. A ticket naming .GIT/config (beside a good path), and one naming ../x: nothing written.
-for n in 8 9; do
-  labels_before="$(python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); print(json.dumps(next(i for i in s["repos"][0]["issues"] if i["number"]==int(sys.argv[2]))["labels"]))' "$FAKE_FORGE_STATE" "$n")"
-  snapshot "$C" > "$W/checkout-before$n.sums"
-  if FAKE_FORGE_LOG="$W/claim$n.log" "$H" -C "$C" -i number="$n" -i repo_host=github.com -i repo_path=acme/shop \
-    -e WORKFLOW_ID="run-claim-$n" -e ARTIFACTS_DIR="$W/art$n" -i kind=coding .shared/scripts/sprint-claim.ts > "$W/claim$n.out" 2> "$W/claim$n.err"; then
-    fail "claim #$n succeeded on a ticket with an unsafe path"
-  else
-    pass "claim #$n refuses: $(head -c 160 "$W/claim$n.err")"
-  fi
-  judge "$W" "$n" "$labels_before" <<'PY'
-import json, os, sys
+for n in (8, 9):
+    st = jload(STATE_FILE)
+    labels_before = json.dumps(next(i for i in st["repos"][0]["issues"] if i["number"] == n)["labels"])
+    before = tree_sums(C)
+    r = claim(f"claim{n}", n, number=n, repo_host="github.com", repo_path="acme/shop")
+    if r.rc == 0:
+        fail(f"claim #{n} succeeded on a ticket with an unsafe path")
+    else:
+        ok(f"claim #{n} refuses: {r.err.encode()[:160].decode(errors='ignore').rstrip(chr(10))}")
+    judge(r'''import json, os, sys
 w, n, before = sys.argv[1], int(sys.argv[2]), json.loads(sys.argv[3])
 c = os.path.join(w, "checkout")
 err = open(os.path.join(w, f"claim{n}.err")).read()
@@ -241,15 +259,15 @@ print(f"ok   no forge write at all, only reads ({', '.join(reads)})" if not writ
 st = json.load(open(os.path.join(w, "state.json")))
 labels = next(i for i in st["repos"][0]["issues"] if i["number"] == n)["labels"]
 print("ok   the issue's labels are as they were" if labels == before else f"FAIL labels {before} -> {labels}")
-PY
-  snapshot "$C" > "$W/checkout-after$n.sums"
-  if cmp -s "$W/checkout-before$n.sums" "$W/checkout-after$n.sums"; then pass "the checkout is byte for byte as before"; else
-    fail "the checkout changed: $(diff "$W/checkout-before$n.sums" "$W/checkout-after$n.sums" | head -5)"; fi
-done
+''', W, n, labels_before)
+    after = tree_sums(C)
+    if before == after:
+        ok("the checkout is byte for byte as before")
+    else:
+        fail(f"the checkout changed: {sums_diff(before, after)[:5]}")
 
 # 4. The fake itself: what a forge without an operation answers, injected failures, its walls.
-judge "$W" "$FH" <<'PY'
-import json, os, subprocess, sys
+judge(r'''import json, os, subprocess, sys
 w, fh = sys.argv[1], sys.argv[2]
 env = dict(os.environ, FAKE_FORGE_STATE=os.path.join(w, "state.json"), FAKE_FORGE_LOG=os.path.join(w, "ask.log"))
 def call(*args, data=None, **extra):
@@ -285,7 +303,6 @@ ok = code == 3 and not os.path.exists(os.path.join(os.path.dirname(w), "outside.
 print("ok   a log outside the state's folder is refused, and not written" if ok else f"FAIL outside log: {code}")
 asked = [json.loads(l) for l in open(env["FAKE_FORGE_LOG"])]
 print("ok   every call is logged" if len(asked) == 5 else f"FAIL ask.log holds {len(asked)} calls")
-PY
+''', W, FH)
 
-echo "== $fails failed"
-exit $((fails ? 1 : 0))
+finish()

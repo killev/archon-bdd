@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Run one fake (a model-free test of the pack) behind a wall. The only way to run a fake.
 
-    fakes/run <scenario>        fakes/<scenario>/run.sh
+    fakes/run <scenario>        fakes/<scenario>/run.py
     fakes/run --list
+
+A scenario is a Python script (stdlib, plus fakes/lib/fake.py). TODO(step 10): launch-docker and
+mutate-docker still have a bash run.sh; the runner accepts run.sh only until they are converted.
 
 Every run:
 - gets a disposable folder (FAKE_ROOT) holding the scenario's HOME, TMPDIR and the safe.py
@@ -84,9 +87,18 @@ PROBES = {
 OWN_WALL = {"confine", "launch-docker", "mutate-docker"}
 
 
+def entry(name):
+    """The scenario's script and how to run it: run.py with python3; run.sh with bash only while
+    the two Docker scenarios are not converted (TODO step 10)."""
+    for f, cmd in (("run.py", ["python3"]), ("run.sh", ["/bin/bash", "-euo", "pipefail"])):
+        p = os.path.join(FAKES, name, f)
+        if os.path.isfile(p):
+            return cmd + [p]
+    return None
+
+
 def scenarios():
-    return sorted(d for d in os.listdir(FAKES)
-                  if os.path.isfile(os.path.join(FAKES, d, "run.sh")))
+    return sorted(d for d in os.listdir(FAKES) if os.path.isdir(os.path.join(FAKES, d)) and entry(d))
 
 
 def snapshot(d):
@@ -106,9 +118,9 @@ def main(argv):
         print("\n".join(scenarios()))
         return 0
     name = argv[0]
-    script = os.path.join(FAKES, name, "run.sh")
-    if not os.path.isfile(script):
-        print(f"fakes/run: no scenario {name} (fakes/{name}/run.sh)", file=sys.stderr)
+    script = entry(name) if os.path.isdir(os.path.join(FAKES, name)) else None
+    if not script:
+        print(f"fakes/run: no scenario {name} (fakes/{name}/run.py)", file=sys.stderr)
         return 2
     own_wall = name in OWN_WALL
 
@@ -185,7 +197,7 @@ def main(argv):
                       file=sys.stderr)
 
         print(f"== fake {name}" + (" (its own wall)" if own_wall else ""), flush=True)
-        p = subprocess.run(prefix + ["/bin/bash", "-euo", "pipefail", script], cwd=root, env=env)
+        p = subprocess.run(prefix + script, cwd=root, env=env)
         after = snapshot(outside)
         if after != before:
             changed = sorted(set(after) ^ set(before) | {k for k in before if after.get(k) != before[k]})
