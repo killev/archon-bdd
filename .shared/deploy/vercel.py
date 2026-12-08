@@ -472,7 +472,8 @@ def provision(d, repo):
                     "metadata": {"region": region, "auth": False}})
                 store = (store or {}).get("store") or store
                 created.append(f"{r['integration']} store {name} ({store.get('id')}, plan {r['plan']})")
-            if pid not in (store.get("projectIds") or []):
+            # Vercel lists a store's projects in projectsMetadata[].projectId (seen 8 Dec 2026).
+            if pid not in {m.get("projectId") for m in (store.get("projectsMetadata") or [])}:
                 api.call("POST", f"/v1/storage/stores/{store['id']}/connections",
                          body={"projectId": pid, "envVarEnvironments": ["production", "preview"]})
             led.setdefault("resources", {})[r["id"]] = {"store_id": store["id"], "name": name}

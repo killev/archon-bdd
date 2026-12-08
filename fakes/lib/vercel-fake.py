@@ -223,13 +223,17 @@ class H(http.server.BaseHTTPRequestHandler):
             if body.get("billingPlanId") not in ("free_v3", "launch_v3", "scale_v3"):
                 return 400, {"error": {"message": f"Billing plan '{body.get('billingPlanId')}' not found for this product"}}
             sid = nid(st, "store")
-            st["stores"][sid] = {"id": sid, "name": body["name"], "plan": body.get("billingPlanId"), "projectIds": []}
+            st["stores"][sid] = {"id": sid, "name": body["name"], "plan": body.get("billingPlanId"), "projectsMetadata": []}
             return 200, {"store": st["stores"][sid]}
         m = re.match(r"^/v1/storage/stores/([^/]+)/connections$", path)
         if m and method == "POST":
             s = st["stores"][m.group(1)]
-            if body["projectId"] not in s["projectIds"]:
-                s["projectIds"].append(body["projectId"])
+            if any(m["projectId"] == body["projectId"] for m in s["projectsMetadata"]):
+                # As Vercel answers a second connection (seen 8 Dec 2026).
+                return 400, {"error": {"message": "This project is already connected to the target store"}}
+            if True:
+                s["projectsMetadata"].append({"id": nid(st, "spc"), "projectId": body["projectId"],
+                                              "environments": body["envVarEnvironments"]})
                 st["envs"].setdefault(body["projectId"], {})["DATABASE_URL"] = {
                     "value": f"postgres://u:secret-{s['id']}@db.fake/x", "type": "encrypted", "target": body["envVarEnvironments"]}
             return 200, {"ok": True}
