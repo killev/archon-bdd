@@ -440,13 +440,16 @@ nodes:
       repo=$INPUTS.repo
       features=$INPUTS.features
       # What the test runner leaves behind is never committed, whatever the repository ignores.
-      [ -f tests/.gitignore ] || printf 'node_modules/\ntest-results/\nplaywright-report/\n' > tests/.gitignore
+      # A sprint whose every promise is held by review may have no tests/ at all.
+      if [ -d tests ]; then
+        [ -f tests/.gitignore ] || printf 'node_modules/\ntest-results/\nplaywright-report/\n' > tests/.gitignore
+      fi
       # Only the amendment changes docs/; anything else there is a fault, not a test.
       if [ -n "$(git status --porcelain -- docs)" ]; then
         echo "docs/ changed outside an amendment: $(git status --porcelain -- docs | tr '\n' ' ')" >&2
         exit 1
       fi
-      git -c core.hooksPath=/dev/null add -A -- tests
+      [ ! -d tests ] || git -c core.hooksPath=/dev/null add -A -- tests
       if git diff --cached --quiet; then
         python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" push >&2
         summary="nothing new under tests/: every promise of this sprint is checked by review"
