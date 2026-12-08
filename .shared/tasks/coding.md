@@ -37,8 +37,10 @@ Fixed by the pack, the same for every product:
   the seed endpoint with its key, the lifecycle scripts. With this sprint's data in place, the seed
   still loads a known state and `reset` still puts it back;
 - the lifecycle scripts and the deploy files were sealed by the foundation and are frozen with the
-  architecture. When this sprint's data needs one of them changed, that is a change of a frozen
-  file: it is asked of the architect once, with the file and why. It is not worked around;
+  architecture. A sealed file this sprint's data needs changed is listed in the order's `files` as
+  `{path, unseal: <decision>}`: that file may be changed, as far as that decision needs and no
+  further. Any other sealed file is frozen: when the sprint cannot be built without changing one,
+  that is a contradiction (below). It is not worked around;
 - `tests/mutations.md` is the mutation step's record. A test it strengthened that fails shows a
   fault in the code: the code is fixed, not the test;
 - `docs/deploy.json` and `docs/frozen.json` are written by the pack: never the writer's to write,

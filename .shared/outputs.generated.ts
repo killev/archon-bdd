@@ -523,6 +523,11 @@ export interface WorkflowOutputs {
       }>;
       readonly notes: ReadonlyArray<string>;
     };
+    tally: {
+      readonly ask: boolean;
+      readonly quiet: number;
+      readonly questions: string;
+    };
     result: {
       readonly areas: ReadonlyArray<string>;
       readonly decisions: number;
@@ -611,6 +616,11 @@ export interface WorkflowOutputs {
         readonly fix_by: 'writer' | 'owner';
       }>;
       readonly notes: ReadonlyArray<string>;
+    };
+    tally: {
+      readonly ask: boolean;
+      readonly quiet: number;
+      readonly questions: string;
     };
     source_ready: {
       readonly ok: boolean;

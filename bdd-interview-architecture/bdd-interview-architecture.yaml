@@ -105,9 +105,11 @@ nodes:
           kind = "coding"
           text = (
               "This sprint builds the features below on an architecture already decided "
-              "(docs/architecture/ as the default branch holds it). Decide only what these features add: "
-              "a decision they need that the architecture does not make yet. Every decision already there "
-              "is settled: it is not asked, rewritten or reviewed again here.")
+              "(docs/architecture/ as the default branch holds it: the base). Decide only what these "
+              "features add or change: a decision they need that the base does not make yet. Every "
+              "decision of the base is settled: it is not asked, rewritten or reviewed again here. One "
+              "exception: when these features cannot be built under a decision of the base, that one "
+              "decision is asked of the architect, quoting it, and changed only as the architect answers.")
           context = "\n".join(line(by[i]) for i in ids)
       else:
           sys.exit(f"subject is skeleton or additions, not {subject!r}")
@@ -549,7 +551,8 @@ nodes:
     when: "$baseline.output.interviewed != 'true' && $asks.output != '0'"
     loop_group:
       # One loop, the same as every interview's: record → save → write → check → review →
-      # ask, the ask last. Done when nothing is left to ask the architect, the check passes and
+      # ask, the ask last; the ask carries the writer's questions and the review's findings
+      # marked for the architect. Done when nothing is left to ask the architect, the check passes and
       # the review found nothing; or, nothing left to ask and the check passing, after three
       # rounds that asked the architect nothing, whatever the review still says (what it says
       # is kept as notes). A check still failing after five such rounds ends the loop, and the
@@ -562,8 +565,8 @@ nodes:
       until_bash: |
         set -euo pipefail
         found=$review.output
-        ask=$write.output.ask
-        quiet=$tally.output
+        ask=$tally.output.ask
+        quiet=$tally.output.quiet
         check=$check.output
         printf '%s' "$found" > "$ARTIFACTS_DIR/last-review.json"
         n=$(printf '%s' "$found" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["findings"]))')
@@ -577,7 +580,7 @@ nodes:
           # edited log.
           bash: |
             set -e
-            asked=$LOOP_PREV.write.output.questions
+            asked=$LOOP_PREV.tally.output.questions
             answer=$LOOP_PREV.ask.output.text
             f="docs/architecture/architecture.owner.md"
             copy="$ARTIFACTS_DIR/owner.md"
@@ -696,7 +699,12 @@ nodes:
                deployment (`verify: {operator: <what the person observes>}`) only for what no
                one but a person can observe (a hosted provider's setting, a physical device,
                what exists only on the live deployment); otherwise by review
-               (`verify: {review: <how a reviewer checks it>}`). Never write a decision only so
+               (`verify: {review: <how a reviewer checks it>}`). A review check names only what
+               the reviewer of the sprint that builds the thing can see by reading the repository
+               or running the work on this computer: for a foundation, never a feature, a test,
+               a browser reading, a provider's setting or a gate that needs a feature. A part of
+               a decision that only a person or the live deployment can show is an operator
+               check of its own. Never write a decision only so
                that a rule can hold it. The rule kinds, each with an example, are in the
                format; `alint list -c .alint.yml` shows whether yours load, and
                `alint check -c .alint.yml` runs them on the files there are now. What the
@@ -734,7 +742,9 @@ nodes:
                decision and why, as the format says ("A sealed file a sprint's data needs
                changed"). The sprint's delivery then changes it; nobody is asked.
             6. Fix what the check reported, then every finding of the last review that is yours
-               to fix. One only the architect can settle becomes a question.
+               to fix. A finding marked for the architect is asked of the architect by the workflow,
+               beside your questions, word for word: do not settle it yourself and do not ask it
+               again; apply the architect's answer once it is in the log.
             7. Run `python3 $PACK_DIR/.shared/gates/architecture.py` and
                `python3 $PACK_DIR/.shared/gates/launch.py form --kind $subject.output.kind`
                until they report nothing but what waits for the architect's answers, or pass,
@@ -850,14 +860,20 @@ nodes:
             2. **A decision says what its source says,** no more and no less: the brief's
                quote, the architect's words, the named practice or standard item.
             3. **Nothing contradicts:** not the brief, not the architect, not another decision,
-               this sprint's or a settled one. Quote both sides.
+               this sprint's or a settled one. Quote both sides. The finding is about your
+               decision; the settled one stands.
             4. **Every question of this sprint is settled** by a decision listing it in
                `settles` (a question with `lens_asks`: every one of them), or truly needs no
                decision.
             5. **A decision can be held, and is held the right way:** by an alint rule only
                when the rule fails when the decision is broken; by a person after deployment
-               only for what no one but a person can observe; by review otherwise. A decision
-               no one building or checking the work could be held to is a finding.
+               only for what no one but a person can observe; by review otherwise. A review
+               check must be one the reviewer of the sprint that builds the thing can make by
+               reading the repository or running the work on this computer: for a foundation,
+               a check that needs a feature, a test, a browser reading, a provider's setting or
+               a gate that needs a feature is a finding (it is an operator check, or it belongs
+               to the sprint that builds the feature). A decision no one building or checking
+               the work could be held to is a finding.
             6. **The gates can start the work** from `app.yaml` as written (its services,
                probes and their `needs`, its deploy target match the decisions and the brief),
                and `tests.yaml` fits the brief. In a feature sprint, a decision of yours that
@@ -890,22 +906,45 @@ nodes:
             paths: ""
             number: $INPUTS.number
 
+        # What this round asks the architect, by script: the writer's questions and, beside them,
+        # every finding of the review marked for the architect, word for word (the review's questions
+        # are questions, not the writer's to pass on). Whether anything is asked, and how many
+        # rounds in a row have asked nothing, this one included: worked out from the last round's
+        # count, never kept in a file, so a round run again after a crash counts once.
         - id: tally
-          depends_on: [review]
-          # How many rounds have asked the architect nothing, this one included. Worked
-          # out from the last round's count, never kept in a file, so a round that runs
-          # again after a crash counts once.
+          depends_on: [write, review]
           bash: |
-            prev=$LOOP_PREV.tally.output
-            ask=$write.output.ask
-            n=${prev:-0}
-            [ "$ask" = true ] || n=$((n + 1))
-            echo "$n"
+            set -euo pipefail
+            prev=$LOOP_PREV.tally.output.quiet
+            wrote=$write.output.questions
+            wants=$write.output.ask
+            found=$review.output
+            export PREV="$prev" WROTE="$wrote" WANTS="$wants" FOUND="$found"
+            python3 - <<'PY'
+            import json, os
+            found = json.loads(os.environ["FOUND"])
+            theirs = [f for f in found.get("findings", []) if f.get("fix_by") == "architect"]
+            wrote = os.environ["WROTE"].strip() if os.environ["WANTS"] == "true" else ""
+            parts = [wrote] if wrote else []
+            if theirs:
+                parts.append("From the review, for the architect (answer `F1: <your answer>`):\n"
+                             + "\n".join(f"**F{n}** {f['where']}: {f['what']}" for n, f in enumerate(theirs, 1)))
+            ask = bool(parts)
+            quiet = int(os.environ["PREV"] or 0) + (0 if ask else 1)
+            print(json.dumps({"ask": ask, "quiet": quiet, "questions": "\n\n".join(parts)}))
+            PY
+          output_format:
+            type: object
+            properties:
+              ask: { type: boolean }
+              quiet: { type: integer }
+              questions: { type: string }
+            required: [ask, quiet, questions]
 
         - id: ask
           # Last, after review too, so the group's output stays the review.
           depends_on: [review, tally, save_round]
-          when: "$write.output.ask == 'true'"
+          when: "$tally.output.ask == 'true'"
           wait:
             form: message
             attention: |
@@ -914,7 +953,7 @@ nodes:
               standard answer, or `rest: standard` for every question left
               (`all: standard` for later questions too).
 
-              $write.output.questions
+              $tally.output.questions
 
   # The interview is over. Its check must pass now, or the run fails here and a rerun continues
   # the interview from what was saved (the loop ends on a failing check only after five quiet
