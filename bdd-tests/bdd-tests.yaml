@@ -52,7 +52,7 @@ nodes:
           # (Archon 0.18 runs it again in full) gets the same number.
           bash: |
             set -euo pipefail
-            prev="$LOOP_PREV.start.output.round"
+            prev=$LOOP_PREV.start.output.round
             python3 -I -c 'import json, sys; p = sys.argv[1]; print(json.dumps({"round": int(p) + 1 if p else 1}))' "$prev"
           output_format:
             type: object
