@@ -211,7 +211,15 @@ class H(http.server.BaseHTTPRequestHandler):
             return 200, st["integrations"]
         if path == "/v1/storage/stores" and method == "GET":
             return 200, {"stores": list(st["stores"].values())}
+        m = re.match(r"^/v1/integrations/integration/([^/]+)/products/([^/]+)/plans$", path)
+        if m and method == "GET":
+            # As Vercel answers for Neon (seen 8 Dec 2026): ids carry a version, names are the words.
+            return 200, {"plans": [{"id": "free_v3", "name": "Free", "type": "subscription"},
+                                   {"id": "launch_v3", "name": "Launch", "type": "subscription"},
+                                   {"id": "scale_v3", "name": "Scale", "type": "subscription"}]}
         if path == "/v1/storage/stores/integration/direct" and method == "POST":
+            if body.get("billingPlanId") not in ("free_v3", "launch_v3", "scale_v3"):
+                return 400, {"error": {"message": f"Billing plan '{body.get('billingPlanId')}' not found for this product"}}
             sid = nid(st, "store")
             st["stores"][sid] = {"id": sid, "name": body["name"], "plan": body.get("billingPlanId"), "projectIds": []}
             return 200, {"store": st["stores"][sid]}

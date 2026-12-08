@@ -112,6 +112,21 @@ def _credential_path():
     return os.path.abspath(p) if p else os.path.join(safe.real_home(), ".bdd-pack", "deploy.env")
 
 
+def billing_plan(api, integration, wished):
+    """The provider's id of the plan an architecture names, by id or by name (`free` is Neon's
+    `free_v3`): read from the integration's product, never guessed. None of them: a config stop
+    naming the plans there are."""
+    _, got = api.call("GET", f"/v1/integrations/integration/{integration}/products/{integration}/plans")
+    plans = (got or {}).get("plans") if isinstance(got, dict) else got
+    plans = plans or []
+    w = str(wished).strip().lower()
+    for p in plans:
+        if str(p.get("id", "")).lower() == w or str(p.get("name", "")).lower() == w:
+            return p["id"]
+    raise Failed("config", f"the {integration} plan {wished!r} is none of its plans: "
+                           + ", ".join(f"{p.get('id')} ({p.get('name')})" for p in plans))
+
+
 def credentials():
     """{"token", "team"} from the credential file, checked first: no link on the way, a folder of
     the account's own no one else may write, a regular file of the account's own, mode 600."""
@@ -445,11 +460,12 @@ def provision(d, repo):
                 if conf is None:
                     raise Failed("config", f"the {r['integration']} integration is not installed in team {api.team}: "
                                            "install it once (an owner's step), then run again")
+                plan = billing_plan(api, r["integration"], r["plan"])
                 led.setdefault("intent", {})[f"store:{name}"] = {"at": state.now()}
                 save_ledger(d, led)
                 _, store = api.call("POST", "/v1/storage/stores/integration/direct", body={
                     "name": name, "integrationConfigurationId": conf["id"],
-                    "integrationProductIdOrSlug": r["integration"], "billingPlanId": r["plan"]})
+                    "integrationProductIdOrSlug": r["integration"], "billingPlanId": plan})
                 store = (store or {}).get("store") or store
                 created.append(f"{r['integration']} store {name} ({store.get('id')}, plan {r['plan']})")
             if pid not in (store.get("projectIds") or []):
