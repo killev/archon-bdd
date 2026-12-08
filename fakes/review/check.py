@@ -250,6 +250,35 @@ if st["verdict"] == "ask" and [d["id"] for d in rep["dropped"]] == ["F1", "F3"] 
     ok("verify: a finding not repeated, or outside the task, becomes a note; the rest decides the verdict (ask)")
 else:
     bad(f"verify: {st} {rep.get('dropped')}")
+# 8b. A `not met` line cannot outlive its finding: when the verify step drops the finding the line
+# names, the line follows it, and the published report never shows `not met` beside a ready verdict.
+E = os.path.join(ROOT, "artifacts-notmet")
+os.makedirs(E)
+r = round_of("foundation", head1, reply([finding("F1"), finding("F3")], [line("A1", "not met", "F1"), line("A2", "not met", "F3")]),
+             artifacts=E, verify=json.dumps({"votes": [{"id": "F1", "repeated": False, "in_task": True, "saw": "it worked"},
+                                                       {"id": "F3", "repeated": True, "in_task": False, "saw": "a log, not asked"}]}))
+if isinstance(r[0], str):
+    bad(f"not met after verify: refused at {r[0]}: {r[1]}")
+else:
+    pin, col, st, pub = r
+    rep = json.load(open(st["report_json"]))
+    lines = {l["id"]: l for l in rep["review_ids"]}
+    md = open(st["report_md"]).read() if os.path.isfile(st["report_md"]) else st["report_md"]
+    if (st["verdict"] == "ready" and lines["A1"]["state"] == "met" and lines["A1"]["finding"] == ""
+            and "could not repeat F1" in lines["A1"]["saw"] and lines["A2"]["state"] == "not checked here"
+            and "outside the task" in lines["A2"]["saw"] and lines["A2"]["finding"] == ""
+            and not any(l["state"] == "not met" for l in rep["review_ids"]) and "not met" not in md):
+        ok("verify drops a `not met` line's finding: the line becomes met (not repeated) or not checked here (outside the task); "
+           "the ready report shows no `not met`")
+    else:
+        bad(f"not met after verify: {st['verdict']} {rep['review_ids']} {md[:300]}")
+F2 = os.path.join(ROOT, "artifacts-keptnotmet")
+os.makedirs(F2)
+r = round_of("foundation", head1, reply([finding("F1")], [line("A1", "not met", "F1"), line("A2")]), artifacts=F2,
+             verify=json.dumps({"votes": [{"id": "F1", "repeated": True, "in_task": True, "saw": "same"}]}))
+rep = json.load(open(r[2]["report_json"])) if not isinstance(r[0], str) else {}
+ok("a `not met` whose finding the verify step repeats stays not met, and the verdict is correct") \
+    if not isinstance(r[0], str) and r[2]["verdict"] == "correct" and rep["review_ids"][0]["state"] == "not met" else bad(f"kept not met: {r}")
 C = os.path.join(ROOT, "artifacts-c")
 os.makedirs(C)
 r = round_of("foundation", head1, reply([finding("F1")], [line("A1"), line("A2")]), artifacts=C,

@@ -35,7 +35,8 @@ export interface Answer {
 
 export interface ReviewIdLine {
   id: string;
-  state: 'met' | 'not met' | 'not due';
+  /** The reviewer writes met, not met or not due; `not checked here` only settle writes (below). */
+  state: 'met' | 'not met' | 'not due' | 'not checked here';
   saw: string;
   finding: string;
 }
@@ -186,17 +187,28 @@ export function settle(args: {
   head: string;
 }): Settled {
   const { report, votes, previous, kind } = args;
-  const dropped: { id: string; saw: string }[] = [];
+  const dropped: { id: string; saw: string; repeated: boolean }[] = [];
   let findings = report.findings.filter(f => {
     if (f.for !== 'writer' || votes === null) return true;
     const vote = votes.find(v => v.id === f.id);
     if (vote && (!vote.repeated || !vote.in_task)) {
-      dropped.push({ id: f.id, saw: vote.saw });
+      dropped.push({ id: f.id, saw: vote.saw, repeated: vote.repeated });
       return false;
     }
     return true;
   });
   const notes = [...report.notes, ...dropped.map(d => `${d.id} was not repeated within the task by the verify step: ${d.saw}`)];
+  // A `not met` line stands on its finding. When the verify step drops that finding, the line
+  // follows it, so the published report (the next round's memory) never shows a rule as not met
+  // beside a verdict the finding no longer holds: `met` when the failure did not repeat; `not
+  // checked here` when it repeated outside the task, with the reason.
+  const review_ids = report.review_ids.map((line): ReviewIdLine => {
+    const d = line.state === 'not met' ? dropped.find(x => x.id === line.finding) : undefined;
+    if (!d) return line;
+    return d.repeated
+      ? { ...line, state: 'not checked here', finding: '', saw: `${line.saw} The verify step found ${d.id} outside the task: ${d.saw}` }
+      : { ...line, state: 'met', finding: '', saw: `${line.saw} The verify step could not repeat ${d.id}: ${d.saw}` };
+  });
   const disputes: Record<string, number> = {};
   findings = findings.map(f => {
     if (f.for !== 'writer') return f;
@@ -213,6 +225,7 @@ export function settle(args: {
   return {
     ...report,
     findings,
+    review_ids,
     notes,
     round: args.round,
     head: args.head,
