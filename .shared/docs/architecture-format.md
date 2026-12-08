@@ -100,6 +100,7 @@ app:
   web: { service: web, container_port: 3000 }   # the service that answers, and its port inside
   build: [bash, ops/build.sh]    # builds the images; run before every start of a new tree
   start: [bash, ops/start.sh]    # brings every service up DETACHED and exits 0
+                                 # (docker compose -p "$NAME" -f "$COMPOSE_FILE" -f "$BDD_COMPOSE_OVERRIDE" up -d)
   stop: [bash, ops/stop.sh]      # required: the only teardown (containers, networks, volumes)
   reset: [bash, ops/reset.sh]    # puts the data back as the tests expect it
   dirty: [bash, ops/dirty.sh]    # changes the data, so the reset has something to undo
@@ -134,11 +135,18 @@ reference:                       # optional, as in version 1
   it removes the project's containers, networks and volumes (`docker compose down -v`). Without
   `services`, `start` serves on `$PORT` in the foreground, as in version 1.
 - **The commands' variables.** Each command runs with `$NAME` and `$COMPOSE_PROJECT_NAME` (the
-  Compose project, a name no other run uses: pass it as `-p "$NAME"`) and `$COMPOSE_FILE` (the
-  declared Compose file; every service must be started from it). `build` alone also gets
-  `$BDD_REVISION`, the commit the tree is at: build it into the image (a build argument), so
-  `revision` answers the commit the running images were built from. Nothing else, never a
-  secret. Without `services` the commands reach no Docker.
+  Compose project, a name no other run uses: pass it as `-p "$NAME"`), `$COMPOSE_FILE` (the
+  declared Compose file; every service must be started from it) and `$BDD_COMPOSE_OVERRIDE` (the
+  gates' own Compose file: every `docker compose` call passes it after the declared one,
+  `-f "$COMPOSE_FILE" -f "$BDD_COMPOSE_OVERRIDE"`; it labels the containers, and in the mutation
+  step mounts the mutation switch into them; the launch check fails a service started without
+  it). `build` alone also gets `$BDD_REVISION`: the commit the tree is at, or, when the tree
+  differs from its commit (a mutant's patch, the instrumented code), a key of the tree as it is:
+  build it into the image (a build argument), so `revision` answers exactly what the running
+  images were built from; the gates refuse an app that answers anything else, an app with
+  services that names no `revision`, and a container of a service the Compose file builds that
+  runs an image not built for this run (Compose labels what it builds with the project). Nothing else,
+  never a secret. Without `services` the commands reach no Docker.
 - **Ports.** Only the web service publishes a port, on `127.0.0.1` only, and Docker chooses it
   (`ports: ["127.0.0.1::3000"]`); the gates read it back. A fixed host port is refused: two
   copies of the app run side by side.
@@ -192,10 +200,16 @@ Everything a writer needs from the gates is here; their source is not to be read
   trimmed. `by: brief` must be a part of `docs/requirements/product.brief.md`; `by: architect`
   a part of an answer (the text under `### Answered`) in `architecture.owner.md`.
 - **`app.yaml` version 2.** The test gates (`serve.py`) allocate a Compose project name and
-  record it, run `build`, then `start`, read back the port Docker chose, wait for `ready`, run
-  `reset` before the tests, and at the end run `stop` and remove every container, network,
-  volume and image carrying that project's label (`com.docker.compose.project`), and only
-  those. The launch check (`launch.py local`) runs two copies side by side (A and B) and checks
+  record it, run `build`, then `start`, read back the port Docker chose, wait for `ready`, check
+  that `revision` answers what the build was given (the tree's commit or key), run `reset`
+  before the tests, and at the end run `stop` and remove every container, network, volume and
+  image carrying that project's label (`com.docker.compose.project`), and only those. For a
+  product with a foundation a failed start, reset or stop fails the test gates; there is no
+  blank page. A coding sprint starts only on a working foundation: `launch.py base` checks
+  that the base it is pinned to holds `docs/foundation.json` and passes `launch.py local` in a
+  checkout of that commit apart from the sprint's. When a sprint's architecture adds a deploy
+  target, resource or secret name, `launch.py deploy-delta` says so (`provision`), and the
+  deterministic provision operation creates it before the snapshot deploys; no agent does. The launch check (`launch.py local`) runs two copies side by side (A and B) and checks
   everything the list above says, the Tailscale address included, and that after each copy's
   own `stop` nothing of it is left. Every command runs as the next item says, with Docker
   allowed (they are the app's lifecycle commands).

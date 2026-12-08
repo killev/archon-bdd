@@ -150,23 +150,30 @@ nodes:
 
             $dcheck.output
 
+  # A coding sprint is built on a working foundation (plan step 8): the base the sprint is pinned
+  # to (the commit this checkout was cut from: nothing is committed before this node) holds
+  # docs/foundation.json and passes the launch check, in a checkout of exactly that commit apart
+  # from this one (which already holds the sprint's deltas); the quality files are here. The
+  # pinned base is recorded in $ARTIFACTS_DIR/pinned-base for the steps after ($ARTIFACTS_DIR/base/
+  # is the claim's: the files the deltas change, as the default branch has them). Never retried:
+  # it starts Docker projects (each removed by its own label, whatever happens).
   - id: foundation_check
     depends_on: [merge_deltas]
-    # A sprint never reaches its tests without the quality files: on the default branch
-    # already, or brought by this (foundation) sprint.
+    timeout: 14400000
     bash: |
-      set -e
+      set -euo pipefail
       missing=""
       for p in docs/architecture/code.yaml docs/architecture/tests.yaml docs/architecture/app.yaml .alint.yml; do
         [ -f "$p" ] || missing="$missing $p"
       done
       if [ -f docs/architecture/code.yaml ]; then
-        for p in $(python3 "$PACK_DIR/.shared/gates/frozen.py" lint-value config | python3 -I -c 'import json, sys; t = sys.stdin.read().strip(); print(" ".join(json.loads(t)) if t else "")'); do
-          [ -f "$p" ] || missing="$missing $p"
-        done
+        config="$(python3 "$PACK_DIR/.shared/gates/frozen.py" lint-value config)"
+        missing="$missing$(printf '%s' "$config" | python3 -I -c 'import json, os, sys; t = sys.stdin.read().strip(); l = json.loads(t) if t else []; print("".join(" " + str(p) for p in l if not os.path.isfile(str(p))), end="")')"
       fi
       if [ -n "$missing" ]; then echo "the quality files are missing:$missing"; exit 1; fi
       echo "the quality files are here"
+      base="$(git rev-parse --verify 'HEAD^{commit}')"
+      python3 "$PACK_DIR/.shared/gates/launch.py" base --base "$base" --record "$ARTIFACTS_DIR/pinned-base"
 
   - id: forms
     depends_on: [foundation_check]
@@ -301,6 +308,12 @@ nodes:
             more for every browser-checked example of their `docs/requirements/<feature>.yaml`,
             and nothing else. `$PACK_DIR/.shared/docs/tests-format.md` is the contract; read it first.
             When `tests/` does not exist yet (the first sprint), set it up as it says.
+            The product's foundation is built and works: the gates start the real app (every
+            service of docs/architecture/app.yaml, its data reset), and every new or changed
+            test must fail first on that working foundation, on a check: an assertion of what
+            its example's `then` says, not a page that does not load, a connection refused, a
+            server error or the test's own error. A test that passes there asks for nothing the
+            sprint builds; one that fails for any other reason proves nothing.
             Read only this checkout's `docs/`, `$PACK_DIR/.shared/docs/` and `tests/`. Never read the
             source of `$PACK_DIR/.shared/gates/`: run `bash $PACK_DIR/.shared/gates/validate.sh tests` and read
             what it prints. Change nothing outside `tests/`, and work only in this
@@ -344,7 +357,7 @@ nodes:
           depends_on: [write_tests]
           # Whole, for the next round's source check and the owner's question; the review reads its end.
           bash: |
-            if out=$(bash $PACK_DIR/.shared/gates/validate.sh tests 2>&1); then
+            if out=$(bash $PACK_DIR/.shared/gates/validate.sh tests --base "$(cat "$ARTIFACTS_DIR/pinned-base")" 2>&1); then
               printf '%s\n' "$out" > "$ARTIFACTS_DIR/tests-gate.txt"; echo pass
             else
               printf '%s\n' "$out" > "$ARTIFACTS_DIR/tests-gate.txt"; printf '%s\n' "$out" | tail -c 6000
@@ -941,10 +954,55 @@ nodes:
 
               $question.output.question
 
+  # What the sprint's candidate changes of the deploy target against the pinned base (a target, a
+  # resource, a secret name, the seed's key): `provision` true asks the snapshot's deterministic
+  # provision operation to create it and commit docs/deploy.json before the deploy (plan step 7,
+  # question 4.5); no agent touches the provider. Computed on the final candidate, after the build
+  # (an owner's answer may change the architecture during it); recorded in
+  # $ARTIFACTS_DIR/provision.json too. The merge waits for it: a failure stops the sprint.
+  - id: provision_request
+    depends_on: [build_loop]
+    bash: |
+      set -euo pipefail
+      base="$(cat "$ARTIFACTS_DIR/pinned-base")"
+      python3 "$PACK_DIR/.shared/gates/launch.py" deploy-delta --base "$base" > "$ARTIFACTS_DIR/provision.json"
+      cat "$ARTIFACTS_DIR/provision.json"
+    output_format:
+      type: object
+      properties:
+        base: { type: string }
+        provision: { type: boolean }
+        target_added: { type: boolean }
+        project_changed: { type: boolean }
+        added_resources: { type: array, items: { type: string } }
+        changed_resources: { type: array, items: { type: string } }
+        removed_resources: { type: array, items: { type: string } }
+        added_secret_names: { type: array, items: { type: string } }
+        removed_secret_names: { type: array, items: { type: string } }
+      required: [base, provision, target_added, project_changed, added_resources, changed_resources,
+                 removed_resources, added_secret_names, removed_secret_names]
+
+  # A sprint whose architecture adds to the deploy target (provision_request): the pack's
+  # deterministic provision operation creates what is missing (no agent touches the provider),
+  # docs/deploy.json is committed and pushed, and the full validation runs again on that head
+  # before the snapshot takes it (plan question 4.5).
+  - id: provision
+    depends_on: [claim, provision_request]
+    when: "$provision_request.output.provision == true"
+    bash: |
+      set -euo pipefail
+      repo=$claim.output.repo
+      base="$(cat "$ARTIFACTS_DIR/pinned-base")"
+      python3 "$PACK_DIR/.shared/deploy/vercel.py" provision --repo "$repo" --phase provision
+      python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" commit \
+        -m "deploy: what this sprint's architecture added, provisioned" -- docs/deploy.json
+      bash "$PACK_DIR/.shared/gates/validate.sh" all --base "$base"
+
   # The snapshot (bdd-snapshot): the head the delivery ended with, kept running here and
   # deployed to the test environment, both serving exactly it, before the merge.
   - id: snapshot
-    depends_on: [claim, open_pr, build_loop]
+    depends_on: [claim, open_pr, build_loop, provision_request, provision]
+    trigger_rule: none_failed_min_one_success
     include: bdd-snapshot
     with:
       repo: { from: "$claim.output.repo" }

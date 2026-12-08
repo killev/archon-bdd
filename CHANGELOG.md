@@ -36,6 +36,29 @@
   item recorded from the forge's answer). Fakes: `snapshot` (a Vercel stand-in on this machine),
   `foundation` (the shared scripts, the seal, the author's check, the graphs in Archon's dry run).
 
+- Coding sprints on the real foundation (plan step 8). `tests.py red` meets the working
+  foundation: for a product with a foundation (app.yaml version 2, or `docs/foundation.json`) a
+  missing or failed start, a failed reset (the seed) and a failed stop each fail the gate by
+  name, never a blank page (still there for an older product without its app); a test is red
+  only on a check: not when the runner reports an error of its own or exits otherwise, not on
+  the harness, a server error (5xx) or its own code, not when the app is not well after the
+  tests. `tests.py final` fails a foundation's failed stop or reset. `bdd-ship`'s
+  `foundation_check` (strict now) runs `launch.py base`: the pinned base holds
+  `docs/foundation.json` and passes the launch check in a checkout apart (a worktree in a
+  safe.py root, removed after), and the base is recorded for the steps after;
+  `provision_request` (`launch.py deploy-delta`) says when the sprint's architecture adds a
+  deploy target, resource or secret name, for the snapshot's provision operation. `write_tests`
+  says the tests fail first on the working foundation, on a check. The gates' Compose override
+  (`$BDD_COMPOSE_OVERRIDE`, passed by every `docker compose` call after the declared file;
+  the launch check fails a service started without it) labels the containers and, in the
+  mutation step, mounts the switch into every service (control read-only, out writable,
+  `BDD_MUTANT_FILE`, `BDD_MUTANT_OUT` and the `NODE_OPTIONS` preload by container paths);
+  `switch.cjs` keys its reports by process and a random part (containers share process 1). A
+  version 2 build gets the tree's own key as `$BDD_REVISION` when the tree differs from its
+  commit (`serve.tree_key`), and `serve.App` refuses a running app that does not answer it: no
+  stale image is tested or judged; a patch mutant records the key it was judged at. Fakes:
+  `coding` (stand-ins), `mutate-docker` (real Docker, node:22-alpine, its own wall: a patch and a
+  logic mutant inside Docker, each killed, the logic one recording its hit from the container).
 - The architecture describes both deployments, and a launch check holds the local one.
   `docs/architecture/app.yaml` version 2 (version 1 still read for older products): every
   command a list of words; the app's services in Docker (a Compose file, the web service and its

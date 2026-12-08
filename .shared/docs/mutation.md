@@ -77,8 +77,23 @@ Into the folder the step names (`<dir>`), never into the checkout:
   the patches' verdicts stand. After the mutants, the tests run once more with none on; when
   they fail in the running app but pass in a fresh start, an earlier mutant left state behind,
   and the kills found in that app are `not judged`.
-  An app whose server is not a Node process the gates start (a container, another runtime)
-  takes only the browser's switch: its server code is then `not reached`, never a survivor.
+  An app whose server is not a Node process (another runtime) takes only the browser's switch:
+  its server code is then `not reached`, never a survivor.
+- **In Docker** (an `app.yaml` version 2 app with `services`): every start builds the images
+  again from the tree as it is then (the patched code, the instrumented code), its build given
+  that tree's own key as `$BDD_REVISION` (the commit when the tree is exactly a commit), and the
+  running app must answer that key at its `revision` path: an image not built from this very
+  tree (a build that skipped, an image of another run) is refused at the start, never judged. A
+  patch's result records the key it was judged at (`built_from`). For the logic mutants, the
+  gates' Compose override (`$BDD_COMPOSE_OVERRIDE`, which every `docker compose` call of the
+  app's scripts passes after its own file) mounts the switch into every declared service: its
+  control folder (which mutant is on, the phase, `switch.cjs` itself) read-only at
+  `/bdd-gate/control`, its out folder (what the app's Node processes report: loaded, ran, hit)
+  writable at `/bdd-gate/out`, and gives `BDD_MUTANT_FILE`, `BDD_MUTANT_OUT` and
+  `NODE_OPTIONS=--require /bdd-gate/control/switch.cjs` by those container paths (replacing a
+  `NODE_OPTIONS` of the Compose file for the step). A start whose services were not started with
+  the override judges no logic mutant (`does not start`, saying why). Code that runs only while
+  the image is built (inside `docker build`) is never reached: the switch is not in a build.
 - `mutate.py report <dir>` writes `<dir>/survivors.md`.
 
 The verdicts:

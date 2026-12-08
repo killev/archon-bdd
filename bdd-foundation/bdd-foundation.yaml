@@ -250,6 +250,9 @@ nodes:
               only, built into the image) as the format says;
             - the lifecycle scripts `build`, `start` (detached, exits 0), `stop` (the only
               teardown), `reset`, `dirty`, `fingerprint`, each a bash script in the repository;
+              every `docker compose` call in them names `-p "$NAME" -f "$COMPOSE_FILE" -f
+              "$BDD_COMPOSE_OVERRIDE"` (the gates' override: a service started without it fails
+              the launch check);
             - when app.yaml has `deploy`: exactly the files `deploy.files` names (the
               provider's configuration, the seed endpoint at `deploy.seed.endpoint` that loads
               the committed content and answers JSON `{"loaded": <how many>}`, the revision the

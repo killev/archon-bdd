@@ -49,6 +49,12 @@ import safe  # noqa: E402
 LABEL = "com.docker.compose.project"
 SERVICE_LABEL = "com.docker.compose.service"
 CONFIG_LABEL = "com.docker.compose.project.config_files"
+# The gates' own Compose file, given to every lifecycle command as $BDD_COMPOSE_OVERRIDE and passed
+# after the declared one (`-f "$COMPOSE_FILE" -f "$BDD_COMPOSE_OVERRIDE"`): it labels each service's
+# containers with the project (so the gates can tell the override was used) and, in the mutation
+# step, mounts the switch into them (MUTATION_DIR: control read-only, out writable).
+OVERRIDE_LABEL = "bdd.gate.override"
+MUTATION_DIR = "/bdd-gate"
 _PROJECT = re.compile(r"^bdd-(gate|launch)-[0-9a-f]{10}(-[ab])?$")
 # A kept copy (.shared/deploy/live.py): bdd-live-<product slug>-<product digest>-<commit>. Recorded in
 # that product's live state, never here: the janitor never sees one.
@@ -557,21 +563,176 @@ def script_of(argv):
     return argv[0] if "/" in argv[0] else None
 
 
+PRELOAD = f"--require {MUTATION_DIR}/control/switch.cjs"
+
+
+def mutation_override(control, out, node_options=""):
+    """What the mutation step adds to every service: its control folder (which mutant is on, the
+    phase, the switch itself) mounted read-only, its out folder (what the app's Node processes
+    report) writable, and the container paths and the preload given explicitly. The preload
+    comes first in NODE_OPTIONS, before what the Compose file gives the service (`node_options`)."""
+    return {
+        "volumes": [
+            {"type": "bind", "source": os.path.realpath(control), "target": f"{MUTATION_DIR}/control", "read_only": True},
+            {"type": "bind", "source": os.path.realpath(out), "target": f"{MUTATION_DIR}/out"},
+        ],
+        "environment": {
+            "BDD_MUTANT_FILE": f"{MUTATION_DIR}/control/active",
+            "BDD_MUTANT_OUT": f"{MUTATION_DIR}/out",
+            "NODE_OPTIONS": f"{PRELOAD} {node_options}".strip(),
+        },
+    }
+
+
+def _env_value(svc, key):
+    """The value a Compose service definition gives `key` in its environment (a mapping or a
+    list of KEY=value), or ""."""
+    env = (svc or {}).get("environment") if isinstance(svc, dict) else None
+    if isinstance(env, dict):
+        v = env.get(key)
+        return "" if v is None else str(v)
+    for item in env or []:
+        if isinstance(item, str) and item.startswith(key + "="):
+            return item.split("=", 1)[1]
+    return ""
+
+
 class Stack:
     """One Compose project of an app.yaml version 2 entry with `services`: its lifecycle commands
     run through run.py (Docker allowed: they are the app's), one home from build to stop; what
-    Docker holds of it is read and removed by its label (Docker)."""
+    Docker holds of it is read and removed by its label (Docker). Every command is given
+    $BDD_COMPOSE_OVERRIDE, the gates' own Compose file (OVERRIDE_LABEL; with `mutation`, a dict
+    {control, out} of host folders, the mutation switch mounted into every service)."""
 
-    def __init__(self, entry, root, project, docker, revision, log=None, env=None, writable=()):
+    def __init__(self, entry, root, project, docker, revision, log=None, env=None, writable=(), mutation=None):
         self.entry, self.root, self.project, self.docker = entry, os.path.realpath(root), project, docker
         self.revision = revision
         self.log = log
         self.extra = dict(env or {})
         self.extra_writable = list(writable)
+        self.mutation = mutation
         self.home = None
         self.port = None
         self.started = False
         self._pid = None
+        self._override_dir = None
+
+    @property
+    def override(self):
+        """The gates' Compose file for this project, written once, outside the tree (it is no part
+        of what is built) and outside anything a command may write."""
+        if self._override_dir is None:
+            self._override_dir = safe.make("compose-override")
+            doc = {"services": {}}
+            declared = (self.compose_doc().get("services") or {})
+            for s in self.entry.get("services") or []:
+                svc = {"labels": {OVERRIDE_LABEL: self.project}}
+                if self.mutation:
+                    svc.update(mutation_override(self.mutation["control"], self.mutation["out"],
+                                                 _env_value(declared.get(s), "NODE_OPTIONS")))
+                doc["services"][s] = svc
+            with open(os.path.join(self._override_dir, "override.json"), "w") as f:
+                json.dump(doc, f, indent=1)  # JSON is YAML: Compose reads it as it is
+        return os.path.join(self._override_dir, "override.json")
+
+    def compose_doc(self):
+        """The declared Compose file as data ({} when it cannot be read): which services are built."""
+        try:
+            import yaml
+            with open(self.compose_file) as f:
+                doc = yaml.safe_load(f)
+        except (OSError, ValueError, ImportError):
+            return {}
+        except Exception:  # a YAML error: the start itself will say what is wrong
+            return {}
+        return doc if isinstance(doc, dict) else {}
+
+    def override_problems(self):
+        """The declared services whose containers were not started with the gates' override; with
+        the mutation switch, also each container whose mounts (the control folder read-only, the
+        out folder writable, from exactly the step's folders) or environment (the switch's paths,
+        the preload first in NODE_OPTIONS) are not what the override says."""
+        out = []
+        want = mutation_override(self.mutation["control"], self.mutation["out"]) if self.mutation else None
+        for c in self.docker.containers(self.project):
+            lab = self.docker.labels(c)
+            svc = lab.get(SERVICE_LABEL)
+            if svc not in (self.entry.get("services") or []):
+                continue
+            if lab.get(OVERRIDE_LABEL) != self.project:
+                out.append(f"service {svc} was not started with the gates' override: every docker compose call "
+                           'passes -f "$COMPOSE_FILE" -f "$BDD_COMPOSE_OVERRIDE"')
+                continue
+            if want is None:
+                continue
+            mounts = {m.get("Destination"): m for m in c.get("Mounts") or []}
+            for v in want["volumes"]:
+                m = mounts.get(v["target"])
+                if m is None or os.path.realpath(m.get("Source") or "") != v["source"] \
+                        or bool(m.get("RW")) == bool(v.get("read_only")):
+                    out.append(f"service {svc}: {v['target']} is not mounted from {v['source']} "
+                               f"{'read-only' if v.get('read_only') else 'writable'}")
+            env = dict(x.split("=", 1) for x in ((c.get("Config") or {}).get("Env") or []) if "=" in x)
+            for k, v in want["environment"].items():
+                ok = env.get(k, "").startswith(PRELOAD) if k == "NODE_OPTIONS" else env.get(k) == v
+                if not ok:
+                    out.append(f"service {svc}: ${k} is {env.get(k)!r}, not what the mutation switch needs")
+        return sorted(set(out))
+
+    def built_problems(self):
+        """Each container of a service the declared Compose file builds runs an image built for
+        this project (Compose labels what it builds with the project, a name no other run has): an
+        image of another run, or one a build skipped, is refused, whatever the web service answers."""
+        built = {n for n, svc in (self.compose_doc().get("services") or {}).items()
+                 if isinstance(svc, dict) and "build" in svc}
+        out = []
+        for c in self.docker.containers(self.project):
+            svc = self.docker.labels(c).get(SERVICE_LABEL)
+            if svc not in built:
+                continue
+            img = self.docker.inspect("image", [c.get("Image")]) if c.get("Image") else []
+            if not img or self.docker.labels(img[0]).get(LABEL) != self.project:
+                out.append(f"service {svc} runs an image not built for this run ({str(c.get('Image'))[:19]}): "
+                           "its build was skipped or its image is another run's")
+        return out
+
+    def state(self):
+        """{container id: [service, image, start time]} of the project now."""
+        return {c.get("Id"): [self.docker.labels(c).get(SERVICE_LABEL), c.get("Image"),
+                              (c.get("State") or {}).get("StartedAt")]
+                for c in self.docker.containers(self.project)}
+
+    def health(self, since=None):
+        """Why the app is not well now (a service not running, unhealthy or still starting,
+        `ready` not answering; `since` a state(), a container new, gone, restarted or on another
+        image since), or None."""
+        path, _ = ready_spec(self.entry)
+        try:
+            cs = self.docker.containers(self.project)
+            if since is not None:
+                now = self.state()
+                if now != since:
+                    changed = sorted({(now.get(k) or since.get(k))[0] or "?" for k in set(now) | set(since)
+                                      if now.get(k) != since.get(k)})
+                    return f"service {', '.join(changed)} was restarted, replaced or changed its image while the tests ran"
+        except StackError as e:
+            return str(e)
+        by = {}
+        for c in cs:
+            by.setdefault(self.docker.labels(c).get(SERVICE_LABEL), []).append(c)
+        for s in self.entry.get("services") or []:
+            if s not in by:
+                return f"service {s} has no container"
+            for c in by[s]:
+                st = c.get("State") or {}
+                if st.get("Status") != "running":
+                    return f"service {s} is {st.get('Status')}"
+                if (st.get("Health") or {}).get("Status") in ("unhealthy", "starting"):
+                    return f"service {s} is {(st.get('Health') or {}).get('Status')}"
+        status, body = get(self.url + path, timeout=5)
+        if status is None or not 200 <= status < 300:
+            return f"{path} answers {status if status is not None else body}"
+        return None
 
     @property
     def cwd(self):
@@ -586,7 +747,7 @@ class Stack:
         file); $BDD_REVISION to the build only, so the revision the app answers is the one its
         images were built with."""
         v = {"NAME": self.project, "COMPOSE_PROJECT_NAME": self.project, "COMPOSE_FILE": self.compose_file,
-             **self.extra}
+             "BDD_COMPOSE_OVERRIDE": self.override, **self.extra}
         if key == "build":
             v["BDD_REVISION"] = self.revision
         return v
@@ -715,8 +876,14 @@ class Stack:
             for c in cs:
                 svc = self.docker.labels(c).get(SERVICE_LABEL)
                 files = self.docker.labels(c).get(CONFIG_LABEL)
-                if files is not None and [os.path.realpath(f) for f in files.split(",") if f] != [self.compose_file]:
-                    problems.append(f"service {svc} was started from {files}, not from app.compose ({self.entry['compose']})")
+                given = [os.path.realpath(f) for f in (files or "").split(",") if f]
+                if files is not None and (self.compose_file not in given
+                                          or any(f not in (self.compose_file, os.path.realpath(self.override)) for f in given)):
+                    problems.append(f"service {svc} was started from {files}, not from app.compose ({self.entry['compose']}) "
+                                    "and the gates' override")
+                if svc in services and self.docker.labels(c).get(OVERRIDE_LABEL) != self.project:
+                    problems.append(f"service {svc} was not started with the gates' override "
+                                    '(-f "$COMPOSE_FILE" -f "$BDD_COMPOSE_OVERRIDE" in every docker compose call)')
                 if standards and ((c.get("HostConfig") or {}).get("RestartPolicy") or {}).get("Name") != "unless-stopped":
                     problems.append(f"service {svc} does not restart unless stopped (restart: unless-stopped)")
                 ports = (c.get("NetworkSettings") or {}).get("Ports") or {}
@@ -755,6 +922,9 @@ class Stack:
         if self.home:
             safe.discard_quietly(self.home)
             self.home = None
+        if self._override_dir:
+            safe.discard_quietly(self._override_dir)
+            self._override_dir = None
 
 
 def janitor(docker=None, tailscale=None, out=print):

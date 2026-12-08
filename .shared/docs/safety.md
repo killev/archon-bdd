@@ -51,7 +51,14 @@ is removed only when no container uses it and no other project's label is on it;
 session on a port no mapping uses: it lives as long as that process (Tailscale drops it however
 the process ends); no `off`, never `tailscale serve reset`. The app's commands still run only
 through `run.py`, with Docker allowed because they are its lifecycle (a version 2 app without
-services gets none); the pack's own Docker and Tailscale calls are fixed argument lists.
+services gets none); the pack's own Docker and Tailscale calls are fixed argument lists. The gates' Compose override
+(`$BDD_COMPOSE_OVERRIDE`, a file of theirs outside every writable folder) adds only a label, and
+in the mutation step two bind mounts of the step's own folders (a safe.make root): the control
+folder read-only, the out folder writable; what a container writes there is read back without
+following links (`run.read_child`) and removed with the root. The foundation check of a coding
+sprint (`launch.py base`) runs the launch check in a temporary worktree of the pinned base, in a
+safe.make root, removed as the history gate removes its own (`git worktree remove` of the tree it
+added, then `safe.py`).
 
 ## Fakes — `fakes/run <scenario>`
 
@@ -193,8 +200,14 @@ and pushes what it left. Git runs there with no hooks and no filesystem monitor.
 - **A killed check leaves its product command running until the next janitor run.** Each runs
   in a session of its own (step 1), so a SIGKILL of the node does not reach it; the janitor ends
   it (it is recorded with its start time) before removing the project.
-- **The real-Docker fake (`launch-docker`) uses Docker Desktop's daemon** (no disposable daemon
+- **A killed foundation check leaves its base checkout.** `launch.py base` removes its temporary
+  worktree on any end it sees (a failure, a cancel); a SIGKILL leaves the folder (a safe.py root,
+  recorded) and git's registration of it. Its Docker projects are recorded and the janitor
+  removes them; the worktree is not recorded for a janitor (no `git worktree prune`, by the
+  lint's rule): it is removed by hand, through `safe.py discard`.
+- **The real-Docker fakes (`launch-docker`, `mutate-docker`) use Docker Desktop's daemon** (no disposable daemon
   yet, plan question 4.10): it runs outside the wall (`OWN_WALL`), creates only its own
-  projects and a canary volume of a literal name, and checks that every object that was there
+  projects and a canary volume of a literal name (`mutate-docker`: an image of its own name
+  and label, and it may pull `node:22-alpine`), and checks that every object that was there
   before is still there; with Tailscale running, it uses the real `tailscale serve` and checks
   the whole serve configuration is as it was.

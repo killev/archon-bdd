@@ -188,11 +188,11 @@ YAML
    "db": {"image": "fake/db", "volumes": ["data:/data"], "restart": "unless-stopped", "healthcheck": {"test": ["CMD", "true"]}, "x-fake": {"role": "db"}}},
  "volumes": {"data": {}}}
 JSON
-  printf '#!/usr/bin/env bash\nenv | sort >> %q\ndocker compose -p "$NAME" -f compose.yaml build\n' "$FAKE_ROOT/envdump.txt" > "$P/ops/build.sh"
-  printf '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f compose.yaml up -d\n' > "$P/ops/start.sh"
-  printf '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f compose.yaml down -v\n' > "$P/ops/stop.sh"
+  printf '#!/usr/bin/env bash\nenv | sort >> %q\ndocker compose -p "$NAME" -f compose.yaml -f "$BDD_COMPOSE_OVERRIDE" build\n' "$FAKE_ROOT/envdump.txt" > "$P/ops/build.sh"
+  printf '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f compose.yaml -f "$BDD_COMPOSE_OVERRIDE" up -d\n' > "$P/ops/start.sh"
+  printf '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f compose.yaml -f "$BDD_COMPOSE_OVERRIDE" down -v\n' > "$P/ops/stop.sh"
   for c in reset dirty fingerprint; do
-    printf '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f compose.yaml exec -T db %s\n' "$c" > "$P/ops/$c.sh"
+    printf '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f compose.yaml -f "$BDD_COMPOSE_OVERRIDE" exec -T db %s\n' "$c" > "$P/ops/$c.sh"
   done
   printf '{}\n' > "$P/vercel.json"
   printf '{"items": [1, 2, 3]}\n' > "$P/content/seed.json"
@@ -520,7 +520,7 @@ host m3 "$S" run-s3 .shared/scripts/sprint-merge.ts -i product=1 -i pr=7 -i kind
 sprint shop 8 9 sprint-4 run-s4
 branch "$S" sprint-4
 printf '<p>fake-framework-marker</p><p>seeded {{seeded}}</p><p>sprint 4</p>\n' > "$S/public/index.html"
-printf '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f compose.yaml down -v\n' > "$S/ops/stop.sh"
+printf '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f compose.yaml -f "$BDD_COMPOSE_OVERRIDE" down -v\n' > "$S/ops/stop.sh"
 (cd "$S" && python3 "$AP/.shared/gates/frozen.py" record >/dev/null)
 commit "$S" "sprint 4"
 C4="$(git -C "$S" rev-parse HEAD)"

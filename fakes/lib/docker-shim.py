@@ -10,11 +10,18 @@ a fixture's ops/ scripts ask of Docker:
   docker network|volume|image ls -q --filter label=K=V
   docker stop|start <id>; docker rm -f [-v] <id>; docker network|volume|image rm <id>
 
-The Compose file is JSON (a YAML document too). A service's `x-fake` says what it is:
+The Compose file is JSON (a YAML document too); several `-f` are merged in order, as Compose does
+(a service's mappings key by key, its lists added to), and a container's config_files label lists
+them all; a service's `labels` go on its containers. A service with both `image` and `build` is
+built under that image name; one with `image` alone runs whatever image of that name the state
+holds (an image left from another run keeps its revision). A service's `x-fake` says what it is:
 role web (a real HTTP server on 127.0.0.1 at the published port, started as its own process)
 or db (data in its volume, read and changed by `exec`), and how it misbehaves: `bogus` (every
 page answers 200 without its marker), `ignore_db` (ready even when the db is down),
-`wrong_revision`, `health: unhealthy`. Every call is logged in the state (`calls`).
+`wrong_revision`, `health: unhealthy`. A GET of /__fake/break makes the web container's
+`ready` answer 503 from then on (a dependency that broke while the tests ran); `greeting`
+(x-fake) is the text its / page holds besides the marker. Every call is logged in the state
+(`calls`).
 
 Usage: docker-shim.py --state <file> <docker arguments...>
        docker-shim.py --serve-web <state> <container id>   (the web container's process)
@@ -95,10 +102,12 @@ def kill(pid):
 
 # ------------------------------------------------------------------- containers
 
-def c_inspect(c):
+def c_inspect(c, st=None):
     running = c["state"] == "running"
-    out = {"Id": c["Id"], "Name": "/" + c["Name"], "Config": {"Labels": c["labels"]},
-           "State": {"Status": c["state"], "Running": running},
+    image = next((k for k, i in ((st or {}).get("images") or {}).items() if c.get("image") in i.get("RepoTags", [])),
+                 c.get("image"))
+    out = {"Id": c["Id"], "Name": "/" + c["Name"], "Config": {"Labels": c["labels"]}, "Image": image,
+           "State": {"Status": c["state"], "Running": running, "StartedAt": c.get("started", "")},
            "NetworkSettings": {"Ports": c["ports"] if running else {}},
            "HostConfig": {"PortBindings": c["bindings"], "RestartPolicy": {"Name": c.get("restart", "no")}},
            "Mounts": [{"Type": "volume", "Name": c["volume"]}] if c.get("volume") else []}
@@ -120,6 +129,7 @@ def start_container(state, st, c):
             ports.append({"HostIp": b["HostIp"], "HostPort": hp or str(free_port())})
         c["ports"][cp] = ports
     c["state"] = "running"
+    c["started"] = "%.6f" % time.time()
     if c["role"] == "web":
         p = subprocess.Popen([sys.executable, os.path.abspath(__file__), "--serve-web", state, c["Id"]],
                              start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -135,17 +145,32 @@ def stop_container(c):
 
 # ------------------------------------------------------------------- compose
 
+def merged(a, b):
+    """Compose's merge of two service definitions: mappings key by key, lists added to."""
+    out = dict(a)
+    for k, v in b.items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = merged(out[k], v)
+        elif isinstance(v, list) and isinstance(out.get(k), list):
+            out[k] = out[k] + v
+        else:
+            out[k] = v
+    return out
+
+
 def compose(state, st, args):
     project = os.environ.get("COMPOSE_PROJECT_NAME")
-    file = os.environ.get("COMPOSE_FILE") or "compose.yaml"
+    files = []
     while args and args[0].startswith("-"):
         a = args.pop(0)
         if a == "-p":
             project = args.pop(0)
         elif a == "-f":
-            file = args.pop(0)
+            files.append(args.pop(0))
         elif a == "--project-directory":
             args.pop(0)
+    files = files or [os.environ.get("COMPOSE_FILE") or "compose.yaml"]
+    file = files[0]
     if not args:
         raise Err("compose: no command")
     if args[0] == "version":
@@ -154,17 +179,23 @@ def compose(state, st, args):
     if not project:
         raise Err("compose: no project name")
     spec = json.load(open(file))
+    for extra in files[1:]:
+        more = json.load(open(extra))
+        for name, svc in (more.get("services") or {}).items():
+            if name not in (spec.get("services") or {}):
+                raise Err(f"service {name!r} has neither an image nor a build context specified")
+            spec["services"][name] = merged(spec["services"][name], svc)
     services = spec.get("services") or {}
     cmd, rest = args[0], args[1:]
     mine = {k: c for k, c in st["containers"].items() if c["labels"].get(LABEL) == project}
 
     def image_of(name, svc):
         if "build" in svc:
-            return f"{project}-{name}"
+            return svc.get("image") or f"{project}-{name}"
         return svc.get("image", "fake/none")
 
     def build(name, svc):
-        tag = f"{project}-{name}"
+        tag = image_of(name, svc)
         for i in st["images"].values():
             if tag in i["RepoTags"]:
                 return
@@ -205,8 +236,8 @@ def compose(state, st, args):
             for v in svc.get("volumes") or []:
                 vol = f"{project}_{str(v).split(':')[0]}"
             c = {"Id": cid, "Name": f"{project}-{name}-1",
-                 "labels": {LABEL: project, SVC: name,
-                            "com.docker.compose.project.config_files": os.path.realpath(file)},
+                 "labels": {**(svc.get("labels") or {}), LABEL: project, SVC: name,
+                            "com.docker.compose.project.config_files": ",".join(os.path.realpath(f) for f in files)},
                  "restart": svc.get("restart", "no"),
                  "state": "created", "ports": {}, "bindings": bindings, "pid": None,
                  "role": fake.get("role", "other"), "fake": fake, "volume": vol, "image": image_of(name, svc),
@@ -270,9 +301,9 @@ def find(st, kind, ref):
     return None
 
 
-def inspect_of(kind, o):
+def inspect_of(kind, o, st=None):
     if kind == "container":
-        return c_inspect(o)
+        return c_inspect(o, st)
     return {k: v for k, v in o.items() if k != "data"}
 
 
@@ -309,7 +340,7 @@ def main_docker(state, args):
                 out, missing = [], []
                 for r in rest:
                     k = find(st, kind, r)
-                    (out.append(inspect_of(kind, st[KINDS[kind]][k])) if k else missing.append(r))
+                    (out.append(inspect_of(kind, st[KINDS[kind]][k], st)) if k else missing.append(r))
                 print(json.dumps(out))
                 if missing:
                     print(f"Error: No such {kind}: {missing[0]}", file=sys.stderr)
@@ -360,6 +391,7 @@ def serve_web(state, cid):
     port = int(next(iter(c["ports"].values()))[0]["HostPort"])
     fake = c.get("fake") or {}
     project = c["labels"][LABEL]
+    broken = []
 
     class H(http.server.BaseHTTPRequestHandler):
         def answer(self, code, body):
@@ -373,13 +405,17 @@ def serve_web(state, cid):
             st = load(state)
             db_up = any(o["labels"].get(LABEL) == project and o["labels"].get(SVC) == "db" and o["state"] == "running"
                         for o in st["containers"].values())
+            if self.path == "/__fake/break":
+                broken.append(True)
+                return self.answer(200, "broken")
             if self.path == "/__bdd/ready":
-                ok = db_up or fake.get("ignore_db")
+                ok = (db_up or fake.get("ignore_db")) and not broken
                 return self.answer(200 if ok else 503, '{"database":"ok"}' if ok else '{"database":"down"}')
             if self.path == "/__bdd/revision":
                 return self.answer(200, "0" * 40 if fake.get("wrong_revision") else c.get("revision", ""))
             if self.path == "/":
-                return self.answer(200, "<html>nothing to see</html>" if fake.get("bogus") else "<html>fake-framework-marker</html>")
+                return self.answer(200, "<html>nothing to see</html>" if fake.get("bogus")
+                                   else f"<html>fake-framework-marker {fake.get('greeting', '')}</html>")
             if self.path == "/admin":
                 return self.answer(200, "<html>fake-admin-marker</html>")
             return self.answer(404, "not found")

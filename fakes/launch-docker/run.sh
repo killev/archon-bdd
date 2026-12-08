@@ -154,12 +154,12 @@ class H(http.server.BaseHTTPRequestHandler):
         pass
 http.server.ThreadingHTTPServer(("0.0.0.0", 8000), H).serve_forever()
 PY
-printf '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f compose.yaml build --quiet\n' > "$d/ops/build.sh"
-printf '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f compose.yaml up -d --no-build\n' > "$d/ops/start.sh"
-printf '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f compose.yaml down -v --timeout 5\n' > "$d/ops/stop.sh"
-printf '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f compose.yaml exec -T db sh -c %q\n' 'echo seed > /data/www/value' > "$d/ops/reset.sh"
-printf '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f compose.yaml exec -T db sh -c %q\n' 'echo dirty >> /data/www/value' > "$d/ops/dirty.sh"
-printf '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f compose.yaml exec -T db md5sum /data/www/value\n' > "$d/ops/fingerprint.sh"
+printf '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f compose.yaml -f "$BDD_COMPOSE_OVERRIDE" build --quiet\n' > "$d/ops/build.sh"
+printf '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f compose.yaml -f "$BDD_COMPOSE_OVERRIDE" up -d --no-build\n' > "$d/ops/start.sh"
+printf '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f compose.yaml -f "$BDD_COMPOSE_OVERRIDE" down -v --timeout 5\n' > "$d/ops/stop.sh"
+printf '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f compose.yaml -f "$BDD_COMPOSE_OVERRIDE" exec -T db sh -c %q\n' 'echo seed > /data/www/value' > "$d/ops/reset.sh"
+printf '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f compose.yaml -f "$BDD_COMPOSE_OVERRIDE" exec -T db sh -c %q\n' 'echo dirty >> /data/www/value' > "$d/ops/dirty.sh"
+printf '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f compose.yaml -f "$BDD_COMPOSE_OVERRIDE" exec -T db md5sum /data/www/value\n' > "$d/ops/fingerprint.sh"
 (cd "$d" && git init -q && git add -A && git commit -qm product)
 
 # 1. The whole launch check, real Docker, through run.py's own sandbox.
@@ -190,7 +190,7 @@ else
 fi
 
 # 3. An unclean stop (its volume left): the check fails at the stop, and removes it by label.
-printf '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f compose.yaml down --timeout 5\n' > "$d/ops/stop.sh"
+printf '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f compose.yaml -f "$BDD_COMPOSE_OVERRIDE" down --timeout 5\n' > "$d/ops/stop.sh"
 out="$(cd "$d" && python3 "$G/launch.py" local --no-tailscale 2>&1)" && rc=0 || rc=$?
 if [ "$rc" = 1 ] && echo "$out" | tail -1 | grep -q "launch local: FAIL at B: stopped" && echo "$out" | grep -q "the stop left {'volume'" && [ "$(dk ours)" = none ]; then
   pass "an unclean stop with real Docker: the check fails at the stop, and the volume left is removed by its label"

@@ -68,8 +68,18 @@ A change of the requirements after the code started has a line `requirements: <w
   looked at on the source again before the next round and corrected from it, as
   requirements-format.md says, and its test then follows the example: a test is never
   loosened below its example to pass there); `tests.py red` (every new or changed
-  test fails on a check against the app as it is now: a blank page while the app's folder,
-  or the file its start command runs, does not exist yet).
+  test fails on a check against the app as it is now). On a product with a foundation (its
+  `app.yaml` version 2, or `docs/foundation.json`) that is the **working foundation**: the
+  gates start the real app (every service), reset its data and stop it after, and a start, a
+  reset (the seed) or a stop that fails fails the gate; there is never a blank page. Only an
+  older product whose app is not there yet meets a blank page at every address. A test counts
+  as failing first only on a check, an assertion of what its example says: not when the
+  runner reports an error of its own or exits otherwise, not when the test's error is the
+  harness's (a refused connection, a page that does not load, a browser that does not start),
+  a server error (5xx), an action that found nothing (a click or a fill on what is not there:
+  assert first that it is there, `await expect(...)`) or its own code, and not when the app is
+  not well before or after the tests (a service down, restarted or replaced, `ready` not
+  answering).
 - `bash <pack>/.shared/gates/test.sh [args]` runs the tests against the app now, for a writer to
   see them run.
 - Once the code passes the tests, the mutation step (`<pack>/.shared/docs/mutation.md`) puts
