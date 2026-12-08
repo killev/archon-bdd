@@ -1,8 +1,9 @@
 name: bdd-interview-feature
 description: |
-  One feature's requirements, gathered with the product owner: a building block of
-  bdd-sprint-requirements, started once per feature of the sprint (a `workflow:` fan-out child
-  in the parent's checkout, one at a time). It narrows the product's learnt parts to this feature, a router
+  One feature's requirements, gathered with the product owner: the `features` step of both
+  requirements workflows starts it once per feature of the sprint (a `workflow:` fan-out child
+  in the parent's checkout, one at a time). A foundation sprint has no feature, so
+  bdd-foundation-requirements' fan-out runs over an empty list and starts none. It narrows the product's learnt parts to this feature, a router
   picks which of five lenses apply (behaviour always; content, look, accessibility,
   editing), each picked lens proposes at most four open decisions a user would notice,
   never what the source the work copies shows, what the product's rules or the
@@ -34,7 +35,7 @@ inputs:
     default: ""
     description: >-
       The feature's scope as the owner approved it, word for word. Empty: its `scope` in
-      docs/requirements/plan/features.yaml (how bdd-sprint-requirements' fan-out passes it).
+      docs/requirements/plan/features.yaml (how the requirements workflows' fan-out passes it).
   number:
     default: ""
     description: The product issue's number, for saving into it as the run goes (the parent's item names it otherwise).
