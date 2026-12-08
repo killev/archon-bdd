@@ -218,6 +218,8 @@ class H(http.server.BaseHTTPRequestHandler):
                                    {"id": "launch_v3", "name": "Launch", "type": "subscription"},
                                    {"id": "scale_v3", "name": "Scale", "type": "subscription"}]}
         if path == "/v1/storage/stores/integration/direct" and method == "POST":
+            if not isinstance(body.get("metadata"), dict) or "region" not in body["metadata"]:
+                return 400, {"error": {"message": "Failed to validate metadata: metadata should have required property 'region'"}}
             if body.get("billingPlanId") not in ("free_v3", "launch_v3", "scale_v3"):
                 return 400, {"error": {"message": f"Billing plan '{body.get('billingPlanId')}' not found for this product"}}
             sid = nid(st, "store")

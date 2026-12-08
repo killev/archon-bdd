@@ -461,11 +461,15 @@ def provision(d, repo):
                     raise Failed("config", f"the {r['integration']} integration is not installed in team {api.team}: "
                                            "install it once (an owner's step), then run again")
                 plan = billing_plan(api, r["integration"], r["plan"])
+                # Where the store lives: the resource's own region, else the project's functions'
+                # (a database beside the code that calls it), else Vercel's default.
+                region = r.get("region") or project.get("serverlessFunctionRegion") or "iad1"
                 led.setdefault("intent", {})[f"store:{name}"] = {"at": state.now()}
                 save_ledger(d, led)
                 _, store = api.call("POST", "/v1/storage/stores/integration/direct", body={
                     "name": name, "integrationConfigurationId": conf["id"],
-                    "integrationProductIdOrSlug": r["integration"], "billingPlanId": plan})
+                    "integrationProductIdOrSlug": r["integration"], "billingPlanId": plan,
+                    "metadata": {"region": region, "auth": False}})
                 store = (store or {}).get("store") or store
                 created.append(f"{r['integration']} store {name} ({store.get('id')}, plan {r['plan']})")
             if pid not in (store.get("projectIds") or []):

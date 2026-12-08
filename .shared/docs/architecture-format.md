@@ -115,7 +115,7 @@ app:
 deploy:                          # absent: the product has no deploy target
   provider: vercel
   project: <the wished project name>   # lower case, digits, . _ -
-  resources: [{ id: db, integration: neon, plan: <plan> }]
+  resources: [{ id: db, integration: neon, plan: <plan id or name>, region: <optional, e.g. fra1> }]
   secret_names: [DATABASE_URL, APP_SECRET]   # names only; the values live with the provider
   build: vercel                  # the build runs on the provider, never here
   seed: { endpoint: /__bdd/seed }   # the deployment loads its test content itself

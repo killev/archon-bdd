@@ -237,12 +237,13 @@ def deploy_problems(d, out, root="."):
         out.append("deploy.build must be `vercel`: the build runs on the provider, never here")
     res = d.get("resources", [])
     if not isinstance(res, list):
-        out.append("deploy.resources must be a list of {id, integration, plan}")
+        out.append("deploy.resources must be a list of {id, integration, plan[, region]}")
     else:
         ids = []
         for i, r in enumerate(res):
-            if not isinstance(r, dict) or set(r) != {"id", "integration", "plan"} or not all(_text(r.get(k)) for k in r):
-                out.append(f"deploy.resources[{i}] must be {{id, integration, plan}}, each text")
+            if not isinstance(r, dict) or not ({"id", "integration", "plan"} <= set(r) <= {"id", "integration", "plan", "region"}) \
+                    or not all(_text(r.get(k)) for k in r):
+                out.append(f"deploy.resources[{i}] must be {{id, integration, plan[, region]}}, each text")
                 continue
             if not _RESOURCE.match(r["id"]):
                 out.append(f"deploy.resources[{i}].id must be lower case letters, digits, _ -")
