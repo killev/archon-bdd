@@ -7,7 +7,7 @@
  * sprint (bdd-sprint-ship builds it). The forge recovers the issue by its marker, so a rerun finishes
  * the one it filed instead of filing a second. It carries the sections sprint.py packed (the
  * product's files the default branch lacks; for a coding sprint its features'), the labels
- * `bdd-sprint` (and `bdd-foundation-ship`), and a `part_of` link from its item to the product's,
+ * `bdd-sprint` (and `bdd-foundation`), and a `part_of` link from its item to the product's,
  * which the run-ended binding follows to start bdd-sprint-requirements on it. The product
  * ticket then reads `bdd-in-delivery`.
  *
@@ -98,7 +98,8 @@ function main(): void {
   if (view.state !== 'open') {
     throw new Error(`sprint #${sprint.number} (${marker}) was filed before and is closed: its work should be on the default branch; it is not filed again`);
   }
-  // `filed`: its requirements are still to be gathered (bdd-sprint-requirements), and the build
+  // Filed: its requirements are still to be gathered (bdd-foundation-requirements or
+  // bdd-sprint-requirements, by kind), and the build
   // takes the sprint only once they are published (`requirements`). Filing writes the ticket's
   // first manifest; a ticket that has one keeps what it holds: a later stage may have saved
   // into it.
@@ -132,7 +133,7 @@ function main(): void {
   linkItem({ kind: 'part_of', from: `issue-${sprint.number}` });
   linkItem({ kind: 'depends_on', to: `issue-${sprint.number}` });
   emit({
-    outcome: 'filed',
+    outcome: foundation ? 'foundation' : 'sprint',
     number: product.number,
     sprint: sprint.number,
     start: [{ key: `issue-${sprint.number}`, number: sprint.number }],

@@ -216,7 +216,7 @@ out = json.load(open(os.path.join(w, "publish1.out")))
 st = json.load(open(os.path.join(w, "state.json")))
 repo = st["repos"][0]
 sprints = [i for i in repo["issues"] if i["body"].startswith("<!-- bdd:sprint 3 ")]
-ok = len(sprints) == 1 and out == {"outcome": "filed", "number": 3, "sprint": sprints[0]["number"],
+ok = len(sprints) == 1 and out == {"outcome": "foundation", "number": 3, "sprint": sprints[0]["number"],
                                    "start": [{"key": f"issue-{sprints[0]['number']}", "number": sprints[0]["number"]}]}
 print("ok   one sprint (the one the stopped run created), the outcome filed with its start" if ok and sprints[0]["number"] == 11 else f"FAIL {out} {[i['number'] for i in sprints]}")
 s = sprints[0]
@@ -248,7 +248,7 @@ judge "$W" "$N" <<'PY'
 import json, os, sys
 w, n = sys.argv[1], int(sys.argv[2])
 out = json.load(open(os.path.join(w, "publish2.out")))
-print("ok   the same sprint and outcome" if out["sprint"] == n and out["outcome"] == "filed" else f"FAIL {out}")
+print("ok   the same sprint and outcome" if out["sprint"] == n and out["outcome"] == "foundation" else f"FAIL {out}")
 st, before = (json.load(open(os.path.join(w, f))) for f in ("state.json", "state-after-filing.json"))
 issues = lambda s: [(i["number"], i["body"], sorted(i["labels"]), len(i.get("comments", []))) for i in s["repos"][0]["issues"]]
 print("ok   no second issue; the sprint's body, labels and comments as they were" if issues(st) == issues(before) else "FAIL the issues changed")
@@ -285,7 +285,7 @@ links = sorted((l["kind"], l["from"]["key"], l["to"]["key"]) for l in st["links"
 want = sorted([("part_of", f"issue-{n}", "issue-3"), ("depends_on", "issue-3", f"issue-{n}")])
 print("ok   both links again, one sprint" if links == want and sum(i["body"].startswith("<!-- bdd:sprint 3 ") for i in st["repos"][0]["issues"]) == 1 else f"FAIL {links}")
 out = json.load(open(os.path.join(w, "publish3.out")))
-print("ok   filed, the same sprint" if out["outcome"] == "filed" and out["sprint"] == n else f"FAIL {out}")
+print("ok   filed, the same sprint" if out["outcome"] == "foundation" and out["sprint"] == n else f"FAIL {out}")
 PY
 
 # B4. Filed in full, stopped before its outcome: the ticket holds nothing a later stage saved
@@ -301,7 +301,7 @@ f = json.load(open(os.path.join(w, "facts4.out")))
 o = json.load(open(os.path.join(w, "publish4.out")))
 st, before = (json.load(open(os.path.join(w, x))) for x in ("state.json", "state-before4.json"))
 sprint = lambda s: next(i for i in s["repos"][0]["issues"] if i["number"] == n)
-ok = f["partial"] == n and o["outcome"] == "filed" and o["sprint"] == n and sprint(st) == sprint(before) and st["links"] == before["links"]
+ok = f["partial"] == n and o["outcome"] == "foundation" and o["sprint"] == n and sprint(st) == sprint(before) and st["links"] == before["links"]
 print("ok   the same sprint filed, its ticket and links untouched" if ok else f"FAIL {f} {o}")
 PY
 # A later stage saved into it (the requirements run is under way): open, refused, saying why.
@@ -361,7 +361,7 @@ PY
 cp "$W/state-after-filing.json" "$W/state.json"
 
 # B7. bdd-sprint-requirements facts: the kind from the marker.
-req_facts() { host "$1" -C "$W" "${REPO[@]}" -e WORKFLOW_ID="$2" bdd-sprint-requirements/scripts/facts.ts; }
+req_facts() { host "$1" -C "$W" "${REPO[@]}" -e WORKFLOW_ID="$2" -i expect="$3" .shared/scripts/requirements-facts.ts; }
 python3 - "$W/state.json" "$N" <<'PY'
 import json, sys
 p, n = sys.argv[1], int(sys.argv[2])
@@ -369,9 +369,9 @@ st = json.load(open(p))
 st["items"].append({"key": f"issue-{n}", "projectKey": "acme/shop", "runs": ["req-f", "pub-f", "claim-f"]})
 json.dump(st, open(p, "w"), indent=1)
 PY
-req_facts rfacts-f req-f || fail "facts on the foundation: $(cat "$W/rfacts-f.err")"
-req_facts rfacts-9 req-9 || fail "facts on a legacy sprint: $(cat "$W/rfacts-9.err")"
-if req_facts rfacts-10 req-10; then fail "facts accepted a malformed marker"; else pass "a malformed sprint marker: refused ($(head -c 120 "$W/rfacts-10.err"))"; fi
+req_facts rfacts-f req-f foundation || fail "facts on the foundation: $(cat "$W/rfacts-f.err")"
+req_facts rfacts-9 req-9 coding || fail "facts on a legacy sprint: $(cat "$W/rfacts-9.err")"
+if req_facts rfacts-10 req-10 coding; then fail "facts accepted a malformed marker"; else pass "a malformed sprint marker: refused ($(head -c 120 "$W/rfacts-10.err"))"; fi
 judge "$W" "$N" <<'PY'
 import json, os, sys
 w, n = sys.argv[1], int(sys.argv[2])
@@ -381,7 +381,7 @@ f = json.load(open(os.path.join(w, "rfacts-9.out")))
 print("ok   a legacy first sprint with a feature (labelled bdd-foundation) reads as coding" if f == {"number": 9, "product": 8, "kind": "coding", "features": ["home"]} else f"FAIL {f}")
 PY
 
-# B8. bdd-sprint-requirements publish for the foundation: no feature, outcome `foundation`.
+# B8. The requirements publish for the foundation: no feature, outcome `ready`.
 C="$FAKE_ROOT/checkout"
 mkdir -p "$C"
 git -C "$C" init -q -b main
@@ -394,7 +394,7 @@ mkdir -p "$C/docs/architecture"
 printf 'area: code\ndecisions: []\n' > "$C/docs/architecture/code.yaml"
 printf 'version: 1\nrules: []\n' > "$C/.alint.yml"
 req_publish() {  # req_publish <name> <features json> <kind>
-  host "$1" -C "$C" "${REPO[@]}" -e WORKFLOW_ID=pub-f -i features="$2" -i kind="$3" bdd-sprint-requirements/scripts/publish.ts
+  host "$1" -C "$C" "${REPO[@]}" -e WORKFLOW_ID=pub-f -i features="$2" -i kind="$3" .shared/scripts/requirements-publish.ts
 }
 if req_publish rpub1 '[]' foundation; then pass "a zero-feature foundation publishes"; else fail "rpub1: $(cat "$W/rpub1.err")"; fi
 cp "$W/state.json" "$W/state-after-rpub1.json"
@@ -403,7 +403,7 @@ judge "$W" "$N" <<'PY'
 import json, os, sys
 w, n = sys.argv[1], int(sys.argv[2])
 out = json.load(open(os.path.join(w, "rpub1.out")))
-print("ok   outcome foundation, no feature" if out["outcome"] == "foundation" and out["features"] == 0 and out["number"] == n else f"FAIL {out}")
+print("ok   outcome ready, no feature" if out["outcome"] == "ready" and out["features"] == 0 and out["number"] == n else f"FAIL {out}")
 print("ok   the same outcome the second time" if json.load(open(os.path.join(w, "rpub2.out"))) == out else "FAIL rpub2 differs")
 st = json.load(open(os.path.join(w, "state.json")))
 s = next(i for i in st["repos"][0]["issues"] if i["number"] == n)
@@ -539,10 +539,10 @@ cat > "$FAKE_ROOT/req-foundation.yaml" <<'EOF'
 facts: {number: 4, product: 3, kind: foundation, features: []}
 restore: {restored: true, why: continued, files: 3, learnt: false, features: false, architecture: true, done: []}
 final_check: "the gates pass"
-publish: {outcome: foundation, number: 4, sections: 5, features: 0}
+publish: {outcome: ready, number: 4, sections: 5, features: 0}
 labels: {published: true}
 EOF
-dry req-foundation bdd-sprint-requirements "$FAKE_ROOT/req-foundation.yaml" --exec-code
+dry req-foundation bdd-foundation-requirements "$FAKE_ROOT/req-foundation.yaml" --exec-code
 # C2. A coding sprint: one feature to do (a stubbed child run), ends `ready`.
 cat > "$FAKE_ROOT/req-coding.yaml" <<'EOF'
 facts: {number: 5, product: 3, kind: coding, features: [home]}
@@ -556,16 +556,16 @@ dry req-coding bdd-sprint-requirements "$FAKE_ROOT/req-coding.yaml" --exec-code
 # C2b. A failure before the join (a foundation whose marker named a feature: scopes refuses
 # it) keeps final_check and publish from running.
 sed 's/features: \[\]}/features: [home]}/' "$FAKE_ROOT/req-foundation.yaml" > "$FAKE_ROOT/req-fail.yaml"
-dry req-fail bdd-sprint-requirements "$FAKE_ROOT/req-fail.yaml" --exec-code
-# C3. An outcome outside the enum is refused (the schema names exactly ready and foundation).
-sed 's/outcome: foundation/outcome: shipped/' "$FAKE_ROOT/req-foundation.yaml" > "$FAKE_ROOT/req-bad.yaml"
-dry req-bad bdd-sprint-requirements "$FAKE_ROOT/req-bad.yaml" --exec-code
+dry req-fail bdd-foundation-requirements "$FAKE_ROOT/req-fail.yaml" --exec-code
+# C3. An outcome outside the enum is refused (the schema names exactly ready).
+sed 's/outcome: ready/outcome: shipped/' "$FAKE_ROOT/req-foundation.yaml" > "$FAKE_ROOT/req-bad.yaml"
+dry req-bad bdd-foundation-requirements "$FAKE_ROOT/req-bad.yaml" --exec-code
 # C4. bdd-split: the foundation path files; the complete path skips packing.
 cat > "$FAKE_ROOT/split-foundation.yaml" <<'EOF'
 facts: {number: 3, url: u, title: t, product: /p, sprint: /s, partial: null}
 choose: {path: foundation, features: [], delivered: [], remaining: [home], missing: []}
 pack: {sections: 3, paths: [a, b, c]}
-publish: {outcome: filed, number: 3, sprint: 4, start: [{key: issue-4, number: 4}]}
+publish: {outcome: foundation, number: 3, sprint: 4, start: [{key: issue-4, number: 4}]}
 EOF
 dry split-foundation bdd-split "$FAKE_ROOT/split-foundation.yaml"
 cat > "$FAKE_ROOT/split-complete.yaml" <<'EOF'
@@ -589,7 +589,7 @@ def states(d):
 d = load("req-foundation")
 if d:
     t = states(d)
-    print("ok   foundation: the simulation completed with outcome foundation" if d["outcome"] == "completed" and d["completedOutcome"] == "foundation" else f"FAIL foundation: {d['outcome']} {d['completedOutcome']} {d.get('nodeFailures')}")
+    print("ok   foundation: the simulation completed with outcome ready" if d["outcome"] == "completed" and d["completedOutcome"] == "ready" else f"FAIL foundation: {d['outcome']} {d['completedOutcome']} {d.get('nodeFailures')}")
     sc = json.loads(t.get("scopes", {}).get("output") or "{}")
     ok = t.get("scopes", {}).get("state") == "completed" and sc.get("ids") == [] and all(f in sc.get("text", "") for f in ("home:", "cases:", "contact:"))
     print("ok   scopes ran: no feature of its own, every feature's scope for the architect" if ok else f"FAIL scopes {t.get('scopes')}")
@@ -619,10 +619,10 @@ d = load("req-bad")
 if d:
     pub = states(d).get("publish", {})
     ok = d["outcome"] == "failed" and d["completedOutcome"] is None and pub.get("state") == "failed" and "output_format" in pub.get("reason", "")
-    print("ok   an outcome outside [ready, foundation] fails publish's schema" if ok else f"FAIL bad outcome accepted: {d['outcome']} {d['completedOutcome']} {pub}")
+    print("ok   an outcome outside [ready] fails publish's schema" if ok else f"FAIL bad outcome accepted: {d['outcome']} {d['completedOutcome']} {pub}")
 d = load("split-foundation")
 if d:
-    print("ok   bdd-split, foundation: packed and filed" if d["completedOutcome"] == "filed" and states(d)["pack"]["state"] == "stubbed" else f"FAIL split foundation {d['completedOutcome']}")
+    print("ok   bdd-split, foundation: packed, filed, ends foundation" if d["completedOutcome"] == "foundation" and states(d)["pack"]["state"] == "stubbed" else f"FAIL split foundation {d['completedOutcome']}")
     text = states(d)["pack"]["resolvedText"]
     print("ok   the pack node passes an explicit packing mode, not --foundation" if "--kind \"$kind\" --pack product" in text and "--foundation" not in text else f"FAIL pack text {text}")
 d = load("split-complete")
@@ -660,25 +660,27 @@ if not starts:
 short = {k: sorted(w.split(":")[-1] for w in v) for k, v in starts.items()}
 want = {
     ("bdd-requirements", "ready"): ["bdd-split"],
-    ("bdd-split", "filed"): ["bdd-sprint-requirements"],
+    ("bdd-split", "foundation"): ["bdd-foundation-requirements"],
+    ("bdd-split", "sprint"): ["bdd-sprint-requirements"],
+    ("bdd-foundation-requirements", "ready"): ["bdd-foundation-ship"],
     ("bdd-sprint-requirements", "ready"): ["bdd-sprint-ship"],
-    ("bdd-sprint-requirements", "foundation"): ["bdd-foundation-ship"],
     ("bdd-sprint-ship", "merged"): ["bdd-split"],
     ("bdd-foundation-ship", "merged"): ["bdd-split"],
 }
 print("ok   the chain: " + "; ".join(f"{a} {o} -> {', '.join(w)}" for (a, o), w in sorted(want.items())) if short == want else f"FAIL bindings {short}")
-enum = yaml.safe_load(open(os.path.join(ap, "bdd-sprint-requirements/bdd-sprint-requirements.yaml")))
-pub = next(n for n in enum["nodes"] if n["id"] == "publish")["output_format"]["properties"]["outcome"]["enum"]
-same = links.get(("bdd-sprint-requirements", "foundation")) is None and links.get(("bdd-sprint-requirements", "ready")) is None
-print("ok   both builds start on the sprint's own item (no link followed)" if same else f"FAIL build links {links}")
+same = links.get(("bdd-foundation-requirements", "ready")) is None and links.get(("bdd-sprint-requirements", "ready")) is None
+print("ok   both ships start on the sprint's own item (no link followed)" if same else f"FAIL ship links {links}")
 want_links = {("bdd-sprint-ship", "merged"): {"kind": "part_of", "holder": "to"}, ("bdd-foundation-ship", "merged"): {"kind": "part_of", "holder": "to"},
-              ("bdd-split", "filed"): {"kind": "part_of", "holder": "from", "items": "/start"}}
+              ("bdd-split", "foundation"): {"kind": "part_of", "holder": "from", "items": "/start"},
+              ("bdd-split", "sprint"): {"kind": "part_of", "holder": "from", "items": "/start"}}
 got_links = {k: links.get(k) for k in want_links}
-print("ok   bdd-split starts on the product (part_of, holder to) after either build; the requirements on the filed sprint (/start)" if got_links == want_links else f"FAIL links {got_links}")
-builds = {"bdd-sprint-ship", "bdd-foundation-ship"}
-for o in pub:
-    got = [w for w in short.get(("bdd-sprint-requirements", o), []) if w in builds]
-    print(f"ok   requirements ending {o}: exactly one build starts ({got[0]})" if len(got) == 1 else f"FAIL {o} starts {got}")
+print("ok   bdd-split starts on the product (part_of, holder to) after either ship; each requirements workflow on the filed sprint (/start)" if got_links == want_links else f"FAIL links {got_links}")
+enum = yaml.safe_load(open(os.path.join(ap, "bdd-split/bdd-split.yaml")))
+pub = next(n for n in enum["nodes"] if n["id"] == "publish")["output_format"]["properties"]["outcome"]["enum"]
+print("ok   bdd-split ends foundation, sprint or complete: the chain forks at the split" if sorted(pub) == ["complete", "foundation", "sprint"] else f"FAIL split outcomes {pub}")
+for o in ("foundation", "sprint"):
+    got = short.get(("bdd-split", o), [])
+    print(f"ok   bdd-split ending {o}: exactly one requirements workflow starts ({got[0]})" if len(got) == 1 else f"FAIL {o} starts {got}")
 PY
 
 echo "== $fails failed"

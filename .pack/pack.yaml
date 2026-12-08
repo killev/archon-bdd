@@ -75,36 +75,43 @@ bindings:
     run_ended:
       workflow: bdd-requirements
       outcome: ready
-  # A sprint was filed: gather its requirements (the architecture it needs and its features'),
-  # on the sprint's own item. `items` keeps it to the sprint this run filed: the part_of links
-  # of earlier sprints never end.
+  # The chain forks here: bdd-split ends with the kind of sprint it filed, and the requirements
+  # workflow of that kind starts on the sprint's own item. `items` keeps it to the sprint this
+  # run filed: the part_of links of earlier sprints never end.
+  bdd-foundation-requirements-after-split:
+    workflow: bdd-foundation-requirements
+    resource: bdd-foundation-requirements
+    overlap: queue
+    run_ended:
+      workflow: bdd-split
+      outcome: foundation
+      linked: { kind: part_of, holder: from, items: /start }
   bdd-sprint-requirements-after-split:
     workflow: bdd-sprint-requirements
     resource: bdd-sprint-requirements
     overlap: queue
     run_ended:
       workflow: bdd-split
-      outcome: filed
+      outcome: sprint
       linked: { kind: part_of, holder: from, items: /start }
-  # A sprint's requirements are ready: build it, on the same sprint item. The outcome says
-  # which kind it is, so exactly one build starts: `ready` (a coding sprint) starts bdd-sprint-ship,
-  # `foundation` (the foundation, a sprint with no feature) starts bdd-foundation-ship.
-  bdd-ship-after-sprint-requirements:
+  # A sprint's requirements are ready: build it, on the same sprint item, with the ship of its
+  # kind.
+  bdd-foundation-ship-after-requirements:
+    workflow: bdd-foundation-ship
+    resource: bdd-foundation-ship
+    overlap: queue
+    run_ended:
+      workflow: bdd-foundation-requirements
+      outcome: ready
+  bdd-sprint-ship-after-requirements:
     workflow: bdd-sprint-ship
     resource: bdd-sprint-ship
     overlap: queue
     run_ended:
       workflow: bdd-sprint-requirements
       outcome: ready
-  bdd-foundation-after-sprint-requirements:
-    workflow: bdd-foundation-ship
-    resource: bdd-foundation-ship
-    overlap: queue
-    run_ended:
-      workflow: bdd-sprint-requirements
-      outcome: foundation
   # A sprint merged: file the next one, on the product it is part of.
-  bdd-split-after-ship:
+  bdd-split-after-sprint-ship:
     workflow: bdd-split
     resource: bdd-split
     overlap: queue
@@ -112,7 +119,7 @@ bindings:
       workflow: bdd-sprint-ship
       outcome: merged
       linked: { kind: part_of, holder: to }
-  bdd-split-after-foundation:
+  bdd-split-after-foundation-ship:
     workflow: bdd-split
     resource: bdd-split
     overlap: queue

@@ -9,11 +9,12 @@
   "document": "README.md",
   "entrypoints": {
     "bdd-requirements": "bdd-requirements/bdd-requirements.yaml",
-    "bdd-interview-feature": "bdd-interview-feature/bdd-requirements-feature.yaml",
     "bdd-split": "bdd-split/bdd-split.yaml",
+    "bdd-foundation-requirements": "bdd-foundation-requirements/bdd-foundation-requirements.yaml",
     "bdd-sprint-requirements": "bdd-sprint-requirements/bdd-sprint-requirements.yaml",
-    "bdd-sprint-ship": "bdd-sprint-ship/bdd-ship.yaml",
-    "bdd-foundation-ship": "bdd-foundation-ship/bdd-foundation.yaml",
+    "bdd-interview-feature": "bdd-interview-feature/bdd-interview-feature.yaml",
+    "bdd-foundation-ship": "bdd-foundation-ship/bdd-foundation-ship.yaml",
+    "bdd-sprint-ship": "bdd-sprint-ship/bdd-sprint-ship.yaml",
     "bdd-validate": "bdd-validate/bdd-validate.yaml"
   }
 }

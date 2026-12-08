@@ -15,7 +15,7 @@ import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync } f
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { emit, input, packDir, refuse } from 'archon:script';
-import { viewIssue } from '../../.shared/issue.ts';
+import { viewIssue } from '../issue.ts';
 import { manifestFull, publish, type Section, sprintMarker, thisIssue } from '../../.bdd/tickets.ts';
 import { retriedRead } from '../../.bdd/retry.ts';
 
@@ -42,7 +42,7 @@ function main(): void {
   if (kind === 'foundation' ? features.length !== 0 : features.length === 0) {
     throw new Error(`a ${kind} sprint with ${features.length} features: the foundation carries none, a coding sprint one to three`);
   }
-  // The ticket as it is now must be the sprint this run gathered: its outcome picks the build.
+  // The ticket as it is now must be the sprint this run gathered.
   const live = sprintMarker(retriedRead(() => viewIssue(sprint)).body);
   if (live === null || live.kind !== kind || JSON.stringify(live.features) !== JSON.stringify(features)) {
     throw new Error(`sprint ${sprint.number}'s marker no longer names this run's ${kind} sprint (${JSON.stringify(features)}); nothing is published`);
@@ -75,11 +75,11 @@ function main(): void {
   const before = manifestFull(retriedRead(() => viewIssue(sprint).body));
   const progress = [...(before?.progress ?? []).filter(stage => stage !== 'requirements'), 'requirements'];
   const entries = publish(sprint, sections, { complete: true, progress });
-  emit({ outcome: kind === 'foundation' ? 'foundation' : 'ready', number: sprint.number, sections: entries.length, features: features.length });
+  emit({ outcome: 'ready', number: sprint.number, sections: entries.length, features: features.length });
 }
 
 try {
   main();
 } catch (error) {
-  refuse(`bdd-sprint-requirements publish: ${error instanceof Error ? error.message : String(error)}`);
+  refuse(`requirements publish: ${error instanceof Error ? error.message : String(error)}`);
 }

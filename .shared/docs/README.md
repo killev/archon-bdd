@@ -169,7 +169,7 @@ paused at a question is stopped with `archon workflow abandon`, not `cancel`.
 | `bdd-sprint` | sprint ticket | the ticket is a sprint ticket |
 | `bdd-sprint-active` | sprint ticket | `bdd-sprint-ship` is working on it |
 | `bdd-sprint-blocked` | sprint ticket | the sprint stopped; its comment says why |
-| `bdd-foundation-ship` | sprint ticket | the foundation sprint (no feature; `bdd-foundation-ship` builds it) |
+| `bdd-foundation` | sprint ticket | the foundation sprint (no feature; `bdd-foundation-ship` builds it) |
 
 Labels are state for people, derived from the facts by each workflow's last node; they
 start nothing except `bdd-requirements`.

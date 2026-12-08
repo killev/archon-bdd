@@ -10,11 +10,12 @@ description: |
   come earlier in the same sprint (bdd-sprint-ship builds it). The first feature is the first page
   a visitor sees working, built on the foundation. The sprint issue carries the product's
   files the default branch lacks; its marker names its kind and features. It is linked as
-  part of the product, and its run-ended binding starts bdd-sprint-requirements on it, which
-  gathers the sprint's architecture and requirements. With no feature left the product
+  part of the product, and its run-ended binding starts the requirements workflow of its kind
+  on it: bdd-foundation-requirements for the foundation, bdd-sprint-requirements for a
+  feature sprint. With no feature left the product
   ticket is closed. A sprint still open fails the run, saying why on the product ticket; one
-  this router filed only in part (a run stopped half way) is finished instead. Ends `filed`
-  or `complete`.
+  this router filed only in part (a run stopped half way) is finished instead. Ends
+  `foundation` or `sprint` (the kind of sprint it filed: the chain forks here) or `complete`.
 
   Use when: bdd-requirements ends `ready`, or bdd-sprint-ship or bdd-foundation-ship ends `merged`
   (run-ended bindings).
@@ -112,7 +113,7 @@ nodes:
     output_format:
       type: object
       properties:
-        outcome: { type: string, enum: [filed, complete] }
+        outcome: { type: string, enum: [foundation, sprint, complete] }
         number: { type: integer }
         sprint: { type: [integer, "null"] }
         start:

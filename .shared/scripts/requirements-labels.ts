@@ -6,8 +6,8 @@
  */
 
 import { emit, refuse } from 'archon:script';
-import { viewIssue } from '../../.shared/issue.ts';
-import { upsertComment } from '../../.shared/pr.ts';
+import { viewIssue } from '../issue.ts';
+import { upsertComment } from '../pr.ts';
 import { ensureLabels, setLabels } from '../../.bdd/labels.ts';
 import { manifestFull, thisIssue } from '../../.bdd/tickets.ts';
 import { retriedRead } from '../../.bdd/retry.ts';
@@ -35,5 +35,5 @@ function main(): void {
 try {
   main();
 } catch (error) {
-  refuse(`bdd-sprint-requirements labels: ${error instanceof Error ? error.message : String(error)}`);
+  refuse(`requirements labels: ${error instanceof Error ? error.message : String(error)}`);
 }
