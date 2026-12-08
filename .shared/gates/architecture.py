@@ -268,7 +268,12 @@ def check(path, seen, links, problems, form_only, settled):
             settled.update(settles)
         v = d.get("verify")
         keys = list(v) if isinstance(v, dict) else []
-        if len(keys) != 1 or keys[0] not in VERIFY:
+        if len(keys) > 1:
+            # A flow-style `{review: a, b}` parses as two keys (`b` with no value): the decision
+            # would fall out of the order's `review` list without a word.
+            p(f"{where}: verify has {len(keys)} keys ({', '.join(map(repr, keys))}), not one: alint, review or operator;"
+              " in a `{...}` mapping, quote a value that holds a comma")
+        elif len(keys) != 1 or keys[0] not in VERIFY:
             p(f"{where}: verify must have exactly one key: alint (a rule id of {ALINT}), review (how a reviewer checks it) or operator (what a person observes after deployment)")
         elif not text(v[keys[0]]):
             p(f"{where}: verify.{keys[0]} is empty")

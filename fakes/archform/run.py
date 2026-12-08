@@ -131,6 +131,44 @@ found("deploy-secret-value", f"{V2}\n{DEPLOY}".replace("secret_names: [DATABASE_
 found("deploy-no-probes", f"{V2}\n{until(DEPLOY, '  probes:')}", "deploy.probes must list at least one")
 found("version-3", V2.replace("version: 2", "version: 3"), "version must be 1 or 2")
 
+# 2b. A decision's `verify` has exactly one key. A flow-style `{review: a, b}` parses as two keys
+# (`b` with no value): the architecture gate refuses it, naming the decision, and so does order.py,
+# so the decision never falls out of the order's `review` list without a word.
+VK = f"{FAKE_ROOT}/verify-keys"
+write(f"{VK}/docs/architecture/data.yaml", """area: data
+decisions:
+  - id: A1
+    decision: the row is the only table
+    verify: {review: the row is the only table, one row per day}
+  - id: A2
+    decision: one row per day
+    verify: {review: "one row per day, never more"}
+""")
+VK_CHECK = '''import sys
+sys.path.insert(0, sys.argv[1])
+import architecture
+problems = []
+architecture.check("docs/architecture/data.yaml", {}, [], problems, True, set())
+print("\\n".join(x for x in problems if "verify" in x) or "NO-VERIFY-PROBLEM")
+'''
+out = run(["python3", "-", G], cwd=VK, input=VK_CHECK, merge=True).out
+check("decision A1: verify has 2 keys ('review', 'one row per day'), not one" in out and "quote a value that holds a comma" in out
+      and "decision A2" not in out,
+      "a decision whose verify parses as two keys ({review: a, b}) is refused, naming the decision; a quoted value passes", out)
+VK_ORDER = '''import sys
+sys.path.insert(0, sys.argv[1])
+import order, yaml
+try:
+    order.decision_kind(yaml.safe_load(open("docs/architecture/data.yaml"))["decisions"][0])
+    print("READ")
+except SystemExit as e:
+    print(e)
+print(order.decision_kind(yaml.safe_load(open("docs/architecture/data.yaml"))["decisions"][1]))
+'''
+out = run(["python3", "-", G], cwd=VK, input=VK_ORDER, merge=True).out
+check("order.py: decision A1: verify has 2 keys" in out and out.rstrip().endswith("review"),
+      "order.py refuses the same decision rather than leaving it out of `review`; the quoted one is held by review", out)
+
 # 3. Paths that leave the tree.
 found("cwd-escape", V2.replace("  cwd: .", "  cwd: ../other"), "app.cwd (../other) must be a path inside the repository")
 found("compose-escape", V2.replace("compose: compose.yaml", "compose: ../compose.yaml"), "app.compose (../compose.yaml) must be a path inside the repository")

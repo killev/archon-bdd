@@ -86,8 +86,14 @@ def listed(doc, key):
 
 
 def decision_kind(d):
+    """How a decision is held: its one `verify` key. A `verify` with more keys is refused, not
+    read: a flow-style `{review: a, b}` parses as two keys, and the decision would fall out of the
+    order's `review` list without a word (the architecture gate refuses it the same way)."""
     v = d.get("verify")
     keys = list(v) if isinstance(v, dict) else []
+    if len(keys) > 1:
+        raise SystemExit(f"order.py: decision {d.get('id')}: verify has {len(keys)} keys ({', '.join(map(repr, keys))}), "
+                         "not one; quote a value that holds a comma")
     return keys[0] if len(keys) == 1 else None
 
 

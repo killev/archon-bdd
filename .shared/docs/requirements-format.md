@@ -126,8 +126,6 @@ questions: []
   browser makes no request for a tab icon; the reviewer reads that the page names one
   held inside it, so a real browser makes none either).
 - **Details no visitor would notice are not rules**, and not questions.
-- **A feature gathered now and built later** says `status: deferred`; the gates hold
-  its tests back until the work that builds it sets it `active`.
 - **A sprint starts from its requirements**: its ship takes the sprint order (`docs/order.yaml`)
   and commits and freezes every file it names before any test is written.
 - **The requirements are gathered with the owner before the build**, by
