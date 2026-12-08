@@ -46,6 +46,18 @@ else
   echo "note docker: no context socket; not proven"
 fi
 
+# A checkout where Archon keeps it, under .archon-home/workspaces: its path resolves (every folder
+# above it is stat-ed), while .archon-home's own files stay unreadable (found on the first real run).
+ah="$FAKE_ROOT/w/.archon-home"; co="$ah/workspaces/o/r/worktrees/t"
+mkdir -p "$co" "$ah/plugins/packs" && echo 'SECRET=1' > "$ah/.env" && echo '{}' > "$ah/archon.db"
+printf '%s\n' '#!/usr/bin/env bash' 'node -e "console.log(require(\"fs\").realpathSync(\".\") ? \"realpath-ok\" : \"\")"' \
+  '(cat ../../../../../.env >/dev/null) 2>/dev/null && echo READ-ARCHON-ENV || echo archon-env-denied' \
+  '(ls ../../../../.. >/dev/null) 2>/dev/null && echo LISTED-ARCHON-HOME || echo archon-home-list-denied' > "$co/probe.sh"
+out="$(ARCHON_HOME="$ah" python3 "$G/run.py" --cwd "$co" -- bash probe.sh 2>&1)" && rc=0 || rc=$?
+for want in realpath-ok archon-env-denied archon-home-list-denied; do
+  echo "$out" | grep -qx "$want" && pass "checkout under .archon-home: $want" || fail "checkout under .archon-home: $want (exit $rc): $out"
+done
+
 # The sandbox profile is not where the command can reach it (Codex B1): a chain's first command
 # looks around its own folders for it.
 cat > "$d/scripts/look.sh" <<'EOP'

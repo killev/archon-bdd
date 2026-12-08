@@ -390,6 +390,10 @@ def profile(writable, readable_env_roots, allow_docker, protected=()):
     lines.append(f"(allow file-read* (subpath {_q(os.path.join(ah, 'workspaces'))})"
                  f" (subpath {_q(os.path.join(ah, 'plugins', 'packs'))})"
                  ' (regex #"/\\.archon(-home)?/(workspaces|plugins/packs)(/|$)"))')
+    # Their parent folders may be looked at (lstat), not read or listed: resolving a checkout's
+    # path (Node's realpath, git) stats every folder above it (found on the first real run).
+    lines.append(f"(allow file-read-metadata (literal {_q(ah)}) (literal {_q(os.path.join(ah, 'plugins'))})"
+                 ' (regex #"/\\.archon(-home)?$") (regex #"/\\.archon(-home)?/plugins$"))')
     # The checkout's own .env (a product's local settings) is readable; others are not.
     lines.append("(allow file-read* " + " ".join(f"(subpath {_q(os.path.realpath(r))})" for r in readable_env_roots) + ")")
     lines.append("(deny file-read* " + " ".join(f"(subpath {_q(d)})" for d in denied[:9]) + ")")
