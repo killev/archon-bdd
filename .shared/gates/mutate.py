@@ -24,7 +24,11 @@ one folder <dir>:
                                   example run, the code put back exactly
   mutate.py logic <dir> [ids]     the ranges instrumented and the app started once, with the
                                   switch (switch.cjs) in its Node processes and, in the browser, a
-                                  script the proxy puts at the top of every page; the tests of the
+                                  script the proxy puts at the top of every page (an app.yaml
+                                  version 2 app with services: the switch is mounted into every
+                                  service's containers through the gates' Compose override, its
+                                  control folder read-only and its out folder writable, with the
+                                  container paths and the preload given explicitly); the tests of the
                                   ranges' examples run once with no mutant on, which also tells
                                   which mutants the tests run at all. Each mutant they run (or each
                                   named, `L<n>`) is then switched on in turn without a restart;
@@ -42,6 +46,12 @@ one folder <dir>:
                                   a mutant changed, those it created, and any other committed file
                                   that changed while the app ran with it; every other mode does it
                                   first
+
+An app.yaml version 2 app with services is built again for every start, from the tree as it is
+then (the patched or the instrumented code), its build given that tree's own key
+($BDD_REVISION, serve.tree_key); a start whose running app does not answer that key at its
+`revision` path is refused (an image not built from this tree is never judged), and a patch's
+result records the key it was judged at (`built_from`).
 
 A mutant is killed when a test of its examples fails on a check; it survives when every test
 of its examples ran and passed. A run whose tests were skipped, timed out or broke on the
@@ -290,7 +300,10 @@ def run_tests(url, examples, first_failure=True):
     res = T.tests_of(rep)
     passed = {x: bool([t for t in res if x in t["tags"]]) and all(t["status"] == "expected" for t in res if x in t["tags"])
               for x in examples}
-    killing = [t for t in res if t["status"] in ("unexpected", "failed") and T.on_check(t)]
+    why = T.runner_failure(rep)
+    if why:  # the run as a whole failed: no test's result is read, a kill neither
+        return "not judged", why[:300], passed
+    killing = [t for t in res if t["status"] in ("unexpected", "failed") and T.on_check(t, strict=False)]
     if killing:
         return "killed", f"'{killing[0]['title']}': {killing[0]['error'][:200]}", passed
     if rep.get("errors") or not res:
@@ -310,6 +323,9 @@ def baseline(url, examples):
     _, each = T.default_budget()
     rep, _ = T.playwright(["--grep", T.grep_for(set(examples)), f"--timeout={int(each * 1000)}"], base_url=url)
     res = T.tests_of(rep)
+    why = T.runner_failure(rep)
+    if why:
+        raise Stage("the tests do not run cleanly on the code without mutants: " + why[:300])
     if rep.get("errors") or not res:
         raise Stage("the tests do not run cleanly on the code without mutants: " + (T.errors(rep) or "no test ran")[:300])
     passed = {x: bool([t for t in res if x in t["tags"]]) and all(t["status"] == "expected" for t in res if x in t["tags"])
@@ -399,6 +415,8 @@ def patches_run(d, only, problems):
                     try:
                         app = serve.App(entry)
                         app.__enter__()
+                        if app.docker_services:  # the running image is the patched tree's (checked at start)
+                            entry_out["built_from"] = app.revision
                         app.reset()
                         verdict, detail, _ = run_tests(app.url, [m["breaks"]])
                     except (RuntimeError, FileNotFoundError, subprocess.TimeoutExpired) as e:
@@ -410,7 +428,8 @@ def patches_run(d, only, problems):
                     if app:
                         app.__exit__(None, None, None)
         out[mid] = {**entry_out, "verdict": verdict, "detail": detail, "seconds": round(time.time() - t0)}
-        print(f"{mid:5} {m['breaks']:8} {verdict} ({out[mid]['seconds']} s)", flush=True)
+        built = f", built from {entry_out['built_from'][:12]}" if entry_out.get("built_from") else ""
+        print(f"{mid:5} {m['breaks']:8} {verdict} ({out[mid]['seconds']} s{built})", flush=True)
         save(d, {mid: out[mid]})
 
 
@@ -475,16 +494,26 @@ def logic_run(d, only, problems):
         a, b = map(int, RANGE.match(str(r["lines"])).groups())
         spec.setdefault(r["file"], []).append([a, b])
     home = instrumenter()
+    entry = serve.spec("app")
+    if not entry:
+        raise Stage(f"{serve.APP_YAML} has no app")
+    in_docker = entry.get("_version") == 2 and bool(entry.get("services"))
     work = safe.make("gate-mutate")
-    # The control files (which mutant is on, the phase, the page script the proxy injects) live
-    # where the app cannot write; what the app's processes report goes to `outdir`, the one folder
-    # it may write, and is read back without following links (run.read_child).
+    # The control files (which mutant is on, the phase, the page script the proxy injects, the
+    # switch itself) live where the app cannot write; what the app's processes report goes to
+    # `outdir`, the one folder it may write, and is read back without following links
+    # (run.read_child). In Docker the two are mounted into every service: control read-only, out
+    # writable (projects.mutation_override), at container paths given explicitly.
     control, outdir = os.path.join(work, "control"), os.path.join(work, "out")
     os.makedirs(control)
     os.makedirs(outdir)
     active, head = os.path.join(control, "active"), os.path.join(control, "head.js")
+    with open(os.path.join(HERE, "switch.cjs"), "rb") as src, open(os.path.join(control, "switch.cjs"), "wb") as dst:
+        dst.write(src.read())
+    if in_docker:
+        os.chmod(outdir, 0o777)  # the container's user may be another than this one
     env = {"BDD_MUTANT_FILE": active, "BDD_MUTANT_OUT": outdir,
-           "NODE_OPTIONS": (os.environ.get("NODE_OPTIONS", "") + f' --require "{os.path.join(HERE, "switch.cjs")}"').strip()}
+           "NODE_OPTIONS": (os.environ.get("NODE_OPTIONS", "") + f' --require "{os.path.join(control, "switch.cjs")}"').strip()}
     out, start, app, proxy = {}, time.time(), None, None
 
     def switch(mid, report=False):
@@ -495,7 +524,10 @@ def logic_run(d, only, problems):
 
     def up():
         nonlocal app, proxy
-        app = serve.App(serve.spec("app"), env=env, writable=[outdir])  # the switch writes its reports there
+        if in_docker:  # mounted, not passed: the lifecycle commands are Docker's CLI, not the app
+            app = serve.App(entry, mutation={"control": control, "out": outdir})
+        else:
+            app = serve.App(entry, env=env, writable=[outdir])  # the switch writes its reports there
         app.__enter__()
         proxy = serve.Proxy(app.url, head_file=head)
         proxy.__enter__()
@@ -541,7 +573,7 @@ def logic_run(d, only, problems):
             verdict, detail, _ = run_tests(proxy.url, m["examples"])
             return verdict, detail, hit(m["id"])
         except (RuntimeError, FileNotFoundError, subprocess.TimeoutExpired) as e:
-            return "does not start", str(e)[-300:], True
+            return "does not start", str(e)[-300:], None  # no run of its tests: no hit either way
         finally:
             switch(None)
             down()
@@ -594,8 +626,8 @@ def logic_run(d, only, problems):
         every = sorted({x for m in found for x in m["examples"]})
         base = baseline(proxy.url, every)
         time.sleep(1.5)  # the last coverage the pages and the server send
-        loaded = bool(ids_in(r"active\.loaded-(\d+)"))
-        statics, covs = ids_in(r"active\.static-(\d+)"), ids_in(r"active\.cov-(\d+)")
+        loaded = bool(ids_in(r"active\.loaded-([0-9a-z]+)"))
+        statics, covs = ids_in(r"active\.static-([0-9a-z]+)"), ids_in(r"active\.cov-([0-9a-z]+)")
         static = set().union(*statics.values()) if statics else set()
         runtime = set()
         for pid, ids in covs.items():  # a process that ended before the tests (a build) ran only `static` code
@@ -618,13 +650,14 @@ def logic_run(d, only, problems):
             record = {"kind": "logic", "examples": m["examples"], "file": m["file"], "line": m["line"],
                       "mutator": m["mutator"], "original": m["original"], "replacement": m["replacement"]}
             reached = m["id"] in runtime or m["id"] in static
+            ran_it = None  # whether its mutated code ran while it was on (the switch's hit), once known
             if not all(base.get(x) for x in m["examples"]):
                 verdict, detail = "not judged", f"the tests of {', '.join(m['examples'])} do not pass without any mutant"
             elif not reached:
                 verdict = "not reached"
                 detail = (f"no test of {', '.join(m['examples'])} runs this code"
-                          + ("" if loaded else "; the app's server did not take the switch (not a Node process of "
-                                               "this computer), so code that runs only on the server is never reached"))
+                          + ("" if loaded else "; the app's server did not take the switch (no Node process of the "
+                                               "app loaded its preload), so code that runs only on the server is never reached"))
             elif ran >= LIMITS["max_logic_mutants"] or time.time() - start > LIMITS["logic_minutes"] * 60:
                 verdict, detail = "not run", "over the step's limit of mutants or of time"
             elif m["id"] in runtime:
@@ -659,6 +692,8 @@ def logic_run(d, only, problems):
                 verdict, detail = (("not reached", f"its tests never ran its mutated code while it was on ({detail})")
                                    if verdict == "survived" else
                                    ("not judged", f"a test failed though its mutated code never ran: a flaky test ({detail})"))
+            if ran_it is not None and verdict != "does not start":
+                record["hit"] = bool(ran_it)
             out[mid] = {**record, "verdict": verdict, "detail": detail, "seconds": round(time.time() - t0)}
             save(d, {mid: out[mid]})
             if verdict not in ("not reached",):

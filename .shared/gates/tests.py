@@ -10,10 +10,19 @@ in BASE_URL; it stops everything after.
                       app only through its public interface, and they take their
                       address from BASE_URL;
   tests.py red        the new or changed tests fail on a check against the app as it
-                      is now (a blank page at every address while the app's folder,
-                      or the file its start command runs, is not there yet; an app
-                      that is there and does not start is
-                      a failure, not a blank): the tests of a change, before code;
+                      is now: the tests of a change, before code. On a product with a
+                      foundation (app.yaml version 2, or docs/foundation.json) that is the
+                      working foundation: its start, its reset (the seed) and its stop
+                      must all succeed, or the gate fails; there is never a blank page.
+                      Only an older product's tree with no app yet (no app in app.yaml, its
+                      folder or the file its start command runs not there) meets a blank
+                      page at every address. A test counts as red only when it fails on a
+                      check (an assertion): not when the runner itself reports an error,
+                      exits other than with failed tests, or is refused; not when its
+                      error is the harness's (no connection, a browser that does not
+                      start, a closed page), a server error (5xx) or its own code; and
+                      not when the app is not well after the tests (a service down,
+                      `ready` not answering): then no failure proves anything;
   tests.py reference  the tests of every example marked `on_reference` pass on the
                       reference, the source the work copies: run before any code,
                       so a test asking for what the source does not do is caught
@@ -97,10 +106,22 @@ FORBIDDEN = [
      "reads the page's styles, document or source, runs code in it, or intercepts its requests, "
      "through the devtools protocol", True),
 ]
-HARNESS = re.compile(r"net::ERR_|ECONNREFUSED|webServer|Process from config|browserType\.launch|"
-                     r"Target page, context or browser has been closed")
-CHECK = re.compile(r"expect\(|toHave|toBe|toEqual|toMatch|toContain|waiting for (getBy|locator)|"
-                   r"Expected|Received")
+HARNESS = re.compile(r"net::ERR_|ECONNREFUSED|ECONNRESET|EPIPE|socket hang up|webServer|Process from config|"
+                     r"browserType\.launch|Executable doesn't exist|Target page, context or browser has been closed|"
+                     r"Target closed|Browser closed|browser has disconnected|Worker process exited|"
+                     r"page\.goto: Timeout|Navigation failed")
+# An answer of the server's own failure (5xx) where a test expected a page: the app or a service
+# it needs broke, which is no check of the change.
+SERVER_ERROR = re.compile(r"^\s*Received(?: value)?:\s*5\d\d\s*$|\bstatus(?: code)?:?\s*5\d\d\b|"
+                          r"\b5\d\d (Internal Server Error|Bad Gateway|Service Unavailable|Gateway Timeout)\b",
+                          re.I | re.M)
+# An assertion's own evidence: a matcher call, or the matcher's Expected / Received lines.
+CHECK = re.compile(r"expect\([^\n]*?\)\.(?:not\.)?(?:to[A-Z]\w*|resolves|rejects)|"
+                   r"^\s*(Expected|Received)( [a-z]+)*:", re.M)
+# An action that found nothing (a click, a fill, a wait for an element) or a test that ran out of
+# time without an assertion: the page lacks what the test acts on, which no assertion has said.
+ACTION = re.compile(r"\b(locator|page|frame|elementHandle|keyboard|mouse)\.\w+: (Timeout|Error)|"
+                    r"Test timeout of \d+ms exceeded|waiting for (getBy|locator)")
 LIMIT = 900  # seconds any one Playwright run may take before it is stopped
 
 
@@ -219,10 +240,43 @@ def tests_of(rep):
     return out
 
 
-def on_check(t):
-    """A test failed on what it checks, not on the harness or its own code."""
-    return t["status"] in ("unexpected", "failed", "timedOut") and not HARNESS.search(t["error"]) \
-        and bool(CHECK.search(t["error"]))
+def failure_of(t):
+    """Why a test failed: `check` (an assertion of what it checks: a matcher's own evidence),
+    `harness` (no connection, a browser that did not start, a closed page: the runner or the
+    app's reach), `server` (the app answered with its own failure, 5xx), `action` (a click, a
+    fill or a wait that found nothing, or the test's time ran out, with no assertion), `code`
+    (the test's own code). A message with an assertion and a harness or server failure is the
+    latter: the assertion proves nothing."""
+    err = t.get("error") or ""
+    if HARNESS.search(err):
+        return "harness"
+    if SERVER_ERROR.search(err):
+        return "server"
+    if CHECK.search(err):
+        return "check"
+    return "action" if ACTION.search(err) else "code"
+
+
+def on_check(t, strict=True):
+    """A test failed on what it checks, not on the harness, a server error or its own code. Not
+    `strict` (the mutation step: a mutant that removes what a test acts on is caught by it), an
+    action that found nothing counts too."""
+    return t["status"] in ("unexpected", "failed", "timedOut") \
+        and failure_of(t) in (("check",) if strict else ("check", "action"))
+
+
+def runner_failure(rep):
+    """Why the test runner's run as a whole cannot be read as its tests' results, or None: it
+    was refused or stopped, exited other than 0 (all passed) or 1 (tests failed), or reported
+    an error of its own besides the tests' (a global setup, a configuration, a worker that died)."""
+    code = rep.get("_exit")
+    if code is None:
+        return "the runner did not run to its end: " + (errors(rep)[:300] or "no report")
+    if code not in (0, 1):
+        return f"the runner exited {code}: " + (errors(rep)[:300] or "no error reported")
+    if rep.get("errors"):
+        return "the runner reported an error besides the tests' own: " + errors(rep)[:300]
+    return None
 
 
 def test_sources(root="."):
@@ -256,13 +310,69 @@ def start_script_missing(entry, root):
     return None
 
 
+class AppFailure(RuntimeError):
+    """The app is there and failed: at its start, its reset (the seed) or its stop."""
+
+    def __init__(self, phase, why):
+        super().__init__(f"{phase}: {why}")
+        self.phase, self.why = phase, why
+
+
+def has_foundation(entry, root):
+    """The product has a foundation: app.yaml says version 2 (whatever its `app` holds), its app
+    declares services, or docs/foundation.json is in the tree. Its app is always there; it never
+    meets a blank page."""
+    if os.path.lexists(os.path.join(root, "docs", "foundation.json")):
+        return True
+    if entry and (entry.get("_version") == 2 or entry.get("services")):
+        return True
+    doc = yaml_of(os.path.join(root, serve.APP_YAML))
+    return doc.get("version") not in (None, 1)
+
+
 @contextlib.contextmanager
 def app_or_blank(root):
-    """The app as the tree at `root` starts it, or a blank page at every address
-    while the app is not there yet (no app in docs/architecture/app.yaml, its folder not in
-    the tree, or the file its start command runs not in the tree). An app that is there and
-    does not start raises: a broken app is never taken for an absent one."""
+    """(url, why blank or None, the App or None): the app as the tree at `root` starts it, reset.
+
+    A product with a foundation (has_foundation): its app must start, its reset (the seed) must
+    pass and its stop must leave nothing, or AppFailure says which failed; never a blank page.
+    An older product (app.yaml version 1, or none) whose app is not there yet (no app in
+    app.yaml, its folder not in the tree, or the file its start command runs not in the tree)
+    gets a blank page at every address; one whose app is there and does not start raises: a
+    broken app is never taken for an absent one."""
     entry = serve.spec("app", root)
+    entry = entry if isinstance(entry, dict) else None  # an `app` that is no mapping is no app
+    if has_foundation(entry, root):
+        if not isinstance(entry, dict) or entry.get("_version") != 2:
+            raise AppFailure("start", f"{serve.APP_YAML} gives no app of version 2, and the product has a "
+                                      "foundation")
+        missing = start_script_missing(entry, root)
+        if missing:
+            raise AppFailure("start", f"{missing}, the file the app's start runs, is not in the tree: a "
+                                      "foundation's app is always there")
+        a = serve.App(entry, root, strict_stop=True)
+        try:
+            a.__enter__()
+        except (RuntimeError, FileNotFoundError) as e:
+            raise AppFailure("start", str(e))
+        failed = False
+        try:
+            try:
+                a.reset()
+            except (RuntimeError, subprocess.TimeoutExpired) as e:
+                raise AppFailure("reset (the seed)", str(e))
+            yield a.url, None, a
+        except BaseException:
+            failed = True
+            raise
+        finally:
+            try:
+                a.__exit__(None, None, None)
+            except RuntimeError as e:
+                if not failed:
+                    raise AppFailure("stop", str(e))
+                print(f"warning: and the app's stop failed too: {e}", file=sys.stderr)
+        return
     if entry and start_script_missing(entry, root):
         entry = None
     if entry:
@@ -274,12 +384,12 @@ def app_or_blank(root):
         else:
             try:
                 a.reset()
-                yield a.url, None
+                yield a.url, None, a
             finally:
                 a.__exit__(None, None, None)
             return
     with serve.Blank() as b:
-        yield b.url, "the app is not there yet"
+        yield b.url, "the app is not there yet", None
 
 
 def static(problems):
@@ -317,13 +427,38 @@ def static(problems):
     return tests
 
 
+WHY = {"harness": "on the harness (the runner, the browser or the app's reach), not a check",
+       "server": "on a server error (the app or a service it needs broke), not a check",
+       "action": "on an action that found nothing (a click, a fill or a wait) or on its time, not an assertion: "
+                 "assert first that what it acts on is there (expect(...))",
+       "code": "on its own code, not a check"}
+
+
 def red(problems, only, label="red", root="."):
-    """The tests titled in `only` (file, title) fail, each on a check."""
+    """The tests titled in `only` (file, title) fail, each on a check: against the working app
+    (a foundation's), or a blank page while an older product's app is not there yet."""
+    unwell = None
     try:
-        with app_or_blank(root) as (url, blank):
-            rep, _ = playwright([], cwd=root, base_url=url)
+        with app_or_blank(root) as (url, blank, app):
+            before = app.snapshot() if app is not None else None
+            unwell = app.health() if app is not None else None
+            if unwell:
+                unwell = f"before the tests: {unwell}"
+            else:
+                rep, _ = playwright([], cwd=root, base_url=url)
+                unwell = app.health(since=before) if app is not None else None
+    except AppFailure as e:
+        problems.append(f"{label}: the app failed at its {e.phase}, so no test is judged red on it: {e.why}"); return
     except RuntimeError as e:
         problems.append(f"{label}: the app is there and does not start: {e}"); return
+    if unwell and unwell.startswith("before the tests"):
+        problems.append(f"{label}: the app was not well {unwell}: no test is judged red on it"); return
+    why = runner_failure(rep)
+    if why:
+        problems.append(f"{label}: {why}: a failure of the run, not of a check; no test is judged red on it"); return
+    if unwell:
+        problems.append(f"{label}: the app was not well after the tests ({unwell}): a failure may be the app's or a "
+                        "service's, not a check; no test is judged red on it"); return
     tests = {(t["file"], t["title"]): t for t in tests_of(rep)}
     if not tests:
         problems.append(f"{label}: no test ran: " + errors(rep)); return
@@ -336,7 +471,7 @@ def red(problems, only, label="red", root="."):
         elif t["status"] == "skipped":
             problems.append(f"{label}: '{key[1]}' was skipped")
         elif not on_check(t):
-            problems.append(f"{label}: '{key[1]}' fails on the harness or its own code, not a check: {t['error'][:160]}")
+            problems.append(f"{label}: '{key[1]}' fails {WHY[failure_of(t)]}: {' '.join(t['error'].split())[:200]}")
 
 
 def reference_line(t, ids):
@@ -437,16 +572,26 @@ def final(problems):
     entry = serve.spec("app")
     if not entry:
         problems.append(f"final: {serve.APP_YAML} has no app"); return
+    founded = has_foundation(entry, ".")  # a failed stop of a foundation's app fails the gate
     work = safe.make("gate-final")
     feature_of = lambda t: next((examples[x]["file"] for x in sorted(t["tags"]) if x in examples), None)  # noqa: E731
     try:
         reporter = os.path.join(work, "page-report.js")
         with open(reporter, "w") as f:  # the standard checks' eyes in the tests' own pages
             f.write(open(os.path.join(HERE, "clipped.js")).read() + "\n" + open(os.path.join(HERE, "page-report.js")).read())
-        with serve.App(entry, log=os.path.join(work, "app.log")) as app, serve.Proxy(app.url, head_file=reporter) as proxy:
-            app.reset()
+        with serve.App(entry, log=os.path.join(work, "app.log"), strict_stop=founded) as app, \
+                serve.Proxy(app.url, head_file=reporter) as proxy:
+            try:
+                app.reset()
+            except (RuntimeError, subprocess.TimeoutExpired) as e:
+                problems.append(f"final: the app's reset (the seed) failed: {e}"); return
             rep, took = playwright([], base_url=proxy.url)
             tests = tests_of(rep)
+            why = runner_failure(rep)
+            if why and tests and not rep.get("errors"):
+                problems.append(f"final: {why}")
+            elif rep.get("_exit") == 1 and tests and all(t["status"] == "expected" for t in tests):
+                problems.append("final: the runner exited 1 though every test it reported passed")
             if not tests or rep.get("errors"):
                 problems.append("final: the suite did not run cleanly: " + errors(rep))
                 if not tests:
@@ -474,7 +619,7 @@ def final(problems):
             app.reset()  # the pages as the seed has them, whatever the write tests changed
             standard(problems, app.url, proxy.reports.get("page", []), proxy.documents)
     except (RuntimeError, FileNotFoundError) as e:
-        problems.append(f"final: the app does not start: {e}")
+        problems.append(f"final: the app does not start, or its stop failed: {e}")
     finally:
         safe.discard_quietly(work)
 
@@ -598,10 +743,12 @@ def added_notes(rev):
     return names, any(re.match(r"\s*requirements:\s*\S", line) for line in added)
 
 
-def checkout(rev, trees):
+def checkout(rev, trees, link_modules=True):
     d = safe.make("gate-tree")
     trees.append(d)
     git("worktree", "add", "-q", "--detach", d, rev)
+    if not link_modules:  # a checkout of the commit alone (the foundation check of the base)
+        return d
     nm, lock = os.path.join(ROOT, "tests", "node_modules"), os.path.join(ROOT, "tests", "package-lock.json")
     theirs = os.path.join(d, "tests", "package-lock.json")
     if os.path.isdir(nm) and os.path.isfile(lock) and os.path.isfile(theirs) \

@@ -75,11 +75,11 @@ YAML
    "db": {"image": "fake/db", "volumes": ["data:/data"], "restart": "unless-stopped", "healthcheck": {"test": ["CMD", "true"]}, "x-fake": {"role": "db"}}},
  "volumes": {"data": {}}}
 JSON
-  printf '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f compose.yaml build\n' > "$d/ops/build.sh"
-  printf '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f compose.yaml up -d\n' > "$d/ops/start.sh"
-  printf '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f compose.yaml down -v\n' > "$d/ops/stop.sh"
+  printf '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f compose.yaml -f "$BDD_COMPOSE_OVERRIDE" build\n' > "$d/ops/build.sh"
+  printf '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f compose.yaml -f "$BDD_COMPOSE_OVERRIDE" up -d\n' > "$d/ops/start.sh"
+  printf '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f compose.yaml -f "$BDD_COMPOSE_OVERRIDE" down -v\n' > "$d/ops/stop.sh"
   for c in reset dirty fingerprint; do
-    printf '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f compose.yaml exec -T db %s\n' "$c" > "$d/ops/$c.sh"
+    printf '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f compose.yaml -f "$BDD_COMPOSE_OVERRIDE" exec -T db %s\n' "$c" > "$d/ops/$c.sh"
   done
   (cd "$d" && git init -q && git add -A && git commit -qm "product $1")
   echo "$d"
@@ -157,19 +157,21 @@ d="$(mk everyaddr)"; jset "$d" 'c["services"]["web"]["ports"] = ["::8000"]'
 expect_fail "the web port on every address" "A: ready" "not on 127.0.0.1 only"
 d="$(mk dbport)"; jset "$d" 'c["services"]["db"]["ports"] = ["127.0.0.1::5432"]'
 expect_fail "a second published port" "A: every service runs" "service db publishes 5432/tcp on the host"
-d="$(mk unclean)"; printf '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f compose.yaml down\n' > "$d/ops/stop.sh"
+d="$(mk unclean)"; printf '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f compose.yaml -f "$BDD_COMPOSE_OVERRIDE" down\n' > "$d/ops/stop.sh"
 expect_fail "an unclean stop (its volume left)" "B: stopped by its stop" "the stop left {'volume'"
 d="$(mk wrongrev)"; jset "$d" 'c["services"]["web"]["x-fake"]["wrong_revision"] = True'
 expect_fail "a revision that is not the commit" "A: revision" "not the commit"
-d="$(mk badstart)"; printf '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f compose.yaml up -d\nexit 3\n' > "$d/ops/start.sh"
+d="$(mk badstart)"; printf '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f compose.yaml -f "$BDD_COMPOSE_OVERRIDE" up -d\nexit 3\n' > "$d/ops/start.sh"
 expect_fail "a start that fails after its first container" "A: start, detached" "failed (exit 3)"
 d="$(mk badbuild)"; printf '#!/usr/bin/env bash\necho broken >&2\nexit 2\n' > "$d/ops/build.sh"
 expect_fail "a failed build" "A: build" "failed (exit 2)"
 d="$(mk norestart)"; jset "$d" 'del c["services"]["db"]["restart"]'
 expect_fail "a service that does not restart unless stopped (D2)" "A: every service runs" "service db does not restart unless stopped"
-d="$(mk othercompose)"; cp "$d/compose.yaml" "$d/other.yaml"; printf '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f other.yaml up -d\n' > "$d/ops/start.sh"
+d="$(mk othercompose)"; cp "$d/compose.yaml" "$d/other.yaml"; printf '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f other.yaml -f "$BDD_COMPOSE_OVERRIDE" up -d\n' > "$d/ops/start.sh"
 expect_fail "services started from another Compose file than app.compose" "A: every service runs" "was started from"
-d="$(mk twolines)"; printf '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f compose.yaml exec -T db fingerprint\necho second\n' > "$d/ops/fingerprint.sh"
+d="$(mk nooverride)"; printf '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f compose.yaml up -d\n' > "$d/ops/start.sh"
+expect_fail "services started without the gates' override (no mutation switch could reach them)" "A: every service runs" "not started with the gates' override"
+d="$(mk twolines)"; printf '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f compose.yaml -f "$BDD_COMPOSE_OVERRIDE" exec -T db fingerprint\necho second\n' > "$d/ops/fingerprint.sh"
 expect_fail "a fingerprint of two lines" "A: reset" "must print one line"
 d="$(mk oldimage)"; printf '#!/usr/bin/env bash\ntrue\n' > "$d/ops/build.sh"
 expect_fail "an image not built from this tree (no build: the revision built in is not the commit)" "A: revision" "not the commit"
@@ -189,7 +191,7 @@ fi
 
 # 14. A cancel (SIGTERM) after the first container started: the check stops, cleans up, leaves nothing.
 d="$(mk cancel)"
-printf '#!/usr/bin/env bash\necho $$ > start.pid\ndocker compose -p "$NAME" -f compose.yaml up -d\nsleep 30\n' > "$d/ops/start.sh"
+printf '#!/usr/bin/env bash\necho $$ > start.pid\ndocker compose -p "$NAME" -f compose.yaml -f "$BDD_COMPOSE_OVERRIDE" up -d\nsleep 30\n' > "$d/ops/start.sh"
 started_container() { python3 -c 'import json,sys; st=json.load(open(sys.argv[1])); print(sum(1 for c in st["containers"].values() if c["labels"]["com.docker.compose.project"].startswith("bdd-launch") and c["state"]=="running"))' "$DS"; }
 (cd "$d" && exec python3 "$G/launch.py" local > "$FAKE_ROOT/cancel.out" 2>&1) &
 lp=$!

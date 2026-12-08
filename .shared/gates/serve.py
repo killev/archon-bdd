@@ -25,9 +25,14 @@ app.yaml version 2 (`version: 2`): `build` runs before `start`; with `services`,
 Compose project whose name is allocated and recorded first (projects.py), `start` brings it up
 detached and exits, the gates read back the port Docker chose for the web service and wait for
 `ready.path`; at the end `stop` runs and every object with that project's label is removed,
-images too. Its commands get $NAME, $COMPOSE_PROJECT_NAME and $COMPOSE_FILE (no $PORT); its build
-also $BDD_REVISION. Without `services` it runs as version 1 (on $PORT, in the foreground) after its
-build, with no Docker.
+images too. Its commands get $NAME, $COMPOSE_PROJECT_NAME, $COMPOSE_FILE and
+$BDD_COMPOSE_OVERRIDE (the gates' own Compose file, passed after the declared one; no $PORT);
+its build also $BDD_REVISION: the tree's commit when the tree is exactly that commit, else a key
+of the tree as it is on disk (a mutant's patch, the instrumented code: tree_key). The running
+app must answer that value at app.yaml's `revision` path (required with services), and every
+service the Compose file builds must run an image built for this run: an image not built from
+this very tree (one a build skipped, one of another run) is refused, never tested. Without
+`services` it runs as version 1 (on $PORT, in the foreground) after its build, with no Docker.
 
 Usage: serve.py app|reference       start it, print its address, run until Ctrl+C
        serve.py test [args...]      start the app, run the UI tests against it
@@ -38,6 +43,7 @@ As a module: App, Blank, Proxy, free_port, spec.
 import base64
 import gzip
 import hashlib
+import stat
 import http.client
 import json
 import http.server
@@ -86,6 +92,65 @@ def spec(name, root="."):
     return entry
 
 
+def _git(root, *args):
+    p = subprocess.run(["git", "-C", root, "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", *args],
+                       capture_output=True, timeout=120)
+    return p.returncode, p.stdout
+
+
+def _blob(data):
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+
+def tree_key(root):
+    """What a build of the tree at `root` is keyed to ($BDD_REVISION): the commit HEAD names when
+    the files on disk are exactly that commit's (every path git would keep, tracked or new and not
+    ignored, with the commit's bytes, the commit's mode, a link where the commit's points; none
+    missing, none added), else 40 hex digits of the tree as it is on disk: HEAD and each such
+    file by its path, mode and bytes. Compared with the commit itself, not through git's index or
+    status, so a staged change, an assume-unchanged flag or a file restored to the commit's bytes
+    cannot change the answer. Ignored files are no part of the key: a build makes them itself.
+    A mutant's patch or the instrumented code thus gets a key of its own, so an image built from
+    another tree never answers it."""
+    root = os.path.realpath(root)
+    code, out = _git(root, "rev-parse", "--verify", "-q", "HEAD^{commit}")
+    head = out.decode().strip() if code == 0 else ""
+    head = head if re.fullmatch(r"[0-9a-f]{40}", head) else ""
+    committed = {}
+    if head:
+        code, tree = _git(root, "ls-tree", "-r", "-z", "--full-tree", head)
+        if code:
+            raise RuntimeError(f"the commit {head} cannot be read by git")
+        for item in tree.split(b"\0"):
+            if not item:
+                continue
+            meta, _, path = item.partition(b"\t")
+            mode, kind, sha = meta.split()
+            if kind == b"blob":
+                committed[path] = (mode.decode(), sha.decode())
+    code, listed = _git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    if code:
+        raise RuntimeError(f"the tree at {root} cannot be listed by git")
+    working = {}
+    for rel in sorted(set(x for x in listed.split(b"\0") if x)):
+        path = os.path.join(root.encode(), rel)
+        try:
+            st = os.lstat(path)
+        except FileNotFoundError:
+            continue  # a tracked file gone: it is missing from `working`, so the tree differs
+        if stat.S_ISLNK(st.st_mode):
+            working[rel] = ("120000", _blob(os.readlink(path)))
+        elif stat.S_ISREG(st.st_mode):
+            with open(path, "rb") as fh:
+                working[rel] = ("100755" if st.st_mode & 0o111 else "100644", _blob(fh.read()))
+    if head and working == committed:
+        return head
+    h = hashlib.sha1(b"bdd-tree\0" + (head or "none").encode() + b"\0")
+    for rel, (mode, sha) in sorted(working.items()):
+        h.update(rel + b"\0" + mode.encode() + b" " + sha.encode() + b"\0")
+    return h.hexdigest()
+
+
 def connection(url, timeout):
     u = urllib.parse.urlsplit(url)
     if u.scheme == "https":
@@ -112,11 +177,15 @@ class App:
     the caller adds, a home of its own, and a sandbox that lets it write only in the tree (and
     in `writable`)."""
 
-    def __init__(self, entry, root=".", log=None, env=None, writable=(), strict_stop=False):
+    def __init__(self, entry, root=".", log=None, env=None, writable=(), strict_stop=False, mutation=None):
         self.entry, self.root, self.log = entry, root, log
         self.strict_stop = strict_stop  # a failed stop raises (launch.py), else it is a warning
         self.stack = None  # version 2 with services: the Compose project (projects.Stack)
         self.docker = None
+        # The mutation step's switch in a version 2 app's containers: {control, out}, host folders
+        # mounted through the gates' Compose override (projects.mutation_override).
+        self.mutation = mutation
+        self.revision = None  # what the build was given as $BDD_REVISION (version 2), checked once up
         self.extra = dict(env or {})  # added to the environment of its commands (the mutation step's switch)
         self.extra_writable = list(writable)
         self.proc, self.url, self.port = None, None, None
@@ -177,11 +246,63 @@ class App:
         return self.entry.get("_version") == 2
 
     def _revision(self):
-        """The commit the tree is at, given to a version 2 app's commands as $BDD_REVISION."""
-        p = subprocess.run(["git", "-C", os.path.realpath(self.root), "rev-parse", "HEAD"],
-                           capture_output=True, text=True, timeout=60)
-        rev = p.stdout.strip()
-        return rev if p.returncode == 0 and re.fullmatch(r"[0-9a-f]{40}", rev) else "0" * 40
+        """What a version 2 app's build is given as $BDD_REVISION: the tree's key (tree_key), the
+        commit itself when the tree is exactly that commit."""
+        if self.revision is None:
+            self.revision = tree_key(self.root)
+        return self.revision
+
+    @property
+    def docker_services(self):
+        """A version 2 entry with services: the app runs as a Compose project."""
+        return bool(self.v2 and self.entry.get("services"))
+
+    def snapshot(self):
+        """What runs now, to compare with later (health(since=...)): each container of a Compose
+        project with its image and start time; else the app's process."""
+        if self.stack is not None:
+            return self.stack.state()
+        return {"pid": self.proc.pid if self.proc else None}
+
+    def health(self, since=None):
+        """Why the running app is not well now, or None: for a Compose project, a declared service
+        not running (or unhealthy, or still starting) or `ready` not answering 2xx, and, `since` a
+        snapshot, a container that is new, gone, restarted or on another image since; else the
+        process gone (or another) or `ready` not answering."""
+        if self.stack is not None:
+            return self.stack.health(since)
+        path, _ = projects.ready_spec(self.entry)
+        if since is not None and since.get("pid") != (self.proc.pid if self.proc else None):
+            return "the app's process is not the one that started"
+        if self.proc is not None and self.proc.poll() is not None:
+            return f"the app stopped (exit {self.proc.returncode})"
+        if self.url and not answers(self.url + path, timeout=5):
+            return f"{path} does not answer 2xx"
+        return None
+
+    def _check_built(self):
+        """The running app answers the revision its build was given (app.yaml `revision`): an image
+        not built from this tree is never tested. With the mutation switch, every declared service
+        runs with the gates' override (the switch is mounted into it)."""
+        path = self.entry.get("revision")
+        if not path:
+            raise projects.StackError("app.yaml names no `revision` path: the gates cannot tell that the running "
+                                      "images were built from this tree")
+        if path:
+            status, body = projects.get(self.stack.url + path, timeout=10)
+            got = (body or "").strip()
+            if status != 200 or got != self.revision:
+                raise projects.StackError(
+                    f"{path} answers {status} {got[:60]!r}, not {self.revision}, the revision its build was given "
+                    "for this tree: the running image was not built from this tree (a build skipped, or an "
+                    "image of another run)")
+        left = self.stack.built_problems()
+        if left:
+            raise projects.StackError("; ".join(left))
+        if self.mutation:
+            left = self.stack.override_problems()
+            if left:
+                raise projects.StackError("; ".join(left) + ": the mutation switch is not mounted into them")
 
     def _enter_stack(self):
         """Version 2 with services: allocate and record the Compose project, build, start it
@@ -194,8 +315,15 @@ class App:
             self.docker.close()
             self.docker = None
             raise RuntimeError(f"the app's Docker project could not be allocated: {err}")
-        self.stack = projects.Stack(e, self.root, self.name, self.docker, self._revision(), log=self.log,
-                                    env=self.extra, writable=self.extra_writable)
+        try:
+            revision = self._revision()
+        except (RuntimeError, OSError, subprocess.SubprocessError) as err:
+            projects.release(self.name)
+            self.docker.close()
+            self.docker = None
+            raise RuntimeError(f"the tree's revision could not be read: {err}")
+        self.stack = projects.Stack(e, self.root, self.name, self.docker, revision, log=self.log,
+                                    env=self.extra, writable=self.extra_writable, mutation=self.mutation)
         try:
             _, timeout = projects.ready_spec(e)
             limit = SETTINGS.get("launch", {}).get("command_seconds", 600)
@@ -205,6 +333,7 @@ class App:
             self.stack.wait_ready(time.monotonic() + (timeout or SETTINGS.get("app_start_seconds", 180)))
             self.port = self.stack.port
             self.url = self.stack.url
+            self._check_built()
             return self
         except projects.StackError as err:
             first = RuntimeError(str(err))

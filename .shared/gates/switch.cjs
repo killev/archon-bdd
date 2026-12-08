@@ -4,23 +4,30 @@
 //   line asks (at most every 50 ms), so one running app serves one mutant after another without
 //   a restart; each new mutant may run its mutated code at most HIT_LIMIT times (the
 //   instrumenter then throws), so a mutant that loops forever ends instead of hanging the app;
-// - which mutants this process ran: <file>.cov-<pid> (a JSON list, kept up to date). When the
+// - which mutants this process ran: <file>.cov-<key> (a JSON list, kept up to date). When the
 //   gate writes `tests` into <file>.phase, the process first saves what it ran so far (while it
-//   was built or started) into <file>.static-<pid> and counts afresh, so the gate can tell code
+//   was built or started) into <file>.static-<key> and counts afresh, so the gate can tell code
 //   the tests run from code that runs only at the start;
-// - <file>.loaded-<pid> when it loads, so the gate knows the app's server took it at all (an app
-//   started in a container or served by another runtime does not);
-// - <file>.hit-<pid>, a line with the mutant's id, the moment the mutant on first runs its mutated
+// - <file>.loaded-<key> when it loads, so the gate knows the app's server took it at all (an app
+//   served by another runtime, or started in a container without the gates' override, does not);
+// - <file>.hit-<key>, a line with the mutant's id, the moment the mutant on first runs its mutated
 //   code in this process, so the gate knows its tests ran it (a mutant they never ran did not
 //   survive them).
+// <key> is the process's number and a random part: processes of several containers share one out
+// folder and often one number (1), so the number alone would mix their reports.
+// In Docker (an app.yaml version 2 app with services) the gates mount the control folder read-only
+// and the out folder writable into every service, and give BDD_MUTANT_FILE, BDD_MUTANT_OUT and this
+// file's path (NODE_OPTIONS=--require) as container paths (projects.mutation_override).
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 
 const HIT_LIMIT = 1000000;
 const file = process.env.BDD_MUTANT_FILE;
 // What this process reports goes to BDD_MUTANT_OUT (a folder the app may write), apart from the
 // control files (BDD_MUTANT_FILE, its .phase), which the gate keeps where the app cannot write.
 const out = file && process.env.BDD_MUTANT_OUT ? path.join(process.env.BDD_MUTANT_OUT, path.basename(file)) : file;
+const key = `${process.pid}x${crypto.randomBytes(4).toString('hex')}`;
 let readAt = 0;
 let active;
 let hits = 0;
@@ -36,7 +43,7 @@ Object.defineProperty(ns, 'hitCount', {
     if (v > 0 && !told && active !== undefined && file) {
       told = true;
       try {
-        fs.appendFileSync(`${out}.hit-${process.pid}`, `${active}\n`);
+        fs.appendFileSync(`${out}.hit-${key}`, `${active}\n`);
       } catch {}
     }
   },
@@ -72,7 +79,7 @@ if (file) {
       fs.writeFileSync(name, data);
     } catch {}
   };
-  write(`${out}.loaded-${process.pid}`, '');
+  write(`${out}.loaded-${key}`, '');
   const ran = () => Object.keys((ns.mutantCoverage && ns.mutantCoverage.static) || {});
   let phase = '';
   let written = -1;
@@ -83,7 +90,7 @@ if (file) {
     } catch {}
     if (now === 'tests' && phase !== 'tests') {
       phase = 'tests';
-      write(`${out}.static-${process.pid}`, JSON.stringify(ran()));
+      write(`${out}.static-${key}`, JSON.stringify(ran()));
       const seen = ns.mutantCoverage && ns.mutantCoverage.static;
       if (seen) for (const id of Object.keys(seen)) delete seen[id];
       written = -1;
@@ -91,7 +98,7 @@ if (file) {
     const ids = ran();
     if (ids.length === written) return;
     written = ids.length;
-    write(`${out}.cov-${process.pid}`, JSON.stringify(ids));
+    write(`${out}.cov-${key}`, JSON.stringify(ids));
   };
   setInterval(save, 200).unref();
   process.on('exit', save);

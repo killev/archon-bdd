@@ -700,6 +700,17 @@ export interface WorkflowOutputs {
       readonly role: 'owner' | 'architect';
       readonly feature: string;
     };
+    provision_request: {
+      readonly base: string;
+      readonly provision: boolean;
+      readonly target_added: boolean;
+      readonly project_changed: boolean;
+      readonly added_resources: ReadonlyArray<string>;
+      readonly changed_resources: ReadonlyArray<string>;
+      readonly removed_resources: ReadonlyArray<string>;
+      readonly added_secret_names: ReadonlyArray<string>;
+      readonly removed_secret_names: ReadonlyArray<string>;
+    };
     merge: {
       readonly outcome: 'merged';
       readonly number: number;
