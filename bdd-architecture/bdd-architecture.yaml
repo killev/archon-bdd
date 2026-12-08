@@ -614,7 +614,9 @@ nodes:
                architect answered is always written as a decision. Never change
                `docs/architecture/interview/questions.yaml`: the workflow puts it back.
             4. `code.yaml` names the language's linter (its `lint` block): write the
-               configuration files it names, at the paths it names. `tests.yaml` holds
+               configuration files it names, at the paths it names; their ignores list the
+               files the pack writes (`docs/`, `.alint.yml`, `tests/changes.md`,
+               `tests/mutations.md`), as standard C1 says. `tests.yaml` holds
                the environment, the budget and the costs. `docs/architecture/app.yaml`
                says how the gates build, start, check, reset and stop the work, and the
                source it copies when there is one. For a new product (this sprint's kind:

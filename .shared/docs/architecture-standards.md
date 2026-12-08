@@ -41,7 +41,10 @@ otherwise, that wins and the item is not written.
 
 - **C1 Linter.** The language's standard linter with its recommended configuration (and the
   framework's, when it has one) and the language's standard formatter; zero warnings;
-  generated files excluded.
+  generated files excluded. They check the product's own files only: the files the pack writes
+  in its own format (`docs/`, `.alint.yml`, `tests/changes.md`, `tests/mutations.md`) are listed in
+  every ignore file the linter and the formatter read (e.g. `.prettierignore`, the linter's
+  ignores), since nobody may reformat them and a check over them could never pass.
 - **C2 Names.** The language's and the framework's official conventions for names, files and
   folders.
 - **C3 Types.** For a typed language its strict mode; a type error fails the build.

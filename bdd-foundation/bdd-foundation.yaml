@@ -237,7 +237,10 @@ nodes:
             ("$claim.output.title"): its first sprint, with no feature. Its contract is the
             architecture committed in this checkout (`docs/architecture/`, `.alint.yml`, the
             linter's configuration `docs/architecture/code.yaml` names), frozen in
-            docs/frozen.json: change none of it. Read $pack.output.format,
+            docs/frozen.json: change none of it (when a check fails only on a frozen file or a
+            file the pack writes, such as the linter reporting docs/ or .alint.yml, the frozen
+            architecture is at fault: say so in your report and stop; no change of yours can
+            pass it). Read $pack.output.format,
             $pack.output.standards and $pack.output.engineering first.
 
             Build exactly what `docs/architecture/app.yaml` (version 2) names:
