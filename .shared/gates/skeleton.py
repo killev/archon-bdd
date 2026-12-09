@@ -51,9 +51,15 @@ def session_dir(path):
         fail("--session <dir> is required")
     real = os.path.realpath(path)
     roots = [os.environ.get("ARTIFACTS_DIR"), os.environ.get("BDD_ADOPT_ROOT")]
-    if not any(r and real.startswith(os.path.realpath(r) + os.sep) for r in roots):
-        fail(f"{real} is not under this run's artifacts ($ARTIFACTS_DIR)")
-    return real
+    if any(r and real.startswith(os.path.realpath(r) + os.sep) for r in roots):
+        return real
+    # The reviewer's own commands may run in a shell without $ARTIFACTS_DIR (stage 3a, run
+    # 3ac46c91). A session the pack's open step made, in a run's artifacts folder, is enough.
+    parts = real.split(os.sep)
+    in_run = any(parts[i:i + 2] == ["artifacts", "runs"] and i + 2 < len(parts) for i in range(len(parts)))
+    if in_run and os.path.isfile(os.path.join(real, "session.json")):
+        return real
+    fail(f"{real} is not under this run's artifacts ($ARTIFACTS_DIR)")
 
 
 def setting(key, default):
@@ -96,8 +102,17 @@ def open_session(sess, revision, owner):
         fail("--owner <pid> is required: the process that runs the workflow")
     if not projects.process_start(owner):
         fail(f"--owner {owner} is no running process")
+    # A later round opens again where the last one closed (stage 3a, run 3ac46c91: round 2 found
+    # round 1's closed session.json and refused). Only a session still open is refused.
     if os.path.isfile(os.path.join(sess, "session.json")):
-        fail(f"a session is already open in {sess}; close it first", 1)
+        try:
+            with open(os.path.join(sess, "session.json")) as f:
+                closed = bool(json.load(f).get("closed"))
+        except (OSError, ValueError, AttributeError):
+            closed = False
+        if not closed:
+            fail(f"a session is already open in {sess}; close it first", 1)
+        os.remove(os.path.join(sess, "session.json"))
     os.makedirs(sess, exist_ok=True)
     trees = []
     docker = projects.Docker()

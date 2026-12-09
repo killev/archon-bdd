@@ -178,5 +178,29 @@ ok("after close: the copy is closed (exit 3)") if rc == 3 and "is closed" in out
 rc, out = run(["close", *S], prod)
 ok("a second close says nothing is left") if rc == 0 and "nothing left" in out else bad(f"second close: {rc} {out}")
 
+# 5. A later round opens again where the last round closed (stage 3a, run 3ac46c91, round 2:
+# round 1's closed session.json made open refuse, and the run failed).
+rc, out = run(["open", *S, "--revision", head, "--owner", OWNER], prod)
+state2 = json.load(open(os.path.join(sess, "session.json"))) if os.path.isfile(os.path.join(sess, "session.json")) else {}
+ok("a second round opens again after close") if rc == 0 and not state2.get("closed") and state2.get("projects") else bad(f"reopen: {rc} {out}")
+rc, out = run(["open", *S, "--revision", head, "--owner", OWNER], prod)
+ok("open over a session still open is refused") if rc == 1 and "already open" in out else bad(f"open over open: {rc} {out}")
+rc, out = run(["close", *S], prod)
+ok("the second round's session closes: nothing left") if rc == 0 and "nothing left" in out and not ours() else bad(f"close 2: {rc} {out} {ours()}")
+
+# 6. The reviewer's own commands without $ARTIFACTS_DIR (run 3ac46c91, round 1): a session the open
+# step made inside a run's artifacts folder is enough; a folder outside any run is still refused.
+RUNDIR = os.path.join(ROOT, "ws", "artifacts", "runs", "r-6")
+os.makedirs(RUNDIR)
+sess6 = os.path.join(RUNDIR, "bdd-review", "skeleton")
+rc, out = run(["open", "--session", sess6, "--revision", head, "--owner", OWNER], prod, env=dict(ENV, ARTIFACTS_DIR=RUNDIR))
+no_env = {k: v for k, v in ENV.items() if k not in ("ARTIFACTS_DIR", "BDD_ADOPT_ROOT")}
+rc2, out2 = run(["--session", sess6, "a", "url"], prod, env=no_env)
+ok("without $ARTIFACTS_DIR, a command on the pack's open session is accepted") if rc == 0 and "not under this run's artifacts" not in out2 and rc2 != 2 else bad(f"no env: {rc} {out} / {rc2} {out2}")
+rc3, out3 = run(["--session", os.path.join(ROOT, "elsewhere2"), "a", "url"], prod, env=no_env)
+ok("without $ARTIFACTS_DIR, a folder outside any run is still refused") if rc3 == 2 and "not under this run's artifacts" in out3 else bad(f"outside no env: {rc3} {out3}")
+run(["close", "--session", sess6], prod, env=dict(ENV, ARTIFACTS_DIR=RUNDIR))
+ok("nothing of the gates' copies is left") if not ours() else bad(f"left: {ours()}")
+
 print(f"== {fails} failed")
 sys.exit(1 if fails else 0)
