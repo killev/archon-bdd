@@ -532,7 +532,7 @@ def logic_run(d, only, problems):
         if in_docker:  # mounted, not passed: the lifecycle commands are Docker's CLI, not the app
             app = serve.App(entry, mutation={"control": control, "out": outdir})
         else:
-            app = serve.App(entry, env=env, writable=[outdir])  # the switch writes its reports there
+            app = serve.App(entry, env=env)
         app.__enter__()
         proxy = serve.Proxy(app.url, head_file=head)
         proxy.__enter__()

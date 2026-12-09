@@ -181,7 +181,7 @@ def main(argv):
             sys.path.insert(0, os.path.join(PACK, ".shared", "gates"))
             import run as runner  # noqa: E402
             try:
-                runner.container_wall("fakes/run")
+                runner.linux_only("fakes/run")
             except runner.Refused as e:
                 print(f"fakes/run: {e}", file=sys.stderr)
                 return 90

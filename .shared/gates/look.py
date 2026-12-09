@@ -183,7 +183,7 @@ def run(script, args):
     script = os.path.realpath(script)
     if not script.startswith(art + os.sep):
         raise Failure(f"{script} is not under this run's artifacts ({art})")
-    browsers = os.environ.get("PLAYWRIGHT_BROWSERS_PATH") or os.path.join(safe.real_home(), "Library", "Caches", "ms-playwright")
+    browsers = os.environ.get("PLAYWRIGHT_BROWSERS_PATH") or os.path.join(os.path.expanduser("~"), ".cache", "ms-playwright")
 
     def go(url):
         scratch = safe.make("reference-script")
@@ -191,7 +191,7 @@ def run(script, args):
             p = R.Command(["node", script], scratch,
                           {"BDD_PLAYWRIGHT": pkg, "REFERENCE_URL": url, "PLAYWRIGHT_BROWSERS_PATH": browsers,
                            "OUT_DIR": scratch},
-                          writable=[scratch], root=os.path.dirname(script), args=args,
+                          root=os.path.dirname(script), args=args,
                           label="the reference script").run(timeout=900)
         except R.Refused as e:
             raise Failure(f"the script was refused, not run: {e}")

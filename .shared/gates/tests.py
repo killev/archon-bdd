@@ -194,8 +194,7 @@ def playwright(args, cwd=None, base_url=None):
     here = cwd or os.getcwd()
     t = time.time()
     try:
-        p = run.Command(["bash", "tests/run.sh"], here, values, writable=[here, report_dir],
-                        args=["--reporter=json", *args], caches=True, cache_of=ROOT,
+        p = run.Command(["bash", "tests/run.sh"], here, values, args=["--reporter=json", *args],
                         label="tests/run.sh").run(timeout=LIMIT)
         tail = (p.stdout + p.stderr)[-2000:]
         code = p.returncode
@@ -541,8 +540,8 @@ def standard(problems, url, reports, documents=()):
         # It loads the product's own Playwright package (tests/node_modules): product code, so it
         # runs through the runner, in the sandbox, with the browsers the tests' runner installed.
         # About 3 s a page and size, six at once (standard.mjs), on top of the usual limit.
-        p = run.Command(["node", os.path.join(HERE, "standard.mjs")], ROOT, writable=[scratch], root=ROOT,
-                        args=[url, json.dumps(seen_pages), json.dumps(sizes)], caches=True,
+        p = run.Command(["node", os.path.join(HERE, "standard.mjs")], ROOT, root=ROOT,
+                        args=[url, json.dumps(seen_pages), json.dumps(sizes)],
                         label="the standard checks").run(timeout=LIMIT + len(seen_pages) * len(sizes))
         if p.returncode == 0 and p.stdout.strip():
             out = json.loads(p.stdout.strip().splitlines()[-1])

@@ -174,10 +174,9 @@ class App:
     its `stop`, after, however it ends. Every command it runs goes through run.py: an argument
     list (an old string only when it is a plain command line), a bash script after its scan and
     with `-euo pipefail`, an environment of exactly PORT, NAME, COMPOSE_PROJECT_NAME and what
-    the caller adds, a home of its own, and a sandbox that lets it write only in the tree (and
-    in `writable`)."""
+    the caller adds."""
 
-    def __init__(self, entry, root=".", log=None, env=None, writable=(), strict_stop=False, mutation=None):
+    def __init__(self, entry, root=".", log=None, env=None, strict_stop=False, mutation=None):
         self.entry, self.root, self.log = entry, root, log
         self.strict_stop = strict_stop  # a failed stop raises (launch.py), else it is a warning
         self.stack = None  # version 2 with services: the Compose project (projects.Stack)
@@ -187,11 +186,9 @@ class App:
         self.mutation = mutation
         self.revision = None  # what the build was given as $BDD_REVISION (version 2), checked once up
         self.extra = dict(env or {})  # added to the environment of its commands (the mutation step's switch)
-        self.extra_writable = list(writable)
         self.proc, self.url, self.port = None, None, None
         self.name = None
         self.cmd = None
-        self.home = None  # one home for the app's commands, from start to stop
 
     def _values(self, key=None):
         v = dict(self.extra)
@@ -205,14 +202,8 @@ class App:
         return v
 
     def _command(self, key):
-        if self.home is None:
-            self.home = run.safe.make("app-home")
         root = os.path.realpath(self.root)
-        # Lifecycle commands may reach Docker (an app's services); nothing else the runner starts may.
-        # A version 2 app without services runs no Docker: none of its commands may reach it.
-        return run.Command(self.entry[key], self.cwd, self._values(key),
-                           writable=[root, *self.extra_writable], root=root, home=self.home,
-                           caches=True, allow_docker=not self.v2, label=f"the app's {key}")
+        return run.Command(self.entry[key], self.cwd, self._values(key), root=root, label=f"the app's {key}")
 
     def _run(self, key):
         """Run the entry's `key` command; a failure (or a refusal) raises with what it printed."""
@@ -311,7 +302,7 @@ class App:
         self.docker = projects.Docker()
         try:
             self.name = projects.allocate("gate", daemon=self.docker.daemon())
-        except (projects.StackError, run.safe.Refused) as err:
+        except (projects.StackError, projects.safe.Refused) as err:
             self.docker.close()
             self.docker = None
             raise RuntimeError(f"the app's Docker project could not be allocated: {err}")
@@ -323,7 +314,7 @@ class App:
             self.docker = None
             raise RuntimeError(f"the tree's revision could not be read: {err}")
         self.stack = projects.Stack(e, self.root, self.name, self.docker, revision, log=self.log,
-                                    env=self.extra, writable=self.extra_writable, mutation=self.mutation)
+                                    env=self.extra, mutation=self.mutation)
         try:
             _, timeout = projects.ready_spec(e)
             limit = SETTINGS.get("launch", {}).get("command_seconds", 600)
@@ -392,13 +383,7 @@ class App:
         self.port = free_port()
         self.name = f"gate{os.getpid()}p{self.port}"  # one per run: projects, containers, databases
         if self.v2 and e.get("build"):
-            try:
-                self._run("build")
-            except BaseException:
-                if self.home:  # a failed __enter__ gets no __exit__: its home goes here
-                    run.safe.discard_quietly(self.home)
-                    self.home = None
-                raise
+            self._run("build")
         out = open(self.log, "ab") if self.log else subprocess.DEVNULL
         try:
             self.cmd = self._command("start")
@@ -406,9 +391,6 @@ class App:
         except run.Refused as err:
             if self.cmd:
                 self.cmd.close()
-            if self.home:  # a failed __enter__ gets no __exit__: its home goes here
-                run.safe.discard_quietly(self.home)
-                self.home = None
             raise RuntimeError(f"the app's start was refused, not run: {err}")
         self.url = f"http://127.0.0.1:{self.port}"
         try:
@@ -429,9 +411,6 @@ class App:
         if self.stack is not None:
             return self._exit_stack()
         if not self.proc:
-            if self.home:
-                run.safe.discard_quietly(self.home)
-                self.home = None
             return
         pgid = self.proc.pid
         for sig, wait in ((signal.SIGTERM, 10), (signal.SIGKILL, 5)):
@@ -462,10 +441,6 @@ class App:
             if self.strict_stop:
                 raise RuntimeError(f"{e}: what it started (containers, volumes) may still be there")
             print(f"warning: {e}: what it started (containers, volumes) may still be there", file=sys.stderr)
-        finally:
-            if self.home:
-                run.safe.discard_quietly(self.home)
-                self.home = None
 
 
 class _Server:
@@ -792,7 +767,7 @@ def main():
             a.reset()
             try:
                 p = run.Command(["bash", "tests/run.sh"], ".", {"BASE_URL": a.url}, args=sys.argv[2:],
-                                caches=True, label="tests/run.sh").run(timeout=3600)
+                                label="tests/run.sh").run(timeout=3600)
             except run.Refused as e:
                 sys.exit(f"tests/run.sh was refused, not run: {e}")
             sys.stdout.write(p.stdout)

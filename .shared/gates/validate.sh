@@ -82,9 +82,9 @@ lint() { python3 "$G/frozen.py" lint-value "$1"; }
 linter() {
   local install command
   install="$(lint install)"; command="$(lint command)"
-  # Product commands: through run.py (no shell reads them; a sandbox; a home of its own).
-  if [ -n "$install" ]; then run python3 "$G/run.py" --caches --cmd-json "$install"; fi
-  if [ -n "$command" ]; then run python3 "$G/run.py" --caches --cmd-json "$command"
+  # Product commands: through run.py (no shell reads them; a short environment).
+  if [ -n "$install" ]; then run python3 "$G/run.py" --cmd-json "$install"; fi
+  if [ -n "$command" ]; then run python3 "$G/run.py" --cmd-json "$command"
   else echo "== lint: docs/architecture/code.yaml names no lint.command"; fail=1; fi
 }
 # The launch check in a coding sprint: when the base has a version 2 foundation.

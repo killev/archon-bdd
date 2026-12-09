@@ -102,8 +102,8 @@ import tests
 rep, took = tests.playwright([], base_url="http://127.0.0.1:1")
 print(rep)
 ''')
-if "'base': 'http://127.0.0.1:1'" in r.out and f"'home': '{FAKE_ROOT}/home'" not in r.out:
-    ok("tests/run.sh runs through the runner with its own home")
+if "'base': 'http://127.0.0.1:1'" in r.out:
+    ok("tests/run.sh runs through the runner, given BASE_URL")
 else:
     fail(f"tests/run.sh: exit {r.rc}: {out_of(r)}")
 # ... and a runner that reads what it is not given is refused, with the reason in the report.

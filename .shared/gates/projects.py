@@ -26,7 +26,6 @@ As a module: Docker, Tailscale, Stack, allocate, release, records, janitor, proc
 Usage: projects.py janitor     reconcile the records of owners that are gone
        projects.py status      list the records
 """
-import ctypes
 import http.client
 import json
 import os
@@ -35,7 +34,6 @@ import re
 import secrets
 import shutil
 import socket
-import struct
 import subprocess
 import sys
 import time
@@ -92,23 +90,13 @@ def _path(project):
 
 
 def process_start(pid):
-    """When process `pid` started, as the kernel says (macOS: sysctl KERN_PROC_PID, no `ps`, which
-    a sandbox may not let run; Linux: /proc), or None when there is no such process."""
+    """When process `pid` started, as the kernel says (/proc), or None when there is no such process."""
     try:
         pid = int(pid)
     except (TypeError, ValueError):
         return None
     if pid <= 0:
         return None
-    if sys.platform == "darwin":
-        libc = ctypes.CDLL(None, use_errno=True)
-        mib = (ctypes.c_int * 4)(1, 14, 1, pid)  # CTL_KERN, KERN_PROC, KERN_PROC_PID
-        buf = ctypes.create_string_buffer(4096)
-        size = ctypes.c_size_t(len(buf))
-        if libc.sysctl(mib, 4, buf, ctypes.byref(size), None, ctypes.c_size_t(0)) != 0 or size.value == 0:
-            return None
-        sec, usec = struct.unpack_from("=qi", buf.raw, 0)  # kinfo_proc.kp_proc.p_starttime
-        return f"{sec}.{usec:06d}"
     try:
         with open(f"/proc/{pid}/stat") as f:
             return f.read().rsplit(")", 1)[1].split()[19]
@@ -224,8 +212,8 @@ def stop_worker(pid, start):
 # ------------------------------------------------------------------- Docker
 
 class Docker:
-    """The pack's own Docker calls: fixed argument lists, never product code, with a private
-    Docker config (no credentials) and the daemon of the current context."""
+    """The pack's own Docker calls: fixed argument lists, never product code, on the daemon of the
+    process's own environment (the container's)."""
 
     def __init__(self):
         self.cfg = None
@@ -234,10 +222,7 @@ class Docker:
 
     def env(self):
         if self._env is None:
-            self.cfg = safe.make("docker-config")
-            extra = run._docker_setup(os.path.join(self.cfg, "docker"))
-            self._env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": self.cfg,
-                         "LANG": os.environ.get("LANG", "en_US.UTF-8"), **extra}
+            self._env = dict(os.environ)
         return self._env
 
     def __call__(self, *args, timeout=120, check=True):
@@ -255,7 +240,9 @@ class Docker:
             ident = self("info", "--format", "{{.ID}}").stdout.strip()
             if not ident:
                 raise StackError("docker info gives no daemon id")
-            self._id = f"{ident}@{self.env().get('DOCKER_HOST', '')}"
+            host = self.env().get("DOCKER_HOST") or self("context", "inspect", "--format",
+                                                         "{{.Endpoints.docker.Host}}", check=False).stdout.strip()
+            self._id = f"{ident}@{host}"
         return self._id
 
     def close(self):
@@ -606,14 +593,12 @@ class Stack:
     $BDD_COMPOSE_OVERRIDE, the gates' own Compose file (OVERRIDE_LABEL; with `mutation`, a dict
     {control, out} of host folders, the mutation switch mounted into every service)."""
 
-    def __init__(self, entry, root, project, docker, revision, log=None, env=None, writable=(), mutation=None):
+    def __init__(self, entry, root, project, docker, revision, log=None, env=None, mutation=None):
         self.entry, self.root, self.project, self.docker = entry, os.path.realpath(root), project, docker
         self.revision = revision
         self.log = log
         self.extra = dict(env or {})
-        self.extra_writable = list(writable)
         self.mutation = mutation
-        self.home = None
         self.port = None
         self.started = False
         self._pid = None
@@ -775,12 +760,9 @@ class Stack:
 
     def run(self, key, timeout=600):
         """Run the entry's `key` command to its end: (exit status, what it printed); a refusal raises."""
-        if self.home is None:
-            self.home = safe.make("app-home")
         try:
-            cmd = run.Command(self.entry[key], self.cwd, self.values(key),
-                              writable=[self.root, *self.extra_writable], root=self.root, home=self.home,
-                              caches=True, allow_docker=True, label=f"the app's {key} ({self.project})")
+            cmd = run.Command(self.entry[key], self.cwd, self.values(key), root=self.root,
+                              label=f"the app's {key} ({self.project})")
             p = cmd.run(timeout=timeout, on_start=self._worker(key))
         except run.Refused as e:
             raise StackError(f"the app's {key} was refused, not run: {e}")
@@ -921,9 +903,6 @@ class Stack:
         return code, out
 
     def close(self):
-        if self.home:
-            safe.discard_quietly(self.home)
-            self.home = None
         if self._override_dir:
             safe.discard_quietly(self._override_dir)
             self._override_dir = None
