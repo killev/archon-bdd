@@ -24,6 +24,18 @@ them; its source is not to be read: what it checks is here.
 - Its title names the examples it checks: `@R3.a` (several may share one test only when
   one run checks them all).
 - Every browser-checked example has a test; a test names no example that does not exist.
+- It sets up the state it starts from. Before it acts, the test (in its own steps, or in a
+  setup every test goes through) puts the data into the state its example's `given` says,
+  whatever state the data was in. "The seeded state" is a state like any other: the test sets
+  it up too. It relies on nothing another test, an earlier run or the gates left behind, and
+  it checks only what it set up or did. So it passes alone, twice in a row, in any order, and
+  while other tests run. A test that needs data all tests share in one exact state (a single
+  counter, a list every write reaches) is marked to run with no other test beside it, and
+  still sets its state up first; where a test can use data of its own instead (a record or a
+  name only it uses), it does. The state is set up before the test, never by tidying up after
+  one: a tidy-up that did not run breaks the next test. Setting the state up is not meeting
+  the page: it uses the way `docs/architecture/tests.yaml` names, and what the example's
+  `when` and `then` say is still met only as a visitor does.
 - It meets the page only as a visitor does: by role, accessible name and text
   (`getByRole`, `getByText`, `getByLabel`), by keyboard and pointer. Where an element sits
   comes from its box (`boundingBox`); its colours, sizes and fonts from the style the
@@ -43,6 +55,33 @@ them; its source is not to be read: what it checks is here.
   visitor cannot meet it) is reported as such, never bent to fit.
 - It stays within `test_seconds` of `docs/architecture/tests.yaml`, and the feature's suite
   within `suite_seconds`.
+
+## Signs that a test depends on another
+
+For each test ask: would it pass run alone on a copy that other tests have already used? Run
+last? Twice in a row? While every other test runs? For each value it checks, find the line,
+in the test or its setup, that made it so. A place where no such line exists is one of these:
+
+1. **A check on data the test did not make**: a count, a total, "empty", "none yet", the
+   first, the last or the newest of a list, a position in it, an exact value of something
+   shared.
+2. **A `given` taken on trust**: the test begins with the example's `when`; nothing in it or
+   its setup makes "the seeded state" or "the number is 0" true.
+3. **State handed from test to test**: a variable outside the tests that one writes and
+   another reads; a page, a sign-in or a record kept from the test before; data made once for
+   a whole file or run and then changed by its tests.
+4. **The same data used by two tests** that may run side by side (one record, one counter,
+   one list), neither marked to run alone.
+5. **Tidying after instead of setting up before**: the state is put right in an after-hook or
+   at a test's end, which a failed test or a stopped run skips.
+6. **An order made into a rule**: tests that pass only in the order of the file or its
+   blocks, a serial mode, one worker, numbered names, one project depending on another, a
+   retry. Running one at a time is right for tests marked as "Each test" says; it is this
+   sign when a test would fail if another ran before it.
+7. **A step from an unknown start**: "press + twice, expect 2" with nothing that set the 0.
+8. **Time, ids and fixed names**: a check on an id, a sequence number or a date the test did
+   not fix; an order by time between records made in the same instant; a name fixed in the
+   test that a second run meets again.
 
 ## After the code
 

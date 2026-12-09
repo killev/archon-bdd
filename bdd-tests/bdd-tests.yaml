@@ -216,7 +216,8 @@ nodes:
             says.
 
             The product's foundation is built and works: the gates start the real app (every
-            service of docs/architecture/app.yaml, its data reset), and every new or changed test
+            service of docs/architecture/app.yaml, its data as seeded when the run starts; each
+            test still sets up its own state, as the format says), and every new or changed test
             must fail first on that working foundation, on a check: an assertion of what its
             example's `then` says, not a page that does not load, a connection refused, a server
             error or the test's own error. A test that passes there asks for nothing the sprint
@@ -358,12 +359,13 @@ nodes:
 
             Report only what is open now. A finding the writer fixed is gone. One the writer
             declined is gone unless you show, for question 1, how a page that breaks the example
-            in a way a user would notice passes the test, or, for question 2, how a page that keeps
-            every example fails it. One the owner answered goes as the answer says. A finding still
-            open keeps its id; a new one takes the next free `T<n>`. On a later round, raise a new
-            finding only on what changed since your last completed review (when the last round
-            says `reviewed: false`, review everything), in the tests or in the examples (an answer
-            of the owner may change an example).
+            in a way a user would notice passes the test, for question 2, how a page that keeps
+            every example fails it, or, for question 4, the order, the earlier test or the
+            neighbour that makes it fail. One the owner answered goes as the answer says. A finding
+            still open keeps its id; a new one takes the next free `T<n>`. On a later round, raise
+            a new finding only on what changed since your last completed review (when the last
+            round says `reviewed: false`, review everything), in the tests or in the examples (an
+            answer of the owner may change an example).
 
             Answer only these, each finding naming in `example_id` the example it is about
             (`R3.a`), quoting in `example` the `then` it rests on and in `test` the line of the
@@ -375,6 +377,12 @@ nodes:
                every example could fail it?
             3. Does a test meet the page in a way the tests format does not allow and the gates did
                not catch?
+            4. Can a test depend on another test, on their order or on what a run left behind? Read
+               every test with the list "Signs that a test depends on another" of the tests format
+               beside you, and look for each sign; do not wait for one to show itself. Each place
+               you find is one finding: `test` holds the file and line, `what` says which sign it
+               is and names the order, the earlier test or the neighbour that makes the test fail
+               or pass wrongly.
             These are of kind `test`. An example no test can check as written (it states nothing a
             check could hold, a test cannot set up its `given` or take its `when`, or, for an
             example marked `on_reference` whose test checks exactly what its `then` says, the
@@ -386,8 +394,8 @@ nodes:
             the page `tests.py static` refuses, failing first, the time budgets); whether a
             cleverly broken page could still pass (the mutation step tries realistic mistakes in
             the real code once it is written); a check sturdier than needed that asks for nothing
-            more; wording, structure or helpers; anything no user would notice. No findings is a
-            valid result.
+            more; wording, structure or helpers, unless they are what question 4 asks about;
+            anything no user would notice. No findings is a valid result.
 
         # The round's ending: done (the gates pass, no finding open), another round, or the
         # owner asked. A finding of kind `example` goes to the owner at once; from the third

@@ -2,6 +2,37 @@
 
 ## Unreleased
 
+- **The tests are given the copy under test (rc.15).** Every UI test must set up the data it
+  needs itself, so that it passes alone and in any order; test order is never a rule. The pack
+  builds no way to do it; it only stops preventing it: the gates started `tests/run.sh` with
+  `BASE_URL` alone, so a test could not reach the copy it runs against. Now `tests/run.sh` also
+  gets the copy's own values, as its commands in `app.yaml` get them (`serve.App.test_values`:
+  `NAME`, `COMPOSE_PROJECT_NAME`, `COMPOSE_FILE`, `BDD_COMPOSE_OVERRIDE` for a Compose project;
+  `PORT`, `NAME`, `COMPOSE_PROJECT_NAME` otherwise; never the mutation step's switch), wherever
+  the gates run the tests against a copy: `test.sh` (`serve.py test`), `tests.py red` and
+  `final` (behind the proxy too), and every run of `mutate.py` (`run_tests`, `baseline`, through
+  the proxy). A listing, the reference and a blank page get none. The gates keep their own
+  `reset` before each run. `tests-format.md`: what the runner writes (`tests/test-results/`, a
+  report folder) is listed in `.gitignore` by the commit that adds `tests/run.sh`. Fakes:
+  `lifecycle` checks the runner sees no copy without an app, the copy's values with one, and
+  never the caller's switch; `coding`'s runner sets up its data through the app's reset before
+  each test (two resets per run, on the gates' project) and a test whose own setup fails fails
+  on its own code; `mutate-docker`'s runner does it with real Docker through the proxy, its
+  `ops/reset.sh` a real `docker compose … exec -T web true`, verdicts unchanged.
+  The texts (Fable's wording, `test-state-wording.md`; none names a mechanism):
+  `tests-format.md` "Each test" gains "It sets up the state it starts from" (before it acts,
+  the test puts the data into its example's `given`; set up before, never tidied after; tests on
+  data all share run with no other beside them), and a new section "Signs that a test depends on
+  another" (eight signs), read by the writer and both reviewers. T1 is rewritten (each test sets
+  up its `given` and relies on nothing else; the decision names how, a way that reaches all data,
+  is fast, restarts no service and is not on the deployment); T5 counts what each test does to
+  set up its state; T6's `write` loses "run alone". `architecture-format.md`: the gates' own
+  `reset` is theirs, no test relies on it; `reset`'s comment says "back to the seeded state".
+  `bdd-tests`: the reviewer's question 4 (can a test depend on another, on their order or on what
+  a run left behind), its decline rule and "Not a finding"; the writer's prompt no longer says
+  the data is reset for it. `principles/sprint.md` principle 4: the sprint reviewer looks for the
+  same signs and may show one by running a test alone, twice, or after the one it leans on.
+
 - **No Tailscale (rc.14).** The pack runs only in the bdd Archon container, which has no
   `tailscale`, and what people look at is the product's test address on Vercel; stage 4's base
   check failed at "A: through this machine's Tailscale address: tailscale is not installed". The

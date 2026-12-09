@@ -115,7 +115,7 @@ app:
   start: [bash, ops/start.sh]    # brings every service up DETACHED and exits 0
                                  # (docker compose -p "$NAME" -f "$COMPOSE_FILE" -f "$BDD_COMPOSE_OVERRIDE" up -d)
   stop: [bash, ops/stop.sh]      # required: the only teardown (containers, networks, volumes)
-  reset: [bash, ops/reset.sh]    # puts the data back as the tests expect it
+  reset: [bash, ops/reset.sh]    # puts the data back to the seeded state
   dirty: [bash, ops/dirty.sh]    # changes the data, so the reset has something to undo
   fingerprint: [bash, ops/fingerprint.sh]   # prints one line that changes when the data does
   ready: { path: /__bdd/ready, timeout_seconds: 180 }   # answers 2xx once everything is up
@@ -204,7 +204,7 @@ app:                       # the work being built
   cwd: app                 # its folder, from the repository root
   start: [bash, scripts/start.sh]  # serves on $PORT; $NAME is a name no other run uses
   ready: /                 # a path that answers 2xx once it is up
-  reset: [bash, scripts/reset.sh]  # optional: puts the data back as the tests expect it
+  reset: [bash, scripts/reset.sh]  # optional: puts the data back to the seeded state
   stop: [bash, scripts/stop.sh]    # optional: what the process group does not cover
 reference:                 # optional: the source the work copies, started the same way, or url:
   cwd: reference
@@ -244,8 +244,10 @@ Everything a writer needs from the gates is here; their source is not to be read
   script runs as `bash -euo pipefail`: a variable it reads that is not set stops it, as does a
   failing command. The gates ask for `ready` every half second until it answers 2xx, for at most
   `app_start_seconds` of `<pack>/.shared/gates/settings.yaml` (180), and stop the whole process
-  group at the end. `reset` runs before every run of the tests. `lint.command` and
-  `lint.install` in `code.yaml` are read and run the same way.
+  group at the end. The gates run `reset` once before every run of the tests, so that a run does
+  not start from what the last one left. That is the gates' own: no test relies on it, and each
+  sets up its own state (`tests-format.md`, "Each test"). `lint.command` and `lint.install` in
+  `code.yaml` are read and run the same way.
 - **`tests.yaml`.** `feasibility.py` adds up each feature's browser-checked examples at the
   cost of their `kind` (else `default`) and refuses a total over `budget.suite_seconds`.
   `test_seconds` is the timeout of one test. The pack's standard checks (`tests.py final`)

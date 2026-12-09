@@ -8,9 +8,12 @@ otherwise, that wins and the item is not written.
 
 ## tests (`tests.yaml`, `app.yaml`)
 
-- **T1 State.** Every example starts from the seeded data and depends on no other. Examples
-  that only read run in parallel; one that writes runs alone and puts back what it changed,
-  before and after, even when it fails, through the work's own write path.
+- **T1 State.** Every test sets up, before it acts, the state its example's `given` says, and
+  relies on nothing else: no other test, no order, no earlier run. The tests run in any
+  order and side by side; one that needs data all tests share in one exact state runs with
+  no other beside it. The decision names how a test puts the local work's data into a given
+  state: a way that reaches everything a test can change (data that is only ever added to
+  as well), is fast, restarts no service, and is not there on the deployment.
 - **T2 Sign-in.** The seed creates a test-only user whose fixed credential is plainly not a
   secret; seeding refuses any database but the local test one. That local fixture sign-in and
   the deployment's sign-in are separate contracts: the fixed credential never works on the
@@ -22,12 +25,13 @@ otherwise, that wins and the item is not written.
   other widths only where an example names them.
 - **T5 Budget.** `budget.suite_seconds` is twice the largest estimate of any feature in
   `docs/requirements/plan/features.yaml`, and a later sprint only ever raises it. The work's
-  build, start and `reset` are not counted; what `tests/run.sh` does before the tests (its
-  installs, its setup) is, so it stays small. `budget.test_seconds` is 30.
+  build and start, and what the gates do to the data before a run, are not counted; what
+  `tests/run.sh` does before the tests (its installs, its setup) and what each test does to set
+  up its state are, so both stay small. `budget.test_seconds` is 30.
 - **T6 Costs.** `costs` by an example's kind, in seconds: `default` 1.5 (one page visited
   and checked), `interaction` 3 (a visitor's action and what it shows, motion included),
   `layout-sweep` 8 (one page at every width the example names), `write` 10 (an edit
-  published and seen on the site, run alone).
+  published and seen on the site, its state set up first).
 - **T7 Review.** What the local work cannot show (the hosting, its CDN and storage, figures
   measured on the deployment, the overall likeness to a reference) is checked by review.
 - **T8 Reference.** When the work copies something that runs, `reference` in `app.yaml` is
