@@ -54,12 +54,13 @@ nodes:
   - id: choose
     depends_on: [facts]
     bash: |
+      exec 3>&1 1>&2
       set -euo pipefail
       product=$facts.output.product
       dir=$facts.output.sprint
       git fetch -q origin "$BASE_BRANCH"
       git checkout -q --detach FETCH_HEAD
-      python3 $PACK_DIR/.shared/gates/sprint.py choose "$product" | tee "$dir.choice.json"
+      python3 $PACK_DIR/.shared/gates/sprint.py choose "$product" | tee "$dir.choice.json" >&3
     output_format:
       type: object
       properties:
@@ -80,6 +81,7 @@ nodes:
     depends_on: [choose]
     when: "$choose.output.path != 'complete'"
     bash: |
+      exec 3>&1 1>&2
       set -euo pipefail
       product=$facts.output.product
       dir=$facts.output.sprint
@@ -93,7 +95,7 @@ nodes:
       python3 "$PACK_DIR/.shared/gates/safe.py" adopt "$ARTIFACTS_DIR" artifacts >/dev/null
       python3 "$PACK_DIR/.shared/gates/safe.py" remove "$dir" --root "$ARTIFACTS_DIR" >&2
       # $features unquoted on purpose: one word per feature, none for the foundation.
-      python3 "$PACK_DIR/.shared/gates/sprint.py" sections "$product" "$dir" --kind "$kind" --pack product $features
+      python3 "$PACK_DIR/.shared/gates/sprint.py" sections "$product" "$dir" --kind "$kind" --pack product $features >&3
     output_format:
       type: object
       properties:

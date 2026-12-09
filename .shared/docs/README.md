@@ -277,7 +277,7 @@ that every check is made by the other provider holds only when these aliases are
 | `@review-verify` | Codex, effort high | `@reviewer`, then `large` | the verify step of both reviewers |
 | `@reviewer` | Codex, effort medium | `large` | any reviewer step whose own alias is missing |
 | `@settle-threads` | Codex, effort medium | `medium` | judges the writer's answers to review threads |
-| `@pr-prepare`, `@update-pr-body` | | `medium` | the pull request's description |
+| `@update-pr-body` | | `medium` | the pull request's description |
 
 The product owner answers behaviour questions and the architect architecture questions;
 which one is asked follows from the ids a question names. Scripts own every write to GitHub and

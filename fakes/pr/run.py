@@ -1,12 +1,16 @@
-"""archon-pr's publish step when the caller names the pull request to continue, inside fakes/run's
-wall, through the fake host backed by a real bare repository.
+"""archon-pr's publish step, inside fakes/run's wall, through the fake host backed by a real bare
+repository.
 
-Stage 3a, run ad99db4f: the ship named its own draft pull request, and the model in `prepare`
-declared none; publish refused and the run failed. The caller's named pull request decides:
+The step is a script only (3a-analysis, change 1): no model judges which pull request a round
+continues (in stage 3a the model in `prepare` declared none for the ship's own draft, and gave
+three answers in three rounds). It takes what the caller holds:
 
-  a. named 3, prepare declared none: pull request 3 is continued and its head pushed;
-  b. named 3, prepare declared 3: the same;
-  c. named 3, prepare declared 4: refused, nothing pushed.
+  a. named 3: pull request 3 is continued and its head pushed;
+  b. none named, an open pull request has the branch: that one is reused, none opened;
+  c. none named, none open: one is opened from the caller's title and body file;
+  d. none named, none open, no title or body: refused (nothing to open one with);
+  e. no repository named (Archon's own workflows include archon-pr without one): the checkout's
+     origin is the repository.
 """
 import json
 import os
@@ -50,43 +54,64 @@ def remote_head():
     return out.split("\t")[0].strip()
 
 
-def publish(name, declared):
-    """One commit more, then publish-pr with the caller naming pull request 3."""
+def publish(name, named="", branch="", title="", body="", repo="github.com/acme/shop"):
+    """One commit more on the checkout's branch, then publish-pr with what the caller holds."""
     write(f"{C}/round-{name}.txt", f"{name}\n")
     git("-C", C, "add", "-A")
     git("-C", C, "commit", "-qm", f"round {name}")
     head = git("-C", C, "rev-parse", "HEAD").out.strip()
     art = f"{F}/art-{name}"
     os.makedirs(art)
+    if body:
+        write(f"{art}/{body}", "The body of a new pull request.\n")
     r = host("archon-pr/scripts/publish-pr.ts", state=STATE, cwd=C, log=f"{F}/{name}.log",
-             inputs={"repo": json.dumps(REPO), "head_repo": json.dumps(REPO), "head": "task", "base": "main",
-                     "existing": json.dumps(declared), "title": "Foundation", "body": "null",
-                     "description": "null", "publish_description": "false", "draft": "true",
-                     "pull_request": "3", "branch": ""},
+             inputs={"repo": repo, "pull_request": named, "branch": branch, "base": "main",
+                     "title": title, "body": body, "draft": "true", "publish_description": "false"},
              engine={"ARTIFACTS_DIR": art})
     return r, head
 
 
-r, head = publish("a", None)
-out = r.out.strip()
-if r.rc == 0 and remote_head() == head and json.loads(out.splitlines()[-1]).get("number") == 3 \
-        and "continuing 3, which the caller named" in r.err:
-    ok("named 3, prepare declared none: pull request 3 is continued and its head pushed")
-else:
-    fail(f"named 3, declared none: exit {r.rc}: {out[-300:]} {r.err[-300:]}")
+def remote(branch):
+    out = git("-C", C, "ls-remote", "origin", f"refs/heads/{branch}").out
+    return out.split("\t")[0].strip()
 
-r, head = publish("b", 3)
+
+def pulls():
+    return json.load(open(STATE))["repos"][0]["pulls"]
+
+
+r, head = publish("a", named="3")
 if r.rc == 0 and remote_head() == head and json.loads(r.out.strip().splitlines()[-1]).get("number") == 3:
-    ok("named 3, prepare declared 3: pull request 3 is continued and its head pushed")
+    ok("named 3: pull request 3 is continued and its head pushed")
 else:
-    fail(f"named 3, declared 3: exit {r.rc}: {r.out[-300:]} {r.err[-300:]}")
+    fail(f"named 3: exit {r.rc}: {r.out[-300:]} {r.err[-300:]}")
 
-before = remote_head()
-r, head = publish("c", 4)
-if r.rc != 0 and "the caller named pull request 3 to continue, but prepare declared 4" in (r.out + r.err) \
-        and remote_head() == before != head:
-    ok("named 3, prepare declared 4: refused, nothing pushed")
+r, head = publish("b")
+if r.rc == 0 and remote_head() == head and json.loads(r.out.strip().splitlines()[-1]).get("number") == 3 and len(pulls()) == 1:
+    ok("none named, an open pull request has the branch: it is reused, none opened")
 else:
-    fail(f"named 3, declared 4: exit {r.rc}: {r.out[-300:]} {r.err[-300:]}")
+    fail(f"none named, open: exit {r.rc}: {r.out[-300:]} {r.err[-300:]}")
+
+git("-C", C, "switch", "-q", "-c", "other")
+r, head = publish("c", title="Other work", body="pr-body.md")
+made = [p for p in pulls() if p["head"] == "other"]
+if r.rc == 0 and remote("other") == head and len(made) == 1 and made[0]["title"] == "Other work" and made[0]["draft"]:
+    ok("none named, none open: one is opened, a draft, from the caller's title and body file")
+else:
+    fail(f"none named, none open: exit {r.rc}: {r.out[-300:]} {r.err[-300:]} {made}")
+
+git("-C", C, "switch", "-q", "-c", "third")
+r, head = publish("d")
+if r.rc != 0 and "gave no title and body" in (r.out + r.err) and not [p for p in pulls() if p["head"] == "third"]:
+    ok("none named, none open, no title or body: refused, nothing opened")
+else:
+    fail(f"no title: exit {r.rc}: {r.out[-300:]} {r.err[-300:]}")
+
+git("-C", C, "switch", "-q", "task")
+r, head = publish("e", named="3", repo="")
+if r.rc == 0 and remote_head() == head and json.loads(r.out.strip().splitlines()[-1]).get("repo") == {"host": "github.com", "path": "acme/shop"}:
+    ok("no repository named: the checkout's origin is the repository")
+else:
+    fail(f"no repo: exit {r.rc}: {r.out[-300:]} {r.err[-300:]}")
 
 finish()

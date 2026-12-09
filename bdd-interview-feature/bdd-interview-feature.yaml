@@ -50,6 +50,7 @@ nodes:
   # there are not run again: the brief and parts, then the lenses and the catalogue.
   - id: baseline
     bash: |
+      exec 3>&1 1>&2
       set -e
       f="docs/requirements/${INPUTS_FEATURE}"
       n=0
@@ -73,7 +74,7 @@ nodes:
         was=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("fingerprint", ""))' "$f.source-check.json" 2>/dev/null || true)
         [ -n "$now" ] && [ "$now" = "$was" ] && s=true
       fi
-      echo "{\"rounds\": ${n:-0}, \"briefed\": $b, \"catalogue\": $c, \"interviewed\": $i, \"sourced\": $s}"
+      echo "{\"rounds\": ${n:-0}, \"briefed\": $b, \"catalogue\": $c, \"interviewed\": $i, \"sourced\": $s}" >&3
     output_format:
       type: object
       properties:
@@ -89,7 +90,8 @@ nodes:
   - id: reference
     depends_on: [baseline]
     bash: |
-      python3 $PACK_DIR/.shared/gates/look.py kind
+      exec 3>&1 1>&2
+      python3 $PACK_DIR/.shared/gates/look.py kind >&3
     output_format:
       type: object
       properties:
@@ -762,13 +764,14 @@ nodes:
         - id: tally
           depends_on: [write, review]
           bash: |
+            exec 3>&1 1>&2
             set -euo pipefail
             prev=$LOOP_PREV.tally.output.quiet
             wrote=$write.output.questions
             wants=$write.output.ask
             found=$review.output
             export PREV="$prev" WROTE="$wrote" WANTS="$wants" FOUND="$found"
-            python3 - <<'PY'
+            python3 - <<'PY' >&3
             import json, os
             found = json.loads(os.environ["FOUND"])
             theirs = [f for f in found.get("findings", []) if f.get("fix_by") == "owner"]
@@ -841,13 +844,14 @@ nodes:
     trigger_rule: none_failed_min_one_success
     when: "$reference.output.kind != 'none' && $baseline.output.sourced != 'true'"
     bash: |
+      exec 3>&1 1>&2
       # -B: no cache folder beside the gates (the pack is a frozen copy Archon checks).
       ready=$(python3 -B -c 'import sys; sys.dont_write_bytecode = True; sys.path.insert(0, sys.argv[1]); import serve; r = serve.spec("reference") or {}; print(r.get("ready") or "/")' "$PACK_DIR/.shared/gates")
       if out=$(python3 $PACK_DIR/.shared/gates/look.py page "$ready" 1280x800 --out "$ARTIFACTS_DIR/source-ready.json" 2>&1) &&
          python3 -c 'import json, sys; sys.exit(0 if json.load(open(sys.argv[1]))["sizes"][0]["seen"] else 1)' "$ARTIFACTS_DIR/source-ready.json"; then
-        echo '{"ok": true, "why": ""}'
+        echo '{"ok": true, "why": ""}' >&3
       else
-        python3 -c 'import json, sys; print(json.dumps({"ok": False, "why": sys.argv[1][-300:]}))' "$out"
+        python3 -c 'import json, sys; print(json.dumps({"ok": False, "why": sys.argv[1][-300:]}))' "$out" >&3
       fi
     output_format:
       type: object
@@ -917,11 +921,12 @@ nodes:
           # The counts are the script's, from the verdicts it wrote: an example the check left out
           # is recorded not seen.
           bash: |
+            exec 3>&1 1>&2
             set -e
             r=$source_check.output
             n=$(python3 -c 'import json, os; print(json.loads(os.environ["ARCHON_NODE_EXECUTION"])["invocation"]["loopPath"][-1]["iteration"])')
             printf '%s' "$r" > "$ARTIFACTS_DIR/source-check.json"
-            python3 $PACK_DIR/.shared/gates/look.py record "${INPUTS_FEATURE}" "$ARTIFACTS_DIR/source-check.json" --round "requirements $n" | tee "$ARTIFACTS_DIR/source-counts.json"
+            python3 $PACK_DIR/.shared/gates/look.py record "${INPUTS_FEATURE}" "$ARTIFACTS_DIR/source-check.json" --round "requirements $n" | tee "$ARTIFACTS_DIR/source-counts.json" >&3
           output_format:
             type: object
             properties:
@@ -1025,12 +1030,13 @@ nodes:
     # as the workflow wrote it. A source correction that breaks the form fails here: the source
     # fix runs the requirements gate until it passes, so this is a broken run, not a question.
     bash: |
+      exec 3>&1 1>&2
       set -euo pipefail
       f="docs/requirements/${INPUTS_FEATURE}"
       python3 $PACK_DIR/.shared/gates/requirements.py "$f.yaml" >&2
       python3 $PACK_DIR/.shared/gates/feasibility.py "$f.yaml" >&2
       [ ! -f "$ARTIFACTS_DIR/owner.md" ] || cmp "$f.owner.md" "$ARTIFACTS_DIR/owner.md" >&2
-      python3 - "$f.yaml" "${INPUTS_FEATURE}" <<'PY'
+      python3 - "$f.yaml" "${INPUTS_FEATURE}" <<'PY' >&3
       import json, sys, yaml
       doc = yaml.safe_load(open(sys.argv[1])) or {}
       rules = doc.get("rules") or []

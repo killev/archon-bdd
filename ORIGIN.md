@@ -22,10 +22,15 @@ Changed from the original:
   thread whose check no agent can make is settled with a reply naming who checks it and when,
   instead of becoming a question; `update-pr-body.md` no longer reads the review's coverage
   (`contract_left`) or dated rulings;
-- `archon-pr/scripts/publish-pr.ts`: when the caller names the pull request to continue, that
-  number decides; a `prepare` that declared none is overruled (with a note on stderr), one that
-  declared another number is still refused (stage 3a, run ad99db4f: the model declared none for
-  the ship's own draft, and the original refusal failed the run);
+- `archon-pr/`: a script only. The model step `prepare` and its command `commands/pr.md` are gone,
+  and the workflow takes what its caller holds (`repo`, `pull_request`, `branch`, `base`, `title`,
+  `body`, `draft`, `publish_description`); `publish-pr.ts` continues a named pull request, reuses
+  an open one for the branch, or opens one from the title and body file, and writes a non-empty
+  `pr-description.md` as the description's section when allowed. In stage 3a the model in
+  `prepare` declared no pull request for the ship's own draft (run ad99db4f) and gave three
+  answers in three rounds (run 57f42aab); everything it decided is known to the ship
+  (3a-analysis, change 1). An empty `repo` reads the checkout's `origin`, so Archon's own
+  workflows that include archon-pr still load beside this pack's copy, which shadows theirs;
 - `.shared/pr.ts`: one comment names the new path of `update-pr-body.md`;
 - `.shared/outputs.generated.ts` is generated anew for this pack (`archon workflow types bdd`).
 Every other copied file is as in the original.

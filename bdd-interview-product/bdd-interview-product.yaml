@@ -28,6 +28,7 @@ nodes:
   # the log to what the workflow itself wrote.
   - id: baseline
     bash: |
+      exec 3>&1 1>&2
       set -euo pipefail
       f="docs/requirements/product.owner.md"
       n=0
@@ -36,7 +37,7 @@ nodes:
         n=$(sed -n 's/^## Round \([0-9][0-9]*\)$/\1/p' "$f" | sort -n | tail -1)
       fi
       echo "${n:-0}" > "$ARTIFACTS_DIR/rounds-before"
-      echo "{\"rounds\": ${n:-0}}"
+      echo "{\"rounds\": ${n:-0}}" >&3
     output_format:
       type: object
       properties:
@@ -64,6 +65,7 @@ nodes:
         # outside the checkout, to tell an edited log.
         - id: record
           bash: |
+            exec 3>&1 1>&2
             set -euo pipefail
             asked=$LOOP_PREV.write.output.table
             decision=$LOOP_PREV.ask.output.decision
@@ -87,7 +89,7 @@ nodes:
               fi
               cp "$copy" "$f"
             fi
-            if [ "$decision" = approve ]; then echo '{"approved": true}'; else echo '{"approved": false}'; fi
+            if [ "$decision" = approve ]; then echo '{"approved": true}' >&3; else echo '{"approved": false}' >&3; fi
           output_format:
             type: object
             properties:
@@ -281,12 +283,13 @@ nodes:
         - id: tally
           depends_on: [review, check]
           bash: |
+            exec 3>&1 1>&2
             set -euo pipefail
             prev=$LOOP_PREV.tally.output.quiet
             check=$check.output
             found=$review.output
             export PREV="$prev" CHECK="$check" FOUND="$found"
-            python3 - <<'PY'
+            python3 - <<'PY' >&3
             import json, os
             found = json.loads(os.environ["FOUND"])
             quiet = int(os.environ["PREV"] or 0) + 1
@@ -324,10 +327,11 @@ nodes:
   - id: result
     depends_on: [interview]
     bash: |
+      exec 3>&1 1>&2
       set -euo pipefail
       f="docs/requirements/product.owner.md"
       if [ -f "$ARTIFACTS_DIR/owner.md" ]; then cmp "$f" "$ARTIFACTS_DIR/owner.md" >&2; else [ ! -f "$f" ]; fi
-      python3 -c 'import json, yaml; print(json.dumps({"features": len(yaml.safe_load(open("docs/requirements/plan/features.yaml"))["features"])}))'
+      python3 -c 'import json, yaml; print(json.dumps({"features": len(yaml.safe_load(open("docs/requirements/plan/features.yaml"))["features"])}))' >&3
     output_format:
       type: object
       properties:

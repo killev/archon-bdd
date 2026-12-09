@@ -169,12 +169,13 @@ nodes:
           when: "$record.output.committed == 'false'"
           display: { label: "Check the amendment" }
           bash: |
+            exec 3>&1 1>&2
             set -euo pipefail
             kind=$start.output.kind
             n=$start.output.round
             # The ids it changed wait in the run's artifacts until a review has read them.
             python3 "$PACK_DIR/.shared/gates/amend.py" check --kind "$kind" --round "$n" \
-              --keep "$ARTIFACTS_DIR/bdd-deliver/reopened.json"
+              --keep "$ARTIFACTS_DIR/bdd-deliver/reopened.json" >&3
           output_format:
             type: object
             properties:
@@ -188,9 +189,10 @@ nodes:
           when: "$record.output.committed == 'false'"
           display: { label: "Write the order again" }
           bash: |
+            exec 3>&1 1>&2
             set -euo pipefail
             n=$start.output.round
-            python3 "$PACK_DIR/.shared/gates/amend.py" order --round "$n"
+            python3 "$PACK_DIR/.shared/gates/amend.py" order --round "$n" >&3
           output_format:
             type: object
             properties:
@@ -315,6 +317,7 @@ nodes:
           trigger_rule: none_failed_min_one_success
           display: { label: "Validate the head" }
           bash: |
+            exec 3>&1 1>&2
             set -euo pipefail
             order=$start.output.order
             dir=$start.output.dir
@@ -324,7 +327,7 @@ nodes:
             set -- --order "$order" --out "$dir/validation.txt"
             if [ -n "$base" ]; then set -- "$@" --base "$base"; fi
             if [ -n "$pr" ]; then set -- "$@" --repo "$repo" --pr "$pr"; fi
-            python3 "$PACK_DIR/.shared/gates/deliver_check.py" "$@"
+            python3 "$PACK_DIR/.shared/gates/deliver_check.py" "$@" >&3
           output_format:
             type: object
             properties:
@@ -334,14 +337,16 @@ nodes:
               output: { type: string }
             required: [verdict, head, reason, output]
 
+        # The round's head onto the ship's own pull request: a script with what the ship holds
+        # (the repository and the pull request's number); no model judges it.
         - id: pr
           depends_on: [validate]
           when: "$validate.output.verdict == 'pass'"
           include: archon-pr
           with:
-            draft: "true"
+            repo: "$INPUTS.repo"
             pull_request: "$INPUTS.pull_request"
-            branch: ""
+            draft: "true"
             publish_description: "true"
 
         # The reviewer of the order's kind; the other is skipped.

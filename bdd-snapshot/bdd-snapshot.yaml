@@ -67,8 +67,9 @@ nodes:
     depends_on: [target]
     always_run: true
     bash: |
+      exec 3>&1 1>&2
       set -euo pipefail
-      python3 "$PACK_DIR/.shared/deploy/snapshot.py" reserve --repo "$INPUTS_REPO" --pr "$INPUTS_PR"
+      python3 "$PACK_DIR/.shared/deploy/snapshot.py" reserve --repo "$INPUTS_REPO" --pr "$INPUTS_PR" >&3
     output_format:
       type: object
       properties:
@@ -83,6 +84,7 @@ nodes:
     depends_on: [reserve]
     when: "$target.output.deploy == 'true'"
     bash: |
+      exec 3>&1 1>&2
       set -euo pipefail
       out="$(python3 "$PACK_DIR/.shared/deploy/vercel.py" provision --repo "$INPUTS_REPO" --phase provision)" || {
         printf '%s\n' "$out" >&2; exit 1; }
@@ -90,7 +92,7 @@ nodes:
         echo "provision changed docs/deploy.json: what the architecture added is not provisioned and committed yet" >&2
         exit 1
       fi
-      printf '%s\n' "$out"
+      printf '%s\n' "$out" >&3
     output_format:
       type: object
       properties:
@@ -112,8 +114,9 @@ nodes:
       nodes:
         - id: begin
           bash: |
+            exec 3>&1 1>&2
             set -euo pipefail
-            python3 "$PACK_DIR/.shared/deploy/snapshot.py" begin --repo "$INPUTS_REPO" --pr "$INPUTS_PR"
+            python3 "$PACK_DIR/.shared/deploy/snapshot.py" begin --repo "$INPUTS_REPO" --pr "$INPUTS_PR" >&3
           output_format:
             type: object
             properties:
@@ -126,8 +129,9 @@ nodes:
         - id: local
           depends_on: [begin]
           bash: |
+            exec 3>&1 1>&2
             set -euo pipefail
-            python3 "$PACK_DIR/.shared/deploy/snapshot.py" local --repo "$INPUTS_REPO" --pr "$INPUTS_PR"
+            python3 "$PACK_DIR/.shared/deploy/snapshot.py" local --repo "$INPUTS_REPO" --pr "$INPUTS_PR" >&3
           output_format:
             type: object
             properties:
@@ -140,8 +144,9 @@ nodes:
         - id: remote
           depends_on: [local]
           bash: |
+            exec 3>&1 1>&2
             set -euo pipefail
-            python3 "$PACK_DIR/.shared/deploy/snapshot.py" remote --repo "$INPUTS_REPO" --pr "$INPUTS_PR"
+            python3 "$PACK_DIR/.shared/deploy/snapshot.py" remote --repo "$INPUTS_REPO" --pr "$INPUTS_PR" >&3
           output_format:
             type: object
             properties:
@@ -185,8 +190,9 @@ nodes:
         - id: scope
           depends_on: [repair]
           bash: |
+            exec 3>&1 1>&2
             set -euo pipefail
-            python3 "$PACK_DIR/.shared/deploy/snapshot.py" scope --repo "$INPUTS_REPO" --pr "$INPUTS_PR"
+            python3 "$PACK_DIR/.shared/deploy/snapshot.py" scope --repo "$INPUTS_REPO" --pr "$INPUTS_PR" >&3
           output_format:
             type: object
             properties:
@@ -226,13 +232,14 @@ nodes:
         - id: commit
           depends_on: [review]
           bash: |
+            exec 3>&1 1>&2
             set -euo pipefail
             approve=$review.output.approve
             why=$repair.output.summary
             findings=$review.output.findings
             base=$target.output.base
             python3 "$PACK_DIR/.shared/deploy/snapshot.py" commit --repo "$INPUTS_REPO" --pr "$INPUTS_PR" \
-              --kind "$INPUTS_KIND" --base "$base" --approved "$approve" --why "$why" --findings "$findings"
+              --kind "$INPUTS_KIND" --base "$base" --approved "$approve" --why "$why" --findings "$findings" >&3
           output_format:
             type: object
             properties:
@@ -245,8 +252,9 @@ nodes:
     depends_on: [attempts]
     when: "$target.output.deploy == 'true'"
     bash: |
+      exec 3>&1 1>&2
       set -euo pipefail
-      python3 "$PACK_DIR/.shared/deploy/snapshot.py" cutover --repo "$INPUTS_REPO" --pr "$INPUTS_PR"
+      python3 "$PACK_DIR/.shared/deploy/snapshot.py" cutover --repo "$INPUTS_REPO" --pr "$INPUTS_PR" >&3
     output_format:
       type: object
       properties:
@@ -261,10 +269,11 @@ nodes:
     depends_on: [reserve, attempts, cutover]
     trigger_rule: none_failed_min_one_success
     bash: |
+      exec 3>&1 1>&2
       set -euo pipefail
       base=$target.output.base
       python3 "$PACK_DIR/.shared/deploy/snapshot.py" evidence --repo "$INPUTS_REPO" --pr "$INPUTS_PR" \
-        --base "$base" --product "$INPUTS_PRODUCT" --sprint "$INPUTS_SPRINT"
+        --base "$base" --product "$INPUTS_PRODUCT" --sprint "$INPUTS_SPRINT" >&3
     output_format:
       type: object
       properties:

@@ -69,6 +69,7 @@ nodes:
     depends_on: [take]
     display: { label: "Commit and freeze the order" }
     bash: |
+      exec 3>&1 1>&2
       set -euo pipefail
       product=$take.output.product
       sprint=$take.output.number
@@ -83,7 +84,7 @@ nodes:
       git -c core.hooksPath=/dev/null add -- docs/frozen.json
       python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" commit --staged \
         -m "architecture: $title" -m "The sprint order and the foundation's architecture, frozen in docs/frozen.json; docs/foundation.json." >&2
-      python3 -I -c 'import json, sys; print(json.dumps({"head": sys.argv[1]}))' "$(git rev-parse HEAD)"
+      python3 -I -c 'import json, sys; print(json.dumps({"head": sys.argv[1]}))' "$(git rev-parse HEAD)" >&3
     output_format:
       type: object
       properties:
@@ -112,8 +113,9 @@ nodes:
     depends_on: [open_pr]
     display: { label: "Base check: none" }
     bash: |
+      exec 3>&1 1>&2
       set -euo pipefail
-      echo '{"checked": false, "why": "a foundation has no base to stand on"}'
+      echo '{"checked": false, "why": "a foundation has no base to stand on"}' >&3
     output_format:
       type: object
       properties:
@@ -127,10 +129,11 @@ nodes:
     depends_on: [take, base_check]
     display: { label: "Provision the test environment" }
     bash: |
+      exec 3>&1 1>&2
       set -euo pipefail
       repo=$take.output.repo
       base=$take.output.base
-      python3 "$PACK_DIR/.shared/deploy/ship_provision.py" --kind foundation --base "$base" --repo "$repo"
+      python3 "$PACK_DIR/.shared/deploy/ship_provision.py" --kind foundation --base "$base" --repo "$repo" >&3
     output_format:
       type: object
       properties:
@@ -160,8 +163,9 @@ nodes:
     trigger_rule: none_failed_min_one_success
     display: { label: "Tests: none" }
     bash: |
+      exec 3>&1 1>&2
       set -euo pipefail
-      python3 -I -c 'import json, sys; print(json.dumps({"outcome": "none", "head": sys.argv[1], "summary": "a foundation has no examples"}))' "$(git rev-parse HEAD)"
+      python3 -I -c 'import json, sys; print(json.dumps({"outcome": "none", "head": sys.argv[1], "summary": "a foundation has no examples"}))' "$(git rev-parse HEAD)" >&3
     output_format:
       type: object
       properties:
@@ -188,6 +192,7 @@ nodes:
     depends_on: [take, deliver]
     display: { label: "Seal the deploy files" }
     bash: |
+      exec 3>&1 1>&2
       set -euo pipefail
       repo=$take.output.repo
       python3 "$PACK_DIR/.shared/gates/frozen.py" record >&2
@@ -196,7 +201,7 @@ nodes:
       # shellcheck disable=SC2086  # the paths are words on purpose
       python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" commit \
         -m "seal: the foundation's deploy files" -m "The lifecycle scripts, the deploy files and docs/deploy.json frozen in docs/frozen.json." -- $paths >&2
-      echo '{"sealed": true, "why": "the deploy files and the lifecycle scripts this sprint wrote"}'
+      echo '{"sealed": true, "why": "the deploy files and the lifecycle scripts this sprint wrote"}' >&3
     output_format:
       type: object
       properties:

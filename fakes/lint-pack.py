@@ -43,12 +43,13 @@ STRICT_LINE = re.compile(r"^\s*set\s+-euo\s+pipefail\s*(#.*)?$")
 
 class _Strict:
     """A block is strict when its first line that is neither empty nor a comment is
-    `set -euo pipefail`: before it, a command runs without it."""
+    `set -euo pipefail`: before it, a command runs without it. The result-channel line
+    `exec 3>&1 1>&2` (fakes/lint-stdout.py) may come first: it only rebinds descriptors."""
 
     @staticmethod
     def search(body):
         for line in body.splitlines():
-            if not line.strip() or line.strip().startswith("#"):
+            if not line.strip() or line.strip().startswith("#") or line.strip() == "exec 3>&1 1>&2":
                 continue
             return bool(STRICT_LINE.match(line))
         return False

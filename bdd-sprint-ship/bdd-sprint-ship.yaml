@@ -65,6 +65,7 @@ nodes:
     depends_on: [take]
     display: { label: "Commit and freeze the order" }
     bash: |
+      exec 3>&1 1>&2
       set -euo pipefail
       repo=$take.output.repo
       title=$take.output.title
@@ -73,7 +74,7 @@ nodes:
       git -c core.hooksPath=/dev/null add -- docs/frozen.json
       python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" commit --staged \
         -m "requirements: $title" -m "The sprint order, its requirements and architecture, frozen in docs/frozen.json." >&2
-      python3 -I -c 'import json, sys; print(json.dumps({"head": sys.argv[1]}))' "$(git rev-parse HEAD)"
+      python3 -I -c 'import json, sys; print(json.dumps({"head": sys.argv[1]}))' "$(git rev-parse HEAD)" >&3
     output_format:
       type: object
       properties:
@@ -107,6 +108,7 @@ nodes:
     timeout: 14400000
     display: { label: "Check the base" }
     bash: |
+      exec 3>&1 1>&2
       set -euo pipefail
       base=$take.output.base
       missing=""
@@ -120,7 +122,7 @@ nodes:
       if [ -n "$missing" ]; then echo "the quality files are missing:$missing" >&2; exit 1; fi
       echo "the quality files are here" >&2
       python3 "$PACK_DIR/.shared/gates/launch.py" base --base "$base" --record "$ARTIFACTS_DIR/pinned-base" >&2
-      echo '{"checked": true, "why": "the foundation on the base launches"}'
+      echo '{"checked": true, "why": "the foundation on the base launches"}' >&3
     output_format:
       type: object
       properties:
@@ -135,10 +137,11 @@ nodes:
     depends_on: [take, base_check]
     display: { label: "Provision the test environment" }
     bash: |
+      exec 3>&1 1>&2
       set -euo pipefail
       repo=$take.output.repo
       base=$take.output.base
-      python3 "$PACK_DIR/.shared/deploy/ship_provision.py" --kind coding --base "$base" --repo "$repo"
+      python3 "$PACK_DIR/.shared/deploy/ship_provision.py" --kind coding --base "$base" --repo "$repo" >&3
     output_format:
       type: object
       properties:
@@ -190,17 +193,18 @@ nodes:
     depends_on: [take, deliver]
     display: { label: "Seal: none, or what the order unsealed" }
     bash: |
+      exec 3>&1 1>&2
       set -euo pipefail
       repo=$take.output.repo
       unsealed="$(python3 "$PACK_DIR/.shared/gates/order.py" unseals)"
       if [ "$unsealed" = "[]" ]; then
-        echo '{"sealed": false, "why": "a feature sprint writes no deploy files and the order unsealed none"}'
+        echo '{"sealed": false, "why": "a feature sprint writes no deploy files and the order unsealed none"}' >&3
         exit 0
       fi
       python3 "$PACK_DIR/.shared/gates/frozen.py" record >&2
       python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" commit \
         -m "seal: what this sprint's order unsealed" -m "Sealed again in docs/frozen.json: $unsealed" -- docs/frozen.json >&2
-      python3 -I -c 'import json, sys; print(json.dumps({"sealed": True, "why": "sealed again: " + sys.argv[1]}))' "$unsealed"
+      python3 -I -c 'import json, sys; print(json.dumps({"sealed": True, "why": "sealed again: " + sys.argv[1]}))' "$unsealed" >&3
     output_format:
       type: object
       properties:

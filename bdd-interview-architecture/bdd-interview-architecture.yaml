@@ -42,6 +42,7 @@ nodes:
   # run) are continued: the lenses do not run again when the catalogue is there.
   - id: baseline
     bash: |
+      exec 3>&1 1>&2
       set -e
       f="docs/architecture/architecture.owner.md"
       n=0
@@ -58,7 +59,7 @@ nodes:
       export SPRINT="$INPUTS.number"
       c=$(python3 -c 'import os, yaml; f="docs/architecture/interview/questions.yaml"; print(str(os.path.exists(f) and any(isinstance(q, dict) and str(q.get("sprint", "")) == os.environ["SPRINT"] for q in (yaml.safe_load(open(f)) or []))).lower())')
       i=$(python3 -c 'import json, os; f="docs/architecture/interview/review-notes.json"; print(str(os.path.exists(f) and str(json.load(open(f)).get("sprint", "")) == os.environ["SPRINT"]).lower())')
-      echo "{\"rounds\": ${n:-0}, \"catalogue\": $c, \"interviewed\": $i}"
+      echo "{\"rounds\": ${n:-0}, \"catalogue\": $c, \"interviewed\": $i}" >&3
     output_format:
       type: object
       properties:
@@ -72,8 +73,9 @@ nodes:
   # every lens, the grouping, the writer and the review read the same edge.
   - id: subject
     bash: |
+      exec 3>&1 1>&2
       set -euo pipefail
-      python3 - "$INPUTS_SUBJECT" "$INPUTS_FEATURES" "$PACK_DIR" <<'PY'
+      python3 - "$INPUTS_SUBJECT" "$INPUTS_FEATURES" "$PACK_DIR" <<'PY' >&3
       import json, os, sys, yaml
       subject, given, pack = sys.argv[1], sys.argv[2], sys.argv[3]
       ids = json.loads(given or "[]")
@@ -790,8 +792,9 @@ nodes:
         - id: ids
           depends_on: [keep_catalogue]
           bash: |
+            exec 3>&1 1>&2
             set -euo pipefail
-            python3 -B "$PACK_DIR/.shared/gates/order.py" ids
+            python3 -B "$PACK_DIR/.shared/gates/order.py" ids >&3
           output_format:
             type: object
             properties:
@@ -914,13 +917,14 @@ nodes:
         - id: tally
           depends_on: [write, review]
           bash: |
+            exec 3>&1 1>&2
             set -euo pipefail
             prev=$LOOP_PREV.tally.output.quiet
             wrote=$write.output.questions
             wants=$write.output.ask
             found=$review.output
             export PREV="$prev" WROTE="$wrote" WANTS="$wants" FOUND="$found"
-            python3 - <<'PY'
+            python3 - <<'PY' >&3
             import json, os
             found = json.loads(os.environ["FOUND"])
             theirs = [f for f in found.get("findings", []) if f.get("fix_by") == "architect"]
@@ -993,13 +997,14 @@ nodes:
     # The architecture passes its check and carries the architect's log as the workflow wrote
     # it, whether this run interviewed or an earlier one did.
     bash: |
+      exec 3>&1 1>&2
       set -euo pipefail
       f="docs/architecture/architecture.owner.md"
       kind=$subject.output.kind
       python3 "$PACK_DIR/.shared/gates/architecture.py" >&2
       python3 "$PACK_DIR/.shared/gates/launch.py" form --kind "$kind" >&2
       if [ -f "$ARTIFACTS_DIR/owner.md" ]; then cmp "$f" "$ARTIFACTS_DIR/owner.md" >&2; else [ ! -f "$f" ]; fi
-      python3 - <<'PY'
+      python3 - <<'PY' >&3
       import glob, json, os, yaml
       files = sorted(f for f in glob.glob("docs/architecture/*.yaml") if os.path.basename(f) != "app.yaml")
       decisions = [d for f in files for d in (yaml.safe_load(open(f)) or {}).get("decisions") or []]

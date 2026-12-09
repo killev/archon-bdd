@@ -1,37 +1,28 @@
 /**
  * Push the branch, then publish the pull request and record its verified identity.
  *
- * The preceding nodes judged the target and the text and proved the merged tree; this
- * node owns publication, including the push and PR writes, and proves each landed,
- * through the forge plugin. When its caller allows it, it also writes the description
- * section the run prepared: between its own markers, keeping every other byte of the
- * description, and read back like every other write. The push comes first and refuses
- * on any failure (./.shared/push.ts), so a pull request is never created for a head
- * the remote does not have. The description's text is checked only after that push
- * and the pull request are in place: a prepared section that cannot be written fails
- * this node with the pull request named, and never leaves the round's commits unpushed.
+ * Everything this node needs is what its caller holds, so no model step precedes it (bdd v4,
+ * stage 3a: a model asked which pull request the round continues gave three answers in three
+ * rounds). It owns publication, including the push and PR writes, and proves each landed,
+ * through the forge plugin. When its caller allows it and the run wrote a non-empty
+ * `pr-description.md`, it also writes that as the description's marked section, keeping every
+ * other byte of the description. The push comes first and refuses on any failure
+ * (./.shared/push.ts), so a pull request is never created for a head the remote does not have.
  *
- * Whether this work already has a pull request is decided here, not in a prompt: an
- * open pull request for the recorded head IS the pull request, and a second one is
- * never opened for it. A run continuing a pull request pushes to that pull request's
- * own head as the forge reports it, not to the branch prepare declared, and only
- * while it is open. The push is by merge only — it never forces, so a head that is
- * not an ancestor of this commit refuses.
+ * A named pull request is continued: the push goes to its own head as the forge reports it, and
+ * only while it is open. With none named, an open pull request for the branch IS the pull
+ * request, and a second one is never opened for it; only when there is none is one opened, from
+ * the caller's title and body file. The push is by merge only: it never forces.
  *
  * Bound inputs (`with:` bindings, canonical text in env):
- * - INPUTS_REPO / INPUTS_HEAD_REPO: `{host, path}` of the base and head repositories.
- * - INPUTS_HEAD / INPUTS_BASE: the head and base branch names.
- * - INPUTS_BRANCH: the branch a new pull request opens from, as the caller resolved
- *   it; empty uses INPUTS_HEAD.
- * - INPUTS_EXISTING: the pull request prepare found for this work, or `null`. It is
- *   continued only when the caller named it or selected no branch.
- * - INPUTS_PULL_REQUEST: the number the caller resolved for it, or empty or `null`.
- * - INPUTS_TITLE: the title.
- * - INPUTS_BODY: the certified body pointer, or null; prepare writes none for a pull request it continues.
+ * - INPUTS_REPO: `<host>/<owner>/<name>` (or `{host, path}`): the repository, base and head;
+ *   empty reads it from the checkout's `origin`.
+ * - INPUTS_PULL_REQUEST: the pull request to continue, or empty or `null`.
+ * - INPUTS_BRANCH: the branch to push and open from; empty is the checkout's branch.
+ * - INPUTS_BASE: the base of a new pull request; empty is $BASE_BRANCH.
+ * - INPUTS_TITLE / INPUTS_BODY: the title and the body file in $ARTIFACTS_DIR, for a new one.
  * - INPUTS_DRAFT: `true` opens a draft.
- * - INPUTS_DESCRIPTION: the certified description-section pointer, or null.
- * - INPUTS_PUBLISH_DESCRIPTION: `true` lets the run write that section; anything else
- *   refuses a declared one before pushing.
+ * - INPUTS_PUBLISH_DESCRIPTION: `true` writes a non-empty `pr-description.md` as the section.
  */
 
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -39,7 +30,8 @@ import { join } from 'node:path';
 import { encodePrPublicationRecord, PR_CREATE_RECORD, DESCRIPTION_SECTION, createPr, editPrBody, findOpenPrByHead, viewPr } from '../../.shared/pr.ts';
 import { artifactsDir, emit, ForgeError, input, refuse } from 'archon:script';
 import { type PrRecord, type QualifiedPr } from '../../.shared/identity.ts';
-import { nullableJson, record } from '../../.shared/inputs.ts';
+import { nullableJson } from '../../.shared/inputs.ts';
+import { gitOrThrow } from '../../.shared/git.ts';
 import { pushHead } from '../../.shared/push.ts';
 
 type Repo = QualifiedPr['repo'];
@@ -111,28 +103,14 @@ async function withDescriptionSection(live: string, section: string): Promise<st
   return composed;
 }
 
-/**
- * The declared description-section pointer, or undefined when prepare declared none.
- *
- * Only the caller's wiring is checked here, before anything is pushed: whether a section
- * may be published at all, and that the pointer names this run's artifact. The section's
- * text is read and checked by preparedSection() after the push, so a defect in prose an
- * agent wrote can cost the description, never the round's commits.
- */
-function declaredSection(): Record<string, unknown> | undefined {
-  const pointer = record(nullableJson(input('description')));
-  if (pointer === undefined) return undefined;
-  if (input('publish_description').trim() !== 'true') {
-    throw new Error('prepare declared a description section, but the caller did not allow publishing one');
+/** Whether the description section is written: the caller allows it and the run wrote one. */
+function describe(artifacts: string): boolean {
+  if (input('publish_description').trim() !== 'true') return false;
+  try {
+    return readFileSync(join(artifacts, 'pr-description.md'), 'utf8').trim() !== '';
+  } catch {
+    return false;
   }
-  if (
-    pointer.type !== 'archon_artifact' ||
-    pointer.run_id !== process.env.WORKFLOW_ID ||
-    pointer.path !== 'pr-description.md'
-  ) {
-    throw new Error('prepare must declare the pr-description.md artifact from this run');
-  }
-  return pointer;
 }
 
 /**
@@ -147,8 +125,7 @@ function declaredSection(): Record<string, unknown> | undefined {
  */
 async function preparedSection(artifacts: string): Promise<string> {
   const section = readFileSync(join(artifacts, 'pr-description.md'), 'utf8');
-  if (section.trim() === '') throw new Error('prepare declared an empty pr-description.md');
-  const markers = await descriptionMarkers(section);
+    const markers = await descriptionMarkers(section);
   if (markers.length === 0) return section;
   let escaped = section;
   for (const { at } of [...markers].sort((a, b) => b.at - a.at)) {
@@ -186,49 +163,46 @@ function recordPublishedPr(claimPath: string, pr: PrRecord, required: boolean): 
   }
 }
 
+function repoOf(value: string): Repo {
+  let text = value.trim();
+  if (text === '') {
+    // No repository named: the checkout's origin, in its canonical form.
+    // The configured URL, not `remote get-url`, which applies url.*.insteadOf rewrites.
+    text = gitOrThrow('config', '--get', 'remote.origin.url')
+      .replace(/^git@([^:]+):/, '$1/')
+      .replace(/^(ssh|https?):\/\/(git@)?/, '')
+      .replace(/\.git$/, '');
+  }
+  if (text.startsWith('{')) return JSON.parse(text) as Repo;
+  const at = text.indexOf('/');
+  if (at <= 0 || !text.slice(at + 1).includes('/')) throw new Error(`the repository ${JSON.stringify(text)} is not <host>/<owner>/<name>`);
+  return { host: text.slice(0, at), path: text.slice(at + 1).replace(/\.git$/, '') };
+}
+
 function publish(hasDescription: boolean): PrRecord {
-  const repo = JSON.parse(input('repo')) as Repo;
-  const headRepo = JSON.parse(input('head_repo')) as Repo;
-  const declared = nullableJson(input('existing')) as number | null;
+  const repo = repoOf(input('repo'));
+  const headRepo = repo;
   const artifacts = artifactsDir();
-
-  // The caller's named pull request decides. A prepare that found none is overruled (bdd: stage
-  // 3a, run ad99db4f, where the model declared none for the ship's own draft); a prepare that
-  // found a different one is a conflict, and nothing is pushed.
   const named = nullableJson(input('pull_request')) as number | null;
-  if (named !== null && declared !== null && declared !== named) {
-    throw new Error(`the caller named pull request ${String(named)} to continue, but prepare declared ${String(declared)}`);
-  }
-  if (named !== null && declared === null) {
-    console.error(`publish-pr: prepare declared no pull request; continuing ${String(named)}, which the caller named.`);
-  }
-  const existing = named ?? declared;
 
-  // A branch the caller selected decides the pull request over one prepare found
-  // unnamed, which may sit on the checkout's other branch: only an open pull request
-  // with that head is reused below.
-  const branch = input('branch').trim();
-  if (existing !== null && named === null && branch) {
-    console.error(`publish-pr: the caller selected ${branch}; pull request ${String(existing)} is reused only if it has that head.`);
-  } else if (existing !== null) {
-    const view = viewPr({ repo, number: existing });
+  if (named !== null) {
+    const view = viewPr({ repo, number: named });
     const prHeadRepo = view.pr.head_repo;
     if (view.pr.state !== 'open') {
-      throw new Error(`pull request ${String(existing)} is ${view.pr.state}; nothing is pushed`);
+      throw new Error(`pull request ${String(named)} is ${view.pr.state}; nothing is pushed`);
     }
     if (prHeadRepo === null) {
-      throw new Error(`pull request ${String(existing)}'s head repository is gone; nothing is pushed`);
+      throw new Error(`pull request ${String(named)}'s head repository is gone; nothing is pushed`);
     }
     pushHead({ repo, head_repo: prHeadRepo, head: view.pr.head });
     // The run continues a named pull request: its draft state belongs to its author,
     // and its description changes only by the section publish() applies when allowed.
-    // The record names the pull request; its `head_revision` is the read before the
-    // push, and no reader takes the pushed commit from it.
     recordPublishedPr(join(artifacts, PR_CREATE_RECORD), view.pr, hasDescription);
     return view.pr;
   }
 
-  const head = branch || input('head');
+  const head = input('branch').trim() || gitOrThrow('branch', '--show-current');
+  if (!head) throw new Error('the checkout is on no branch and the caller named none');
   const headRevision = pushHead({ repo, head_repo: headRepo, head });
 
   const open = findOpenPrByHead(repo, headRepo, head);
@@ -238,18 +212,13 @@ function publish(hasDescription: boolean): PrRecord {
     return open.pr;
   }
 
-  const body = record(nullableJson(input('body')));
-  if (body === undefined) {
-    throw new Error(`no open pull request has ${headRepo.path}:${head}, and prepare wrote no body to open one with`);
+  const bodyFile = input('body').trim();
+  const title = input('title').trim();
+  if (!bodyFile || !title) {
+    throw new Error(`no open pull request has ${headRepo.path}:${head}, and the caller gave no title and body to open one with`);
   }
-  if (
-    body.type !== 'archon_artifact' ||
-    body.run_id !== process.env.WORKFLOW_ID ||
-    body.path !== 'pr-body.md'
-  ) {
-    throw new Error('prepare must declare the pr-body.md artifact from this run');
-  }
-  const bodyPath = join(artifacts, body.path);
+  if (bodyFile.includes('/') || bodyFile.startsWith('.')) throw new Error(`the body file ${JSON.stringify(bodyFile)} must be a file name in $ARTIFACTS_DIR`);
+  const bodyPath = join(artifacts, bodyFile);
   // A local read failure sent no create; it must not leave a claim blocking retry.
   readFileSync(bodyPath, 'utf8');
 
@@ -273,8 +242,8 @@ function publish(hasDescription: boolean): PrRecord {
         headRepo,
         head,
         headRevision,
-        base: input('base'),
-        title: input('title'),
+        base: input('base').trim() || process.env.BASE_BRANCH || 'main',
+        title,
         bodyPath,
         draft: input('draft').trim() === 'true',
       }
@@ -295,7 +264,7 @@ function publish(hasDescription: boolean): PrRecord {
 // the pull request are in place, so a description the run cannot write costs the
 // description and never the round's commits.
 async function publishWithDescription(): Promise<PrRecord> {
-  const declared = declaredSection() !== undefined;
+  const declared = describe(artifactsDir());
   const pr = publish(declared);
   if (!declared) return pr;
   try {

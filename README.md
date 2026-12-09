@@ -69,8 +69,8 @@ Define all of them. Each workflow names its alias in a list that ends in a tier,
 define falls back to that tier, as the server's `tiers:` set it, else the built-in tier of its
 default provider (Claude and Codex have built-in tiers; any other default needs `tiers:`). The
 fallback keeps the pack running, not its roles: without the aliases the checker may be the
-writer's provider, and a misspelt alias falls back silently. `@pr-prepare` and `@update-pr-body`
-write the pull request's description and may stay on their tier.
+writer's provider, and a misspelt alias falls back silently. `@update-pr-body`
+writes the pull request's description and may stay on its tier.
 
 The two reviewers (`bdd-review-foundation`, `bdd-review-sprint`) run on Codex at high effort:
 `@review-code` judges the code (the foundation reviewer, and the feature reviewer's `break`),

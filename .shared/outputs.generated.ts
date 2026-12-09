@@ -12,31 +12,6 @@ export interface WorkflowOutputs {
     };
   };
   'archon-pr': {
-    prepare: {
-      readonly repo: {
-        readonly host: string;
-        readonly path: string;
-      };
-      readonly head_repo: {
-        readonly host: string;
-        readonly path: string;
-      };
-      readonly head: string;
-      readonly base: string;
-      readonly existing: number | null;
-      readonly title: string;
-      readonly body: {
-        readonly type: 'archon_artifact';
-        readonly run_id: string;
-        readonly path: 'pr-body.md';
-      } | null;
-      readonly description: {
-        readonly type: 'archon_artifact';
-        readonly run_id: string;
-        readonly path: 'pr-description.md';
-      } | null;
-      readonly summary: string;
-    };
     publish: {
       readonly schemaVersion: 1;
       readonly repo: {
@@ -1018,12 +993,6 @@ export const OUTPUT_ENUMS = {
     },
   },
   'archon-pr': {
-    prepare: {
-      'body.type': ['archon_artifact'],
-      'body.path': ['pr-body.md'],
-      'description.type': ['archon_artifact'],
-      'description.path': ['pr-description.md'],
-    },
     publish: {
       schemaVersion: [1],
       state: ['open', 'closed', 'merged'],

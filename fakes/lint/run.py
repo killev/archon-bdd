@@ -6,8 +6,8 @@
 - fakes/lint-shape.py: the pack's shape: no orphan workflow, the two branches' steps the same,
   every wait a loop's last step, child runs only for the feature interviews, no archon-*
   including a bdd-*;
-- fakes/lint-stdout.py: every bash step that declares output_format prints one JSON document on
-  stdout and nothing else.
+- fakes/lint-stdout.py: every bash step that declares output_format begins `exec 3>&1 1>&2` and
+  writes its result once, with `>&3`.
 """
 import os
 import subprocess
