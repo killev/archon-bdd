@@ -53,7 +53,10 @@ def repo_parts(repo):
 
 def _dir(path):
     """The folder, made (700) where missing."""
-    os.makedirs(path, 0o700, exist_ok=True)
+    try:
+        os.makedirs(path, 0o700, exist_ok=True)
+    except (FileExistsError, NotADirectoryError):
+        raise Refused(f"{path} is not a folder")
     return path
 
 

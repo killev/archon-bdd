@@ -78,7 +78,7 @@ def main(argv):
             "PACK": PACK,
             "FAKES": FAKES,
             "BDD_PROJECTS_DIR": os.path.join(root, "projects"),
-            "BDD_ADOPT_ROOT": root,  # safe.py may adopt folders here, as it adopts Archon's
+            "BDD_ADOPT_ROOT": root,  # skeleton.py takes a session here, as in Archon's artifacts
             "BDD_BUN": os.environ.get("BDD_BUN") or "bun",
             "PYTHONDONTWRITEBYTECODE": "1",
         }

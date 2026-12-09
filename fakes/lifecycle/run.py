@@ -124,7 +124,8 @@ r = run(["python3", "-", G], input='''import sys
 sys.path.insert(0, sys.argv[1])
 import run
 ok = ["python3 -m http.server $PORT --bind 127.0.0.1", "bash scripts/app/start.sh", "npm start -- --port ${PORT}"]
-bad = ["rm -rf $TARGET/*", "make && rm -rf x", "echo $(whoami)", "a; b", "x | y", "cat < f", "ls *", "echo `id`", "rm -rf ~"]
+bad = ["rm -rf $TARGET/*", "make && rm -rf x", "echo $(whoami)", "a; b", "x | y", "cat < f", "ls *", "echo `id`", "rm -rf ~",
+       "PORT=4000 bash scripts/reset.sh", "echo $PORTABLE"]
 bad_ok = 0
 for c in ok:
     run.legacy_argv(c)
@@ -143,5 +144,62 @@ sys.stderr.write(r.err)
 sys.stdout.flush()
 if r.rc != 0:
     bump()
+
+# What the runner owes every command (function, not a wall): the short environment, no empty
+# value, strict bash.
+d = f"{FAKE_ROOT}/envcheck"
+write(f"{d}/scripts/probe.sh", '''#!/usr/bin/env bash
+echo "port=$PORT"
+[ "$HOME" = "$EXPECT_HOME" ] && echo home-is-the-accounts || echo "home-is-other $HOME"
+printenv GH_TOKEN >/dev/null && echo PARENT-VALUE-GIVEN || echo parent-value-kept-out
+printenv HOST >/dev/null && echo HOST-GIVEN || echo host-kept-out
+''')
+r = run(["python3", f"{G}/run.py", "--cwd", d, "--set", "PORT=4000", "--set", f"EXPECT_HOME={os.environ['HOME']}",
+         "--", "bash", "scripts/probe.sh"], merge=True, extra_env={"GH_TOKEN": "not-for-products", "HOST": "0.0.0.0"})
+for want in ("port=4000", "home-is-the-accounts", "parent-value-kept-out", "host-kept-out"):
+    if r.rc == 0 and want in r.out.splitlines():
+        ok(f"short environment: {want}")
+    else:
+        fail(f"short environment: {want} (exit {r.rc}): {r.out.rstrip()}")
+r = run(["python3", f"{G}/run.py", "--cwd", d, "--set", "TARGET_DIR=", "--", "bash", "scripts/probe.sh"], merge=True)
+if r.rc == 3 and "empty" in r.out and "port=" not in r.out:
+    ok("an empty value is refused, nothing run")
+else:
+    fail(f"an empty value: exit {r.rc}: {r.out.rstrip()}")
+d = f"{FAKE_ROOT}/onepath"
+write(f"{d}/data/sentinel", "keep\n")
+write(f"{d}/scripts/reset.sh", '''#!/usr/bin/env bash
+if [ "$PORT" = never ]; then target=/nowhere; fi
+rm -rf "$target"/data
+''')
+r = run(["python3", f"{G}/run.py", "--cwd", d, "--set", "PORT=4000", "--", "bash", "scripts/reset.sh"], merge=True)
+if r.rc != 0 and "unbound variable" in r.out and os.path.isfile(f"{d}/data/sentinel"):
+    ok("a variable set on another path only stops the script (nounset), nothing deleted")
+else:
+    fail(f"nounset: exit {r.rc}: {r.out.rstrip()}")
+
+# safe.py: what its callers rely on.
+S = f"{G}/safe.py"
+root = must(["python3", S, "make", "t", "--parent", FAKE_ROOT]).strip()
+write(f"{root}/a/b/f", "k\n")
+write(f"{FAKE_ROOT}/keep/s", "keep\n")
+os.symlink(f"{FAKE_ROOT}/keep", f"{root}/link")
+for case, args, gone in (("a nested tree", ["remove", f"{root}/a"], f"{root}/a"),
+                         ("a link (the link, not what it points to)", ["remove", "link", "--root", root], f"{root}/link"),
+                         ("a missing target is fine", ["remove", f"{root}/none"], f"{root}/none")):
+    r = run(["python3", S, *args], merge=True)
+    if r.rc == 0 and not os.path.lexists(gone):
+        ok(f"safe.py remove: {case}")
+    else:
+        fail(f"safe.py remove: {case}: exit {r.rc}: {r.out.rstrip()}")
+if os.path.isfile(f"{FAKE_ROOT}/keep/s"):
+    ok("safe.py remove: what the link pointed to is untouched")
+else:
+    fail("safe.py remove: the link's target was deleted")
+r = run(["python3", S, "discard", root], merge=True)
+if r.rc == 0 and not os.path.exists(root):
+    ok("safe.py discard: the folder made by make is gone")
+else:
+    fail(f"safe.py discard: exit {r.rc}: {r.out.rstrip()}")
 
 finish()

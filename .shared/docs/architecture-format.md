@@ -236,9 +236,10 @@ Everything a writer needs from the gates is here; their source is not to be read
   is refused. No shell reads it: the gates run it through `<pack>/.shared/gates/run.py`, in
   `cwd` (from the repository root), with `$PORT` and `$NAME` replaced and set as the variables
   `PORT`, `NAME` and `COMPOSE_PROJECT_NAME`, and nothing else from the environment but `PATH`,
-  `LANG` and the account's own `HOME` and `TMPDIR` (in the bdd Archon container). A bash script
-  runs as `bash -euo pipefail`: a variable it reads that is not set stops it, as does a failing
-  command. The gates ask for `ready` every half second until it answers 2xx, for at most
+  `LANG`, the account's own `HOME` and `TMPDIR` (in the bdd Archon container) and the Docker
+  endpoint the gates use (`DOCKER_HOST`, `DOCKER_CONTEXT`, `DOCKER_CONFIG`, when set). A bash
+  script runs as `bash -euo pipefail`: a variable it reads that is not set stops it, as does a
+  failing command. The gates ask for `ready` every half second until it answers 2xx, for at most
   `app_start_seconds` of `<pack>/.shared/gates/settings.yaml` (180), and stop the whole process
   group at the end. `reset` runs before every run of the tests. `lint.command` and
   `lint.install` in `code.yaml` are read and run the same way.

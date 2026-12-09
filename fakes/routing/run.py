@@ -550,6 +550,7 @@ print("ok   gathered again with a file changed: the order republished with revis
 else:
     fail(f"rpub-redo: {err('rpub-redo')}{err('rpub-redo2')}")
 write(f"{C}/.alint.yml", "version: 1\nrules: []\n")
+write(f"{os.environ['FAKE_OUTSIDE']}/read/secret", "outside the checkout\n")  # the link's target is there
 os.symlink(f"{os.environ['FAKE_OUTSIDE']}/read/secret", f"{C}/docs/linked.md")
 cp(STATE, f"{W}/state-before-rpub-link.json")
 if req_publish("rpub-link", "[]", "foundation"):

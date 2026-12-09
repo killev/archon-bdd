@@ -13,9 +13,11 @@ command here therefore:
 - a bash script (`bash <file>`, or a file whose first line names bash or sh) runs as
   `bash -euo pipefail <file>`: a variable it reads that is not set stops it, as does a failing
   command. Anything else runs as written;
-- gets a short environment: PATH, LANG, HOME, TMPDIR (the account's own) and exactly the values
-  the caller names, none empty. It is the contract of the architecture format, and it keeps
-  Archon's own PORT and HOST (the server's) out of a product command.
+- gets a short environment: PATH, LANG, HOME, TMPDIR (the account's own), the Docker endpoint
+  the pack's own Docker calls use (DOCKER_HOST, DOCKER_CONTEXT, DOCKER_CONFIG, when set: a
+  lifecycle command's Compose project is on the daemon the gates record and clean up), and
+  exactly the values the caller names, none empty. It is the contract of the architecture
+  format, and it keeps Archon's own PORT and HOST (the server's) out of a product command.
 
 It runs only on Linux, in the bdd Archon container (docker/archon in the workshop), which is the
 wall: it holds nothing of the host's disk and is thrown away at will. On another system it stops
@@ -38,6 +40,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 # What every command gets besides what the caller names.
 BASE_NAMES = ("PATH", "LANG", "HOME", "TMPDIR")
+# The daemon the pack's own Docker calls use (projects.Docker), passed on when set.
+DOCKER_NAMES = ("DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG")
 SHELLS = {"bash", "sh", "zsh", "dash", "ksh", "mksh", "fish", "csh", "tcsh", "pwsh"}
 _PLACEHOLDER = re.compile(r"\$\{(PORT|NAME)\}|\$(PORT|NAME)(?![A-Za-z0-9_])")
 
@@ -370,7 +374,8 @@ class Command:
         self.env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"),
                     "LANG": os.environ.get("LANG", "C.UTF-8"),
                     "HOME": os.environ.get("HOME") or os.path.expanduser("~"),
-                    "TMPDIR": os.environ.get("TMPDIR", "/tmp"), **self.values}
+                    "TMPDIR": os.environ.get("TMPDIR", "/tmp"),
+                    **{k: os.environ[k] for k in DOCKER_NAMES if os.environ.get(k)}, **self.values}
 
     def _launch(self, argv, stdout, stderr):
         wrapped = self._wrap(argv)

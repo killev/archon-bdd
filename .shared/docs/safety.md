@@ -24,8 +24,9 @@ The one way the gates start code a product (or an agent) wrote: the app's `start
 - Argument lists, never a shell string; an old string only when it is a plain command line
   (`architecture-format.md`).
 - A bash script runs as `bash -euo pipefail <file>`: an unset variable or a failing command stops it.
-- A short environment: `PATH`, `LANG`, the account's `HOME` and `TMPDIR`, and exactly the values
-  the caller names (`PORT`, `NAME`, `COMPOSE_PROJECT_NAME`, …), none empty. It is the format's
+- A short environment: `PATH`, `LANG`, the account's `HOME` and `TMPDIR`, the Docker endpoint
+  the pack's own Docker calls use (`DOCKER_HOST`, `DOCKER_CONTEXT`, `DOCKER_CONFIG`, when set),
+  and exactly the values the caller names (`PORT`, `NAME`, `COMPOSE_PROJECT_NAME`, …), none empty. It is the format's
   contract, and it keeps Archon's own `PORT` and `HOST` out of a product command.
 - Each command in a session of its own, with a deadline; its whole process group is stopped.
 

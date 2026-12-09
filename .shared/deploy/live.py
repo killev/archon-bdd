@@ -88,8 +88,10 @@ def export(sha, tree, checkout="."):
     if not SHA.match(sha or ""):
         raise state.Refused(f"{sha!r} is not a 40-character commit")
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": tree, "LANG": "C", "GIT_CONFIG_NOSYSTEM": "1"}
-    p = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-C", checkout,
-                        "archive", "--format=tar", sha], capture_output=True, timeout=600, env=env)
+    # tar.umask=022: files 644 or 755, folders 755, whatever the checkout's config says, so a
+    # copy's image can read them as any user.
+    p = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "tar.umask=022",
+                        "-C", checkout, "archive", "--format=tar", sha], capture_output=True, timeout=600, env=env)
     if p.returncode:
         raise Failed(f"git archive {sha[:12]}: {p.stderr.decode('utf-8', 'replace').strip()[-300:]}")
     try:

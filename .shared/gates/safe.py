@@ -3,7 +3,8 @@
 which is the wall; this module keeps the names its callers use.
 
 Usage: safe.py make <purpose> [--parent <dir>]   make a new temporary folder, print its path
-       safe.py remove <target> [--root <root>]  delete <target> (a file or a tree); a missing one is fine
+       safe.py remove <target> [--root <root>]  delete <target> (a file or a tree; a relative one
+                                                below <root>); a missing one is fine
        safe.py discard <root>                   delete a folder made by `make`
 As a module: make, adopt, remove, discard, discard_quietly, release, real_home, Refused.
 """
@@ -37,7 +38,12 @@ def adopt(path, purpose=None):
 
 
 def remove(target, root=None):
-    """Delete `target` (a file, a link or a whole tree). Returns True when something was deleted."""
+    """Delete `target` (a file, a link or a whole tree; a relative one below `root` when given).
+    Returns True when something was deleted."""
+    if not target:
+        raise Refused("no target given")
+    if root and not os.path.isabs(target):
+        target = os.path.join(root, target)
     if os.path.isdir(target) and not os.path.islink(target):
         shutil.rmtree(target)
         return True
@@ -65,17 +71,23 @@ def discard_quietly(root):
 
 
 def main(argv):
-    if len(argv) >= 2 and argv[0] == "make":
-        print(make(argv[1], argv[argv.index("--parent") + 1] if "--parent" in argv else None))
-    elif len(argv) == 3 and argv[0] == "adopt":
-        print(adopt(argv[1]))
-    elif len(argv) in (2, 4) and argv[0] == "remove":
-        remove(argv[1])
-    elif len(argv) == 2 and argv[0] == "discard":
-        discard(argv[1])
-    else:
-        print(__doc__.split("Usage:")[1].split("As a module")[0].rstrip(), file=sys.stderr)
-        return 2
+    try:
+        if len(argv) >= 2 and argv[0] == "make":
+            print(make(argv[1], argv[argv.index("--parent") + 1] if "--parent" in argv else None))
+        elif len(argv) == 3 and argv[0] == "adopt":
+            print(adopt(argv[1]))
+        elif len(argv) == 2 and argv[0] == "remove":
+            remove(argv[1])
+        elif len(argv) == 4 and argv[0] == "remove" and argv[2] == "--root":
+            remove(argv[1], argv[3])
+        elif len(argv) == 2 and argv[0] == "discard":
+            discard(argv[1])
+        else:
+            print(__doc__.split("Usage:")[1].split("As a module")[0].rstrip(), file=sys.stderr)
+            return 2
+    except Refused as e:
+        print(f"safe.py: refused: {e}", file=sys.stderr)
+        return 1
     return 0
 
 
