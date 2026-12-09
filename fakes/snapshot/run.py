@@ -587,8 +587,9 @@ if ok_(snap(S, "run-s2", 5, "local")) and ok_(snap(S, "run-s2", 5, "remote")) an
     ok("attempt 2 passes")
 else:
     fail(f"attempt 2: {cat('run-s2-remote.json')}")
+vset('st["alias_lag"] = 2')
 if ok_(snap(S, "run-s2", 5, "cutover")):
-    ok("cutover at the repaired head")
+    ok("cutover at the repaired head, after the address answered 404 twice right after the switch")
 else:
     fail(f"cutover s2: {cat('run-s2-cutover.json', 'run-s2-cutover.err')}")
 if not ok_(snap(S, "run-s2", 5, "evidence", "--base", B2B, "--product", "1", "--sprint", "4")):

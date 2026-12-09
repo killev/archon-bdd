@@ -678,11 +678,18 @@ def alias(d, url):
         api.call("POST", f"/v2/deployments/{dep['id']}/aliases", body={"alias": led["alias"]})
     except Failed as e:
         raise Failed("alias" if e.cls == "script" else e.cls, f"the permanent address was not moved: {e}")
+    # The provider moves the address at once but serves it a little later: read it again for a while
+    # (stage 3b, run 221de7a7: 404 DEPLOYMENT_NOT_FOUND right after the switch, the new commit a
+    # minute on). Only a commit other than the one switched to, or the window running out, fails.
     path = app_doc()["app"].get("revision")
-    status, body = get_text(led["url"] + path)
-    if status != 200 or body.strip() != dep["sha"]:
-        raise Failed("alias", f"{led['url']} answers {status} {body.strip()[:60]!r} after the switch, not {dep['sha']}")
-    return {"ok": True, "url": led["url"], "deployment": dep["id"], "sha": dep["sha"]}
+    deadline = time.monotonic() + int(SETTINGS.get("alias_settle_seconds", 120))
+    while True:
+        status, body = get_text(led["url"] + path)
+        if status == 200 and body.strip() == dep["sha"]:
+            return {"ok": True, "url": led["url"], "deployment": dep["id"], "sha": dep["sha"]}
+        if time.monotonic() >= deadline:
+            raise Failed("alias", f"{led['url']} answers {status} {body.strip()[:60]!r} after the switch, not {dep['sha']}")
+        time.sleep(5)
 
 
 def status(d):

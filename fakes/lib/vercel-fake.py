@@ -127,6 +127,11 @@ class H(http.server.BaseHTTPRequestHandler):
         m = re.match(r"^/(d|a)/([^/]+)(/.*)?$", path)
         with Locked() as st:
             if m.group(1) == "a":
+                # A switched address served a little late (stage 3b, run 221de7a7): the next
+                # `alias_lag` reads of an address answer 404 DEPLOYMENT_NOT_FOUND.
+                if st.get("alias_lag", 0) > 0:
+                    st["alias_lag"] -= 1
+                    return self.answer(404, text="The deployment could not be found on Vercel.\n\nDEPLOYMENT_NOT_FOUND")
                 did = st["aliases"].get(m.group(2))
             else:
                 did = m.group(2)
