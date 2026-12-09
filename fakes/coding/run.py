@@ -82,10 +82,21 @@ COMPOSE = '''{"services": {
  "volumes": {"data": {}}}
 '''
 COMPOSE_CMD = 'docker compose -p "$NAME" -f compose.yaml -f "$BDD_COMPOSE_OVERRIDE"'
-REPORT = r'''import json, os, sys, urllib.request
+REPORT = r'''import json, os, subprocess, sys, urllib.request
 base, out = os.environ["BASE_URL"], os.environ["PLAYWRIGHT_JSON_OUTPUT_FILE"]
 here = os.path.dirname(os.path.abspath(__file__))
 case = json.load(open(os.path.join(here, "case.json"))) if os.path.isfile(os.path.join(here, "case.json")) else {}
+def reset():
+    """This fake's own arrange step before each test (one way a test may set up its data): the
+    app's reset of the copy under test, from app.cwd, with the environment the gates gave;
+    nothing when NAME is not set. Its failure is the test's."""
+    if "NAME" not in os.environ:
+        return None
+    if case.get("break_reset"):
+        open(os.path.join(here, "..", "ops", ".broken"), "w").close()
+    p = subprocess.run(["bash", "-euo", "pipefail", "ops/reset.sh"], cwd=os.path.dirname(here),
+                       capture_output=True, text=True)
+    return None if p.returncode == 0 else f"Error: Command failed: bash ops/reset.sh\n{p.stderr[-200:]}"
 def spec(title, error=None):
     res = [] if "--list" in sys.argv else [{"duration": 10, "errors": [{"message": error}] if error else []}]
     return {"title": title, "file": "home.spec.js", "line": 1 + len(title) % 7, "tags": [],
@@ -94,15 +105,16 @@ specs = []
 if "--list" in sys.argv:
     specs.append(spec("the home page shows the feature @R1.a"))
 else:
+    err = reset()
     try:
         body = urllib.request.urlopen(base + "/", timeout=5).read().decode()
-        err = None if "feature-built" in body else (
-            "Error: expect(locator).toContainText(expected)\nExpected substring: \"feature-built\"\nReceived string: " + json.dumps(body[:80]))
+        err = err or (None if "feature-built" in body else (
+            "Error: expect(locator).toContainText(expected)\nExpected substring: \"feature-built\"\nReceived string: " + json.dumps(body[:80])))
     except OSError as e:
-        err = f"Error: page.goto: net::ERR_CONNECTION_REFUSED at {base}/ ({e})"
+        err = err or f"Error: page.goto: net::ERR_CONNECTION_REFUSED at {base}/ ({e})"
     specs.append(spec("the home page shows the feature @R1.a", err))
 for t in case.get("tests", []):
-    specs.append(spec(t["title"], None if "--list" in sys.argv else t.get("error")))
+    specs.append(spec(t["title"], None if "--list" in sys.argv else (reset() or t.get("error"))))
 if case.get("break") and "--list" not in sys.argv:
     urllib.request.urlopen(base + "/__fake/break", timeout=5).read()
 json.dump({"suites": [{"title": "home.spec.js", "file": "home.spec.js", "specs": specs, "suites": []}],
@@ -128,8 +140,12 @@ def mk(name):
     write(f"{d}/ops/build.sh", f"#!/usr/bin/env bash\n{COMPOSE_CMD} build\n")
     write(f"{d}/ops/start.sh", f"#!/usr/bin/env bash\n{COMPOSE_CMD} up -d\n")
     write(f"{d}/ops/stop.sh", f"#!/usr/bin/env bash\n{COMPOSE_CMD} down -v\n")
-    for c in ("reset", "dirty", "fingerprint"):
+    for c in ("dirty", "fingerprint"):
         write(f"{d}/ops/{c}.sh", f"#!/usr/bin/env bash\n{COMPOSE_CMD} exec -T db {c}\n")
+    # The tests' own reset breaks it (case.json break_reset) by leaving ops/.broken: the gates'
+    # reset before passes, the one the test runs fails.
+    write(f"{d}/ops/reset.sh", f"#!/usr/bin/env bash\n[ ! -e ops/.broken ] || {{ echo 'reset: broken' >&2; exit 5; }}\n"
+                               f"{COMPOSE_CMD} exec -T db reset\n")
     write(f"{d}/docs/foundation.json", '{"version": 1}\n')
     write(f"{d}/docs/requirements/home.yaml", "rules:\n  - id: R1\n    examples:\n      - id: R1.a\n      - id: R1.b\n")
     write(f"{d}/tests/run.sh", '#!/usr/bin/env bash\npython3 "$(dirname "${BASH_SOURCE[0]}")/report.py" "$@"\n')
@@ -151,11 +167,19 @@ print("\\n".join(problems) if problems else "red: pass")
 ''').out.rstrip("\n")
 
 
-def resets():
+def reset_calls():
     try:
-        return sum(1 for c in jload(DS)["calls"] if c[:1] == ["compose"] and c[-3:] == ["-T", "db", "reset"])
+        return [c for c in jload(DS)["calls"] if c[:1] == ["compose"] and c[-3:] == ["-T", "db", "reset"]]
     except (OSError, ValueError, KeyError):
-        return 0
+        return []
+
+
+def resets():
+    return len(reset_calls())
+
+
+def project_of(call):
+    return call[call.index("-p") + 1] if "-p" in call[:-1] else None
 
 
 T1 = "the home page shows the feature @R1.a"
@@ -164,10 +188,22 @@ T1 = "the home page shows the feature @R1.a"
 d = mk("good")
 r0 = resets()
 out = red(d, T1)
-if out == "red: pass" and resets() > r0 and left() == "empty" and records() == 0:
-    ok("a working foundation: the new test fails on a check against the real app (web and db up, reset); nothing is left")
+two = reset_calls()[r0:]
+if (out == "red: pass" and len(two) == 2 and len({project_of(c) for c in two}) == 1
+        and str(project_of(two[0])).startswith("bdd-gate") and left() == "empty" and records() == 0):
+    ok("a working foundation: the new test fails on a check against the real app (web and db up, reset by the "
+       "gates and again by the test's own setup, on the gates' copy); nothing is left")
 else:
-    fail(f"red on the working foundation: {out}; left {left()}, records {records()}")
+    fail(f"red on the working foundation: {out}; resets {two}; left {left()}, records {records()}")
+d = mk("badtestreset")
+write(f"{d}/tests/case.json", '{"break_reset": true}\n')
+g(d, "add", "-A")
+g(d, "commit", "-qm", "the test's own reset fails")
+out = red(d, T1)
+if f"'{T1}' fails on its own code" in out and "red: pass" not in out and left() == "empty":
+    ok("a test whose own reset fails fails on its own code: never judged red")
+else:
+    fail(f"the test's own reset fails: {out}; left {left()}")
 
 # 2. A product with services never meets a blank page: each failure of its app fails red, by name.
 d = mk("nostart")

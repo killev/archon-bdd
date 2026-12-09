@@ -16,6 +16,8 @@ them; its source is not to be read: what it checks is here.
   start a server of their own (no `webServer`): the gates start the app as
   `docs/architecture/app.yaml` says, on a free port, and set `BASE_URL`.
 - One browser: Chromium, at the window size `docs/architecture/tests.yaml` names.
+- What the runner writes (`tests/test-results/`, a report folder) is listed in `.gitignore` by
+  the commit that adds `tests/run.sh`.
 
 ## Each test
 

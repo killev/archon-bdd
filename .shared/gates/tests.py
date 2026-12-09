@@ -53,7 +53,9 @@ The features are docs/requirements/*.yaml but the question catalogues
 (*questions.yaml). Features whose file says `status: deferred` are not built yet: their
 examples wait. A feature without its own `budget` has the one
 docs/architecture/tests.yaml gives (else <pack>/.shared/gates/settings.yaml's). Before each run
-of the tests, the app's `reset` (docs/architecture/app.yaml) puts its data back.
+of the tests, the app's `reset` (docs/architecture/app.yaml) puts its data back; tests/run.sh
+is given the copy under test (serve.App.test_values), so each test can set up the data it
+needs in that copy (tests-format.md).
 
 Usage: tests.py static|red|reference|final|history   (run from the repository root)
 Prints what fails, one line each, and exits 1 when anything does.
@@ -183,14 +185,18 @@ def browser_examples(root):
     return out
 
 
-def playwright(args, cwd=None, base_url=None):
-    """Run tests/run.sh with a JSON report against `base_url`: the report, the seconds."""
+def playwright(args, cwd=None, base_url=None, app=None):
+    """Run tests/run.sh with a JSON report against `base_url`: the report, the seconds. With
+    `app` (the copy under test, behind `base_url` or a proxy to it), also that copy's values
+    (serve.App.test_values), so each test can set up the data it needs in that copy."""
     report_dir = safe.make("gate-report")
     out = os.path.join(report_dir, "report.json")
     # BASE_URL is always given: a listing (--list) gets an address nothing answers, so a runner
     # that reads it is not refused for discovery (tests-format.md, Layout).
     values = {"PLAYWRIGHT_JSON_OUTPUT_FILE": out, "PLAYWRIGHT_JSON_OUTPUT_NAME": out,
               "BASE_URL": base_url or "http://127.0.0.1:9"}
+    if app is not None:
+        values.update(app.test_values())
     here = cwd or os.getcwd()
     t = time.time()
     try:
@@ -444,7 +450,7 @@ def red(problems, only, label="red", root="."):
             if unwell:
                 unwell = f"before the tests: {unwell}"
             else:
-                rep, _ = playwright([], cwd=root, base_url=url)
+                rep, _ = playwright([], cwd=root, base_url=url, app=app)
                 unwell = app.health(since=before) if app is not None else None
     except AppFailure as e:
         problems.append(f"{label}: the app failed at its {e.phase}, so no test is judged red on it: {e.why}"); return
@@ -592,7 +598,7 @@ def final(problems):
                 app.reset()
             except (RuntimeError, subprocess.TimeoutExpired) as e:
                 problems.append(f"final: the app's reset (the seed) failed: {e}"); return
-            rep, took = playwright([], base_url=proxy.url)
+            rep, took = playwright([], base_url=proxy.url, app=app)
             tests = tests_of(rep)
             why = runner_failure(rep)
             if why and tests and not rep.get("errors"):

@@ -142,18 +142,29 @@ http.createServer((req, res) => {
 }).listen(8000, '0.0.0.0');
 """
 
-REPORT_PY = r'''import json, os, sys, urllib.request
+REPORT_PY = r'''import json, os, subprocess, sys, urllib.request
 base, out = os.environ["BASE_URL"], os.environ["PLAYWRIGHT_JSON_OUTPUT_FILE"]
+here = os.path.dirname(os.path.abspath(__file__))
 title = "the home page greets the world @R1.a"
 res = []
 status = "expected"
+def own_reset():
+    """The test's own arrange step, on the copy under test (the gates give its NAME,
+    COMPOSE_FILE and BDD_COMPOSE_OVERRIDE, through the proxy too), real Docker. In this fake the
+    copy is always given: a run without NAME is an error, so a gate that forgot it shows."""
+    if "NAME" not in os.environ:
+        return "Error: the copy under test was not given (no NAME)"
+    p = subprocess.run(["bash", "-euo", "pipefail", "ops/reset.sh"], cwd=os.path.dirname(here),
+                       capture_output=True, text=True)
+    return None if p.returncode == 0 else f"Error: Command failed: bash ops/reset.sh\n{p.stderr[-200:]}"
 if "--list" not in sys.argv:
+    err = own_reset()
     try:
         body = urllib.request.urlopen(base + "/", timeout=10).read().decode()
-        err = None if "hello world" in body else (
-            "Error: expect(received).toContain(expected)\nExpected substring: \"hello world\"\nReceived string: " + json.dumps(body[:80]))
+        err = err or (None if "hello world" in body else (
+            "Error: expect(received).toContain(expected)\nExpected substring: \"hello world\"\nReceived string: " + json.dumps(body[:80])))
     except OSError as e:
-        err = f"Error: page.goto: net::ERR_CONNECTION_REFUSED ({e})"
+        err = err or f"Error: page.goto: net::ERR_CONNECTION_REFUSED ({e})"
     status = "unexpected" if err else "expected"
     res = [{"duration": 20, "errors": [{"message": err}] if err else []}]
 json.dump({"suites": [{"title": "home.spec.js", "file": "home.spec.js", "suites": [],
@@ -273,7 +284,8 @@ def make_product(d):
     write(os.path.join(d, "ops/build.sh"), f"#!/usr/bin/env bash\n{COMPOSE_CALL} build --quiet\n")
     write(os.path.join(d, "ops/start.sh"), f"#!/usr/bin/env bash\n{COMPOSE_CALL} up -d --no-build\n")
     write(os.path.join(d, "ops/stop.sh"), f"#!/usr/bin/env bash\n{COMPOSE_CALL} down -v --timeout 5\n")
-    write(os.path.join(d, "ops/reset.sh"), '#!/usr/bin/env bash\necho "nothing to reset"\n')
+    write(os.path.join(d, "ops/reset.sh"), '#!/usr/bin/env bash\n'
+          'docker compose -p "$NAME" -f "$COMPOSE_FILE" -f "$BDD_COMPOSE_OVERRIDE" exec -T web true\n')
     write(os.path.join(d, "docs/requirements/home.yaml"), "rules:\n  - id: R1\n    examples:\n      - id: R1.a\n")
     write(os.path.join(d, "tests/run.sh"), '#!/usr/bin/env bash\npython3 "$(dirname "${BASH_SOURCE[0]}")/report.py" "$@"\n')
     write(os.path.join(d, "tests/report.py"), REPORT_PY)

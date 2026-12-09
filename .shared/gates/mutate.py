@@ -294,14 +294,15 @@ def check(d, problems, bad=None):
     return (good_patches, good_ranges) if bad is not None else (patches, ranges)
 
 
-def run_tests(url, examples, first_failure=True):
+def run_tests(url, examples, first_failure=True, app=None):
     """The tests of `examples` at `url`: (verdict, detail, {example: passed}). Killed when a
-    test fails on a check; survived only when every example had a test that ran and passed."""
+    test fails on a check; survived only when every example had a test that ran and passed.
+    `app`, the copy behind `url`: its values go to the tests (T.playwright)."""
     _, each = T.default_budget()
     args = ["--grep", T.grep_for(set(examples)), f"--timeout={int(each * 1000)}"]
     if first_failure:
         args.append("--max-failures=1")
-    rep, took = T.playwright(args, base_url=url)
+    rep, took = T.playwright(args, base_url=url, app=app)
     res = T.tests_of(rep)
     passed = {x: bool([t for t in res if x in t["tags"]]) and all(t["status"] == "expected" for t in res if x in t["tags"])
               for x in examples}
@@ -317,16 +318,17 @@ def run_tests(url, examples, first_failure=True):
         return "survived", f"{len(res)} tests passed in {took:.0f} s", passed
     odd = next(t for t in res if t["status"] != "expected")
     if first_failure:  # the first failure was the harness's: a later test may still fail on a check
-        return run_tests(url, examples, first_failure=False)
+        return run_tests(url, examples, first_failure=False, app=app)
     return "not judged", f"'{odd['title']}' {odd['status']}: {odd['error'][:200]}", passed
 
 
-def baseline(url, examples):
+def baseline(url, examples, app=None):
     """The tests of `examples` on the code with no mutant on: {example: passed}. A stage that
     cannot run when they do not run there at all (no browser, an error of the whole run) or
     when none of the examples passes: no mutant could be judged."""
     _, each = T.default_budget()
-    rep, _ = T.playwright(["--grep", T.grep_for(set(examples)), f"--timeout={int(each * 1000)}"], base_url=url)
+    rep, _ = T.playwright(["--grep", T.grep_for(set(examples)), f"--timeout={int(each * 1000)}"], base_url=url,
+                          app=app)
     res = T.tests_of(rep)
     why = T.runner_failure(rep)
     if why:
@@ -396,7 +398,7 @@ def patches_run(d, only, problems):
     try:
         with serve.App(entry) as app:  # the tests once on the code as it is
             app.reset()
-            base = baseline(app.url, sorted({m["breaks"] for m in chosen}))
+            base = baseline(app.url, sorted({m["breaks"] for m in chosen}), app=app)
     except (RuntimeError, FileNotFoundError, subprocess.TimeoutExpired) as e:
         raise Stage(f"the app does not start from the committed code: {e}")
     finally:
@@ -423,7 +425,7 @@ def patches_run(d, only, problems):
                         if app.docker_services:  # the running image is the patched tree's (checked at start)
                             entry_out["built_from"] = app.revision
                         app.reset()
-                        verdict, detail, _ = run_tests(app.url, [m["breaks"]])
+                        verdict, detail, _ = run_tests(app.url, [m["breaks"]], app=app)
                     except (RuntimeError, FileNotFoundError, subprocess.TimeoutExpired) as e:
                         verdict, detail = "does not start", str(e)[-300:]
             finally:
@@ -575,7 +577,7 @@ def logic_run(d, only, problems):
             switch(None)
             app.reset()
             switch(m["id"])
-            verdict, detail, _ = run_tests(proxy.url, m["examples"])
+            verdict, detail, _ = run_tests(proxy.url, m["examples"], app=app)
             return verdict, detail, hit(m["id"])
         except (RuntimeError, FileNotFoundError, subprocess.TimeoutExpired) as e:
             return "does not start", str(e)[-300:], None  # no run of its tests: no hit either way
@@ -629,7 +631,7 @@ def logic_run(d, only, problems):
         time.sleep(1)
         app.reset()
         every = sorted({x for m in found for x in m["examples"]})
-        base = baseline(proxy.url, every)
+        base = baseline(proxy.url, every, app=app)
         time.sleep(1.5)  # the last coverage the pages and the server send
         loaded = bool(ids_in(r"active\.loaded-([0-9a-z]+)"))
         statics, covs = ids_in(r"active\.static-([0-9a-z]+)"), ids_in(r"active\.cov-([0-9a-z]+)")
@@ -674,7 +676,7 @@ def logic_run(d, only, problems):
                     app.reset()  # with no mutant on: the data as the tests expect it
                     hits_clear()
                     switch(m["id"])
-                    verdict, detail, _ = run_tests(proxy.url, m["examples"])
+                    verdict, detail, _ = run_tests(proxy.url, m["examples"], app=app)
                     ran_it = hit(m["id"])
                 except (RuntimeError, subprocess.TimeoutExpired) as e:
                     verdict, detail = "not judged", f"the data could not be reset: {e}"[:300]
@@ -710,10 +712,10 @@ def logic_run(d, only, problems):
             if app is None:
                 up()
             app.reset()
-            if run_tests(proxy.url, every, first_failure=False)[0] != "survived":
+            if run_tests(proxy.url, every, first_failure=False, app=app)[0] != "survived":
                 down(); up()
                 app.reset()
-                if run_tests(proxy.url, every, first_failure=False)[0] != "survived":
+                if run_tests(proxy.url, every, first_failure=False, app=app)[0] != "survived":
                     raise Stage("with no mutant on, the tests no longer pass after the mutants ran, even in a fresh "
                                 "start: a mutant's state was carried over, so this run's verdicts are not trusted")
                 for mid in [f"L{x}" for x in switched]:
@@ -782,7 +784,7 @@ def ready():
     try:
         with serve.App(entry) as app:
             app.reset()
-            baseline(app.url, sorted(tested))
+            baseline(app.url, sorted(tested), app=app)
     except Stage as e:
         return {"run": False, "why": f"the baseline does not pass, so no mutant could be judged: {e}"}
     except (RuntimeError, FileNotFoundError, subprocess.TimeoutExpired) as e:

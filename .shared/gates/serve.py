@@ -36,7 +36,8 @@ this very tree (one a build skipped, one of another run) is refused, never teste
 
 Usage: serve.py app|reference       start it, print its address, run until Ctrl+C
        serve.py test [args...]      start the app, run the UI tests against it
-                                    (tests/run.sh with BASE_URL set)
+                                    (tests/run.sh with BASE_URL set, and the copy
+                                    under test: App.test_values)
        (run from the repository root)
 As a module: App, Blank, Proxy, free_port, spec.
 """
@@ -231,6 +232,15 @@ class App:
                 raise RuntimeError(str(e))
         elif self.entry.get("reset"):
             self._run("reset")
+
+    def test_values(self):
+        """What tests/run.sh is given besides BASE_URL: the copy under test, as its own commands
+        get it (a Compose project: NAME, COMPOSE_PROJECT_NAME, COMPOSE_FILE, BDD_COMPOSE_OVERRIDE;
+        else PORT, NAME, COMPOSE_PROJECT_NAME), so each test can set up the data it needs in that
+        copy (tests-format.md). Nothing before it starts; never the keys the caller added (the
+        mutation step's switch stays out of the tests' runner)."""
+        v = self.stack.values("reset") if self.stack is not None else self._values("reset")
+        return {k: x for k, x in v.items() if k not in self.extra}
 
     @property
     def v2(self):
@@ -766,7 +776,7 @@ def main():
         with App(entry) as a:
             a.reset()
             try:
-                p = run.Command(["bash", "tests/run.sh"], ".", {"BASE_URL": a.url}, args=sys.argv[2:],
+                p = run.Command(["bash", "tests/run.sh"], ".", {"BASE_URL": a.url, **a.test_values()}, args=sys.argv[2:],
                                 label="tests/run.sh").run(timeout=3600)
             except run.Refused as e:
                 sys.exit(f"tests/run.sh was refused, not run: {e}")
