@@ -234,6 +234,22 @@ B = os.path.join(ROOT, "artifacts-b")
 os.makedirs(B)
 r = round_of("foundation", head1, reply([], [line("A1", "not met"), line("A2")]), artifacts=B)
 ok("a `not met` that names no finding is refused") if r[0] == "collect" and "not met and names no finding" in r[1] else bad(f"not met: {r}")
+r = round_of("foundation", head1, reply([finding("F1")], [line("A1", "not met", "F1, F9"), line("A2")]), artifacts=B)
+ok("a `not met` naming a finding the report does not hold is refused") if r[0] == "collect" and "not met and names no finding" in r[1] else bad(f"not met F9: {r}")
+# 7b. Stage 3a, run 87d91077: the reviewer named two findings for one line ("F1, F2"). That is a
+# backed `not met`; when the verify step drops one of the two, the line stands on the other.
+G = os.path.join(ROOT, "artifacts-twofindings")
+os.makedirs(G)
+r = round_of("foundation", head1, reply([finding("F1"), finding("F2")], [line("A1", "not met", "F1, F2"), line("A2")]),
+             artifacts=G, verify=json.dumps({"votes": [{"id": "F1", "repeated": False, "in_task": True, "saw": "it worked"},
+                                                       {"id": "F2", "repeated": True, "in_task": True, "saw": "same"}]}))
+if isinstance(r[0], str):
+    bad(f"two findings for one line: refused at {r[0]}: {r[1]}")
+else:
+    rep = json.load(open(r[2]["report_json"]))
+    l1 = {l["id"]: l for l in rep["review_ids"]}["A1"]
+    ok("a `not met` naming two findings is backed; verify dropping one leaves it not met on the other") \
+        if r[2]["verdict"] == "correct" and l1["state"] == "not met" and l1["finding"] == "F2" else bad(f"two findings: {r[2]['verdict']} {l1}")
 r = round_of("foundation", head1, reply([], [line("A1")]), artifacts=B)
 ok("a report that leaves an id of the order's review list out is refused") if r[0] == "collect" and "no line for A2" in r[1] else bad(f"missing id: {r}")
 r = round_of("foundation", head1, reply([], [], stopped="docker: no daemon"), artifacts=B)

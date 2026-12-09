@@ -14,7 +14,7 @@ Your reply is one JSON object, in the shape your answer format gives. Its parts:
   with the same id), `why`.
 - `review_ids`: one line for every id in the order's `review` list: `id`, `state` (`met`,
   `not met` or `not due`), `saw` (what you observed), `finding` (the id of the finding that shows
-  a `not met`; else empty).
+  a `not met`, or several ids separated by commas; else empty).
 - `elsewhere`: each check you could not run here: `check`, `who` (who can make it), `when`.
 - `notes`: what you saw that blocks nothing.
 - `stopped`: empty, unless the machine itself is broken (a tool the review needs will not start);

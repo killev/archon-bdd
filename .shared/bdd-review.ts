@@ -127,7 +127,7 @@ export function joinReports(parts: { prefix: string; report: Report }[], previou
     for (const f of report.findings) joined.findings.push({ ...f, id: known(f.id, prefix) });
     for (const a of report.answers) joined.answers.push({ ...a, finding: known(a.finding, prefix) });
     for (const line of report.review_ids) {
-      const own = { ...line, finding: line.finding === '' ? '' : known(line.finding, prefix) };
+      const own = { ...line, finding: findingIdsOf(line.finding).map(id => known(id, prefix)).join(', ') };
       const had = lines.get(line.id);
       // One line per id: a `not met` some part showed wins over a `met`, a `met` over a `not due`.
       const rank = (s: ReviewIdLine['state']): number => ['not due', 'met', 'not met'].indexOf(s);
@@ -146,10 +146,22 @@ export function joinReports(parts: { prefix: string; report: Report }[], previou
   return joined;
 }
 
-/** The design's one refusal: a `not met` line that names no finding of the report. */
+/** The finding ids a `review_ids` line names: one, or several separated by commas or spaces. */
+export function findingIdsOf(finding: string): string[] {
+  return finding.split(/[\s,;]+/).filter(id => id !== '');
+}
+
+/** The design's one refusal: a `not met` line that names no finding of the report, or names one
+ *  the report does not hold. A line may name several findings (`F1, F2`). */
 export function unbackedNotMet(report: Report): string[] {
   const ids = new Set(report.findings.map(f => f.id));
-  return report.review_ids.filter(line => line.state === 'not met' && !ids.has(line.finding)).map(line => line.id);
+  return report.review_ids
+    .filter(line => {
+      if (line.state !== 'not met') return false;
+      const named = findingIdsOf(line.finding);
+      return named.length === 0 || named.some(id => !ids.has(id));
+    })
+    .map(line => line.id);
 }
 
 /** Who is asked about a finding for a person: the ids it quotes decide (plan, "who is asked"). */
@@ -203,7 +215,12 @@ export function settle(args: {
   // beside a verdict the finding no longer holds: `met` when the failure did not repeat; `not
   // checked here` when it repeated outside the task, with the reason.
   const review_ids = report.review_ids.map((line): ReviewIdLine => {
-    const d = line.state === 'not met' ? dropped.find(x => x.id === line.finding) : undefined;
+    if (line.state !== 'not met') return line;
+    const named = findingIdsOf(line.finding);
+    const kept = named.filter(id => !dropped.some(x => x.id === id));
+    // The line stands while any finding it names stands; it follows only the last one dropped.
+    if (kept.length > 0) return kept.length === named.length ? line : { ...line, finding: kept.join(', ') };
+    const d = dropped.find(x => named.includes(x.id));
     if (!d) return line;
     return d.repeated
       ? { ...line, state: 'not checked here', finding: '', saw: `${line.saw} The verify step found ${d.id} outside the task: ${d.saw}` }
