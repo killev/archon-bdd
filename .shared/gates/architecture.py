@@ -102,7 +102,7 @@ def command_problem(value):
     try:
         run.as_argvs(value)
     except run.Refused as e:
-        return f"would be refused by the runner: {e}. Write it as a list of words, e.g. [bash, scripts/x.sh]"
+        return f"is not a command the runner reads: {e}. Write it as a list of words, e.g. [bash, scripts/x.sh]"
     return None
 
 

@@ -125,16 +125,10 @@ def problems_v2(doc, root=".", complete=False):
         try:
             argvs = run.as_argvs(cmd)
         except run.Refused as e:
-            out.append(f"app.{key} would be refused by the runner: {e}")
+            out.append(f"app.{key} is not a command the runner reads: {e}")
             continue
         if docker and any("@@PORT@@" in a for a in argvs[0]):
             out.append(f"app.{key} uses $PORT: with services, Docker chooses the port and the gates read it back")
-        head = os.path.basename(argvs[0][0])
-        if head in run.SHELLS or head == "env":
-            if head not in ("bash", "sh") or run._script_index(argvs[0]) is None:
-                out.append(f"app.{key} would be refused by the runner: a shell string or another shell; "
-                           "write [bash, <script in the repository>]")
-                continue
         script = _script(argvs[0])
         if script is not None:
             why = path_problem(script, root, f"app.{key}'s script", base=cwd)

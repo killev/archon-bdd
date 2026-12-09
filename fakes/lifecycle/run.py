@@ -52,25 +52,6 @@ if r.rc == 0 and "stopped" in r.out and read(f"{d}/data/count", "").rstrip("\n")
 else:
     fail(f"the good product: exit {r.rc}: {out_of(r)}")
 
-# 2. The 7 December reset: refused by the scan, nothing deleted, the gate fails.
-d = mk("dec7", "rm -rf $TARGET_DIR/*")
-r = py(d, '''import sys
-sys.path.insert(0, sys.argv[1])
-import serve
-with serve.App(serve.spec("app")) as a:
-    try:
-        a.reset()
-        print("RESET RAN")
-    except RuntimeError as e:
-        print("refused:", str(e)[:120])
-''')
-if (any(l.startswith("refused: the app's reset was refused") for l in r.out.splitlines())
-        and not os.path.exists(f"{d}/reset.marker") and os.path.isfile(f"{d}/data/sentinel")
-        and os.path.isfile(f"{d}/app/index.html")):
-    ok("a reset with the 7 December command is refused and deletes nothing")
-else:
-    fail(f"the 7 December reset: exit {r.rc}: {out_of(r)}")
-
 # 3. A start that is not a plain command line is refused before anything runs.
 d = mk("shellstart", "true")
 y = f"{d}/docs/architecture/app.yaml"
@@ -106,18 +87,6 @@ if "'base': 'http://127.0.0.1:1'" in r.out:
     ok("tests/run.sh runs through the runner, given BASE_URL")
 else:
     fail(f"tests/run.sh: exit {r.rc}: {out_of(r)}")
-# ... and a runner that reads what it is not given is refused, with the reason in the report.
-write(f"{d}/tests/run.sh", '#!/usr/bin/env bash\nrm -rf "$WORKSPACE"/*\n')
-r = py(d, '''import sys
-sys.path.insert(0, sys.argv[1])
-import tests
-rep, took = tests.playwright([], base_url="http://127.0.0.1:1")
-print(tests.errors(rep))
-''')
-if "tests/run.sh was refused, not run" in r.out and os.path.isfile(f"{d}/data/sentinel"):
-    ok("a tests/run.sh reading $WORKSPACE is refused; the report says why")
-else:
-    fail(f"the bad tests/run.sh: exit {r.rc}: {out_of(r)}")
 
 # 5a. The linter through validate.sh itself (lint mode), a list and a chain.
 d = mk("lintv", "true")

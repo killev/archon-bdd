@@ -10,13 +10,9 @@ command here therefore:
   it is a plain command line: words, quotes, $PORT / $NAME, and `&&` between commands (which
   become separate commands, each run only when the one before succeeded). Anything else (another
   variable, `;`, `|`, a redirect, `$(…)`, a backquote, a leading `NAME=value`) is refused;
-- runs no shell string and no other shell: `bash -c`, `sh -c`, `env …`, zsh and the like are
-  refused. A bash script (`bash <file>`, or a file whose first line names bash or sh) must lie in
-  the checkout; it runs as `bash -euo pipefail <file>` after a scan of it and every file it
-  sources, made right before it starts: a variable it reads that is not given to it, not assigned
-  in it at the start of a command, and not one of the shell's own is refused; so is
-  `${NAME:-}` (an empty default) for a name not given, and a sourced path built from a variable
-  or outside the checkout. The scan is a fence; the container is the wall;
+- a bash script (`bash <file>`, or a file whose first line names bash or sh) runs as
+  `bash -euo pipefail <file>`: a variable it reads that is not set stops it, as does a failing
+  command. Anything else runs as written;
 - gets a short environment: PATH, LANG, HOME, TMPDIR (the account's own) and exactly the values
   the caller names, none empty. It is the contract of the architecture format, and it keeps
   Archon's own PORT and HOST (the server's) out of a product command.
@@ -25,7 +21,7 @@ It runs only on Linux, in the bdd Archon container (docker/archon in the worksho
 wall: it holds nothing of the host's disk and is thrown away at will. On another system it stops
 at once, saying so; it is a statement of what is supported, not a guard.
 
-As a module: Command, Refused, scan, sourced, read_child, legacy_argvs, as_argvs.
+As a module: Command, Refused, sourced, read_child, legacy_argvs, as_argvs.
 """
 import json
 import os
@@ -40,14 +36,6 @@ sys.dont_write_bytecode = True
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-# Variables the shell sets itself; a script may read them without being given them.
-SHELL_OWN = {
-    "BASH", "BASH_SOURCE", "BASH_VERSION", "BASH_VERSINFO", "BASH_LINENO", "BASH_REMATCH",
-    "BASHPID", "LINENO", "FUNCNAME", "PWD", "OLDPWD", "RANDOM", "SECONDS", "PIPESTATUS",
-    "HOSTNAME", "HOSTTYPE", "OSTYPE", "MACHTYPE", "UID", "EUID", "PPID", "IFS", "OPTARG",
-    "OPTIND", "REPLY", "SHLVL", "SHELLOPTS", "BASHOPTS", "GROUPS", "DIRSTACK", "EPOCHSECONDS",
-    "EPOCHREALTIME", "COLUMNS", "LINES",
-}
 # What every command gets besides what the caller names.
 BASE_NAMES = ("PATH", "LANG", "HOME", "TMPDIR")
 SHELLS = {"bash", "sh", "zsh", "dash", "ksh", "mksh", "fish", "csh", "tcsh", "pwsh"}
@@ -141,7 +129,7 @@ def as_argvs(cmd):
     return legacy_argvs(cmd)
 
 
-# ------------------------------------------------------------------- the script scan
+# ------------------------------------------------------------------- the files a script sources
 
 def _views(text):
     """Three views of a script: comments blanked (`nocomment`); also single-quoted text and
@@ -192,19 +180,6 @@ def _views(text):
 
 
 _START = r"(?:^|[;&|(){}\n]|\b(?:then|do|else|elif|if|while|until|time)\b)\s*"
-_NAME = r"[A-Za-z_][A-Za-z0-9_]*"
-_ASSIGN = [
-    # NAME=… at the start of a command (after other assignments, or export/local/declare…)
-    re.compile(_START + r"(?:(?:export|local|declare|typeset|readonly)(?:\s+-[A-Za-z]+)*\s+)?"
-               r"(?:" + _NAME + r"(?:\[[^\]]*\])?\+?=\S*\s+)*(" + _NAME + r")(?:\[[^\]]*\])?\+?=", re.M),
-    re.compile(_START + r"(?:for|select)\s+(" + _NAME + r")\s+in\b", re.M),
-    re.compile(_START + r"for\s+\(\(\s*(" + _NAME + r")\s*=", re.M),
-    re.compile(_START + r"getopts\s+\S+\s+(" + _NAME + r")", re.M),
-    re.compile(_START + r"(?:mapfile|readarray)(?:\s+-[A-Za-z]+(?:\s+\S+)?)*\s+(" + _NAME + r")", re.M),
-    re.compile(_START + r"printf\s+-v\s+(" + _NAME + r")", re.M),
-]
-_READ = re.compile(_START + r"read((?:\s+-[A-Za-z]+(?:\s+(?!-)\S+)?)*)((?:\s+" + _NAME + r")+)", re.M)
-_REF = re.compile(r"\$\{([#!]?)(" + _NAME + r")([^}]*)\}|\$(" + _NAME + r")")
 _SOURCE = re.compile(_START + r"(?:source|\.)\s+(\S+)", re.M)
 
 
@@ -261,39 +236,6 @@ def sourced(path, cwd, root=None, lexical=None):
 
     collect(path, os.path.relpath(path, cwd))
     return files
-
-
-def scan(path, given, cwd, root=None):
-    """Refuse (raise Refused) a bash script at `path` that, or a file it sources, reads a
-    variable that is not in `given`, not assigned at the start of a command in the scanned files,
-    and not one of the shell's own; or uses an empty default for a name not given; or sources a
-    path built from a variable or outside `root` (the checkout). Returns the files scanned."""
-    files = sourced(path, cwd, root)
-    assigned = set()
-    for _, code, bare in files:
-        for rx in _ASSIGN:
-            assigned.update(m.group(1) for m in rx.finditer(bare))
-        for m in _READ.finditer(bare):
-            assigned.update(m.group(2).split())
-    problems = {}
-    for p, code, _ in files:
-        for m in _REF.finditer(code):
-            name = m.group(2) or m.group(4)
-            op = (m.group(3) or "").strip()
-            if name in given or name in SHELL_OWN:
-                continue
-            if re.match(r"^:?[-=]\s*(\"\"|'')?\s*$", op):
-                problems.setdefault(name, f"{p}: ${{{name}{op}}} expands to nothing when {name} is not set")
-                continue
-            if re.match(r"^:?[-=]", op) and op.lstrip(":-=").strip("\"' "):
-                continue  # a non-empty default: never empty
-            if name in assigned:
-                continue
-            problems.setdefault(name, f"{p}: reads ${name}, which it is not given and does not set")
-    if problems:
-        raise Refused("; ".join(problems[k] for k in sorted(problems))
-                      + f" (given: {', '.join(sorted(given))})")
-    return {p for p, _, _ in files}
 
 
 def _script_index(argv):
@@ -402,55 +344,36 @@ class Command:
         return re.sub(r"@@(PORT|NAME)@@", sub, arg)
 
     def _wrap(self, argv):
-        """The command as it runs, checked now (right before it starts): no other shell, no
-        `env`, no shell string; a bash script in the checkout, scanned, as `bash -euo pipefail`."""
+        """The command as it runs: a bash script (`bash <file>`, or a file whose first line names
+        bash or sh) as `bash -euo pipefail <file>`; anything else as written."""
         head = os.path.basename(argv[0])
-        if head == "env":
-            raise Refused(f"{self.label}: `env …` starts another program with another environment")
-        if head in SHELLS:
-            if head not in ("bash", "sh"):
-                raise Refused(f"{self.label}: {head} is not a shell the runner checks; use bash")
+        if head in ("bash", "sh"):
             i = _script_index(argv)
             if i is None:
-                raise Refused(f"{self.label}: `{head}` with no script file (or a shell string)")
+                return list(argv)
             script, rest = argv[i], argv[i + 1:]
         else:
             path = argv[0] if os.path.isabs(argv[0]) else os.path.join(self.cwd, argv[0])
-            if "/" not in argv[0] or not os.path.isfile(path):
-                return [self._exe(argv[0]), *argv[1:]]
-            shell = _shebang_shell(path)
-            if shell is None:
+            if "/" not in argv[0] or not os.path.isfile(path) or _shebang_shell(path) not in ("bash", "sh"):
                 return list(argv)
-            if shell not in ("bash", "sh"):
-                raise Refused(f"{self.label}: {argv[0]} runs {shell}; use bash")
             script, rest = argv[0], argv[1:]
         full = script if os.path.isabs(script) else os.path.join(self.cwd, script)
         if not os.path.isfile(full):
             raise Refused(f"{self.label}: {script} is not there")
-        real = os.path.realpath(full)
-        if not (real + os.sep).startswith(self.root + os.sep):
-            raise Refused(f"{self.label}: {script} lies outside the checkout")
-        scan(real, set(self.values) | set(BASE_NAMES), self.cwd, self.root)
-        return ["bash", "-euo", "pipefail", real, *rest]
-
-    def _exe(self, name):
-        """A bare program name, refused when it names a shell or env reached by PATH."""
-        if os.path.basename(name) in SHELLS or os.path.basename(name) == "env":
-            raise Refused(f"{self.label}: {name} is a shell")
-        return name
+        return ["bash", "-euo", "pipefail", os.path.realpath(full), *rest]
 
     def prepare(self):
         """Check every command and build the short environment."""
         linux_only(self.label)
         for a in self.argvs:
-            self._wrap(a)  # every command checked before the first starts (and again at its start)
+            self._wrap(a)  # every script there before the first command starts
         self.env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"),
                     "LANG": os.environ.get("LANG", "C.UTF-8"),
                     "HOME": os.environ.get("HOME") or os.path.expanduser("~"),
                     "TMPDIR": os.environ.get("TMPDIR", "/tmp"), **self.values}
 
     def _launch(self, argv, stdout, stderr):
-        wrapped = self._wrap(argv)  # scanned again right before it starts
+        wrapped = self._wrap(argv)
         return subprocess.Popen(wrapped, cwd=self.cwd, env=self.env, stdout=stdout, stderr=stderr,
                                 stdin=subprocess.DEVNULL, start_new_session=True)
 

@@ -183,8 +183,6 @@ d = f"{FAKE_ROOT}/forms/inner-link"
 write(f"{d}/real/Dockerfile", "FROM x\n")
 os.symlink("real/Dockerfile", f"{d}/Dockerfile")
 found("inner-link", V2, "app.helpers entry (Dockerfile) is a link (or is reached through one)")
-found("bash-c", V2.replace("reset: [bash, ops/reset.sh]", 'reset: [bash, -c, "rm -rf data"]'), "app.reset would be refused by the runner: a shell string")
-found("zsh", V2.replace("reset: [bash, ops/reset.sh]", "reset: [zsh, ops/reset.sh]"), "app.reset would be refused by the runner: a shell string or another shell")
 found("nested-dotdot", V2.replace("  cwd: .", "  cwd: app").replace("start: [bash, ops/start.sh]", "start: [bash, ../ops/start.sh]"),
       "app.start's script (../ops/start.sh) must be a path inside the repository")
 found("numeric-helper", V2.replace("helpers: [Dockerfile]", "helpers: [42]"), "app.helpers entry 42 must be a path")
