@@ -94,7 +94,9 @@ function main(): void {
     if (evidence.code !== 0) stop(`no snapshot evidence for this head and base: ${String(evidence.doc.reason)}`);
     // validate.sh's mode for the claimed kind: a coding sprint's full validation is `all`.
     const mode = kind === 'foundation' ? 'foundation' : 'all';
-    const validation = spawnSync('bash', [join(packDir(), '.shared/gates/validate.sh'), mode, '--base', base], { encoding: 'utf8' });
+    // An explicit buffer: a full validation's output (npm, the launch check) can pass Node's 1 MiB
+    // default, which would read as a failed validation (rc2-review, item 4).
+    const validation = spawnSync('bash', [join(packDir(), '.shared/gates/validate.sh'), mode, '--base', base], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
     if (validation.status !== 0) {
       stop(`the full validation fails at ${head}:\n\n~~~~\n${redact((validation.stdout + validation.stderr).slice(-6000))}\n~~~~`);
     }

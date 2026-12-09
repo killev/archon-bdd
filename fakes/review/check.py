@@ -59,7 +59,11 @@ def write(repo, path, text):
     open(p, "w").write(text)
 
 
-def script(name, repo, at, artifacts, **inputs):
+def script(name, repo, at, artifacts, once="", **inputs):
+    return _twice(name, lambda: _script(name, repo, at, artifacts, **inputs), repo, artifacts, once)
+
+
+def _script(name, repo, at, artifacts, **inputs):
     env = {k: v for k, v in os.environ.items() if not k.startswith("INPUTS_")}
     env.update({f"INPUTS_{k.upper()}": v for k, v in inputs.items()})
     env["ARTIFACTS_DIR"] = artifacts
@@ -71,6 +75,40 @@ def script(name, repo, at, artifacts, **inputs):
     except (ValueError, IndexError):
         out = None
     return p.returncode, out, p.stderr.strip()
+
+
+def _fingerprint(cwd, artifacts):
+    """What a run of a script left: the checkout's head and status, and every artifact's content."""
+    import hashlib
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=cwd, capture_output=True, text=True).stdout.strip()
+    status = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=cwd, capture_output=True, text=True).stdout
+    files = {}
+    for root, _, names in os.walk(artifacts):
+        for n in names:
+            f = os.path.join(root, n)
+            try:
+                files[os.path.relpath(f, artifacts)] = hashlib.sha256(open(f, "rb").read()).hexdigest()
+            except OSError:
+                pass
+    return head, status, files
+
+
+def _twice(name, run_once, cwd, artifacts, once):
+    """E1, the twice rule (3a-analysis, change 4): a loop-body script run again with the same
+    inputs gives the same result and leaves the checkout and the artifacts as the first run did.
+    `once` names why a call is exempt (a second run is meant to differ); it is printed."""
+    rc, out, err = run_once()
+    if once:
+        print(f"once {name}: {once}")
+        return rc, out, err
+    before = _fingerprint(cwd, artifacts)
+    rc2, out2, err2 = run_once()
+    after = _fingerprint(cwd, artifacts)
+    if (rc2, out2) != (rc, out) or before != after:
+        changed = sorted(k for k in set(before[2]) | set(after[2]) if before[2].get(k) != after[2].get(k))
+        bad(f"twice {name}: a second run differs: exit {rc}->{rc2}; result same: {out == out2}; "
+            f"head/status same: {before[:2] == after[:2]}; artifacts changed: {changed[:6]} {err2[-200:]}")
+    return rc, out, err
 
 
 def finding(fid, who="writer", ids=None, where="ops/reset.sh:3"):
@@ -250,6 +288,16 @@ else:
     l1 = {l["id"]: l for l in rep["review_ids"]}["A1"]
     ok("a `not met` naming two findings is backed; verify dropping one leaves it not met on the other") \
         if r[2]["verdict"] == "correct" and l1["state"] == "not met" and l1["finding"] == "F2" else bad(f"two findings: {r[2]['verdict']} {l1}")
+# 7c. The ids are read by pattern: "F1 and F2" names both (3a-analysis, change 3).
+H = os.path.join(ROOT, "artifacts-prose")
+os.makedirs(H)
+r = round_of("foundation", head1, reply([finding("F1"), finding("F2")], [line("A1", "not met", "F1 and F2"), line("A2")]), artifacts=H)
+if isinstance(r[0], str):
+    bad(f"F1 and F2: refused at {r[0]}: {r[1]}")
+else:
+    l1 = {l["id"]: l for l in json.load(open(r[2]["report_json"]))["review_ids"]}["A1"]
+    ok("a `not met` naming \"F1 and F2\" is backed by both") if l1["state"] == "not met" and l1["finding"] in ("F1, F2", "F1 and F2") \
+        else bad(f"F1 and F2: {l1}")
 r = round_of("foundation", head1, reply([], [line("A1")]), artifacts=B)
 ok("a report that leaves an id of the order's review list out is refused") if r[0] == "collect" and "no line for A2" in r[1] else bad(f"missing id: {r}")
 r = round_of("foundation", head1, reply([], [], stopped="docker: no daemon"), artifacts=B)

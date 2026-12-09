@@ -146,9 +146,10 @@ export function joinReports(parts: { prefix: string; report: Report }[], previou
   return joined;
 }
 
-/** The finding ids a `review_ids` line names: one, or several separated by commas or spaces. */
+/** The finding ids a `review_ids` line names: every `F<n>` in it (`U-F<n>`/`B-F<n>` after the
+ *  sprint join), whatever joins them: "F1, F2", "F1 and F2", "F1; F2" (3a-analysis, change 3). */
 export function findingIdsOf(finding: string): string[] {
-  return finding.split(/[\s,;]+/).filter(id => id !== '');
+  return [...new Set(finding.match(/\b(?:[UB]-)?F\d+\b/g) ?? [])];
 }
 
 /** The design's one refusal: a `not met` line that names no finding of the report, or names one

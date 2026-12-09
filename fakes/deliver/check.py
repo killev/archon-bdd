@@ -70,7 +70,11 @@ def write(repo, path, text):
     open(p, "w").write(text)
 
 
-def script(name, cwd, artifacts, at=None, **inputs):
+def script(name, cwd, artifacts, at=None, once="", **inputs):
+    return _twice(name, lambda: _script(name, cwd, artifacts, at, **inputs), cwd, artifacts, once)
+
+
+def _script(name, cwd, artifacts, at=None, **inputs):
     env = {k: v for k, v in GITENV.items() if not k.startswith("INPUTS_")}
     env.update({f"INPUTS_{k.upper()}": v for k, v in inputs.items()})
     env["ARTIFACTS_DIR"] = artifacts
@@ -89,6 +93,40 @@ def script(name, cwd, artifacts, at=None, **inputs):
     except (ValueError, IndexError):
         out = None
     return p.returncode, out, p.stderr.strip()
+
+
+def _fingerprint(cwd, artifacts):
+    """What a run of a script left: the checkout's head and status, and every artifact's content."""
+    import hashlib
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=cwd, capture_output=True, text=True).stdout.strip()
+    status = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=cwd, capture_output=True, text=True).stdout
+    files = {}
+    for root, _, names in os.walk(artifacts):
+        for n in names:
+            f = os.path.join(root, n)
+            try:
+                files[os.path.relpath(f, artifacts)] = hashlib.sha256(open(f, "rb").read()).hexdigest()
+            except OSError:
+                pass
+    return head, status, files
+
+
+def _twice(name, run_once, cwd, artifacts, once):
+    """E1, the twice rule (3a-analysis, change 4): a loop-body script run again with the same
+    inputs gives the same result and leaves the checkout and the artifacts as the first run did.
+    `once` names why a call is exempt (a second run is meant to differ); it is printed."""
+    rc, out, err = run_once()
+    if once:
+        print(f"once {name}: {once}")
+        return rc, out, err
+    before = _fingerprint(cwd, artifacts)
+    rc2, out2, err2 = run_once()
+    after = _fingerprint(cwd, artifacts)
+    if (rc2, out2) != (rc, out) or before != after:
+        changed = sorted(k for k in set(before[2]) | set(after[2]) if before[2].get(k) != after[2].get(k))
+        bad(f"twice {name}: a second run differs: exit {rc}->{rc2}; result same: {out == out2}; "
+            f"head/status same: {before[:2] == after[:2]}; artifacts changed: {changed[:6]} {err2[-200:]}")
+    return rc, out, err
 
 
 def gate(repo, *args):

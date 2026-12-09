@@ -77,7 +77,33 @@ def py(repo, script, *args):
     return p.returncode, p.stdout.strip(), p.stderr.strip()
 
 
+def _state(cwd, artifacts):
+    """The checkout's head and status and every artifact's content: what a run left."""
+    import hashlib
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=cwd, capture_output=True, text=True).stdout.strip()
+    status = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=cwd, capture_output=True, text=True).stdout
+    files = {}
+    for root, _, names in os.walk(artifacts):
+        for n in names:
+            f = os.path.join(root, n)
+            files[os.path.relpath(f, artifacts)] = hashlib.sha256(open(f, "rb").read()).hexdigest()
+    return head, status, files
+
+
 def bun(name, cwd, artifacts, **inputs):
+    """A loop-body script, run twice (E1, the twice rule): the second run must give the same
+    result and leave the checkout and the artifacts as the first did."""
+    first = _bun(name, cwd, artifacts, **inputs)
+    before = _state(cwd, artifacts)
+    second = _bun(name, cwd, artifacts, **inputs)
+    after = _state(cwd, artifacts)
+    check(first[:2] == second[:2] and before == after,
+          f"twice {os.path.basename(name)}: a second run gives the same result and changes nothing",
+          f"{first[:2]} / {second[:2]}; state same: {before == after}")
+    return first
+
+
+def _bun(name, cwd, artifacts, **inputs):
     env = {k: v for k, v in GITENV.items() if not k.startswith("INPUTS_")}
     env.update({f"INPUTS_{k.upper()}": v for k, v in inputs.items()})
     env.update(ARTIFACTS_DIR=artifacts, WORKFLOW_ID="run-ship-1", PACK_DIR=PACK)
@@ -191,8 +217,12 @@ def tround(n, verdict, findings, replies=(), reviewed=True, gate=""):
     json.dump({"reviewed": reviewed, "not_reviewed_reason": "" if reviewed else "x", "findings": list(findings)}, open(RJ, "w"))
     json.dump({"replies": list(replies), "summary": "s"}, open(WJ, "w"))
     open(GT, "w").write(gate)
-    rc, out, err = py(repo, os.path.join(GATES, "tests_round.py"), "--round", str(n), "--verdict", verdict,
-                      "--features", "counter,history", "--review", RJ, "--replies", WJ, "--gate", GT)
+    args = [os.path.join(GATES, "tests_round.py"), "--round", str(n), "--verdict", verdict,
+            "--features", "counter,history", "--review", RJ, "--replies", WJ, "--gate", GT]
+    rc, out, err = py(repo, *args)
+    rc2, out2, _ = py(repo, *args)  # E1, the twice rule: the round's decision does not move
+    if (rc, out) != (rc2, out2):
+        check(False, f"twice tests_round.py round {n}", f"{out} / {out2}")
     return json.loads(out) if rc == 0 else {"error": err}
 
 
@@ -431,9 +461,6 @@ DELIVER = {
     "writer": {"answered": False, "answers": "", "changed": True, "conflicts": "[]", "machine": "[]", "unanswered": ""},
     "published": "ok",
     "validate": {"head": H40["2"], "output": "/a/r1/validation.txt", "reason": "", "verdict": "pass"},
-    "pr__prepare": {"base": "main", "body": None, "description": None, "existing": 5, "head": "sprint",
-                    "head_repo": {"host": "github.com", "path": "acme/shop"}, "repo": {"host": "github.com", "path": "acme/shop"},
-                    "summary": "s", "title": "Sprint"},
     "pr__publish": {"base": "main", "base_revision": H40["1"], "head": "sprint", "head_repo": {"host": "github.com", "path": "acme/shop"},
                     "head_revision": H40["2"], "is_draft": True, "maintainer_can_modify": None, "number": 5,
                     "repo": {"host": "github.com", "path": "acme/shop"}, "schemaVersion": 1, "state": "open", "url": PR},
@@ -568,10 +595,14 @@ state = {
             {"number": 11, "title": "Foundation", "labels": ["bdd-sprint", "bdd-foundation", "bdd-sprint-active"],
              "body": "<!-- bdd:sprint 3 @foundation -->\nThe skeleton."},
             {"number": 13, "title": "Sprint: cases", "state": "closed", "labels": ["bdd-sprint", "bdd-sprint-active"],
-             "body": "<!-- bdd:sprint 3 cases -->\nMerged."}]}],
+             "body": "<!-- bdd:sprint 3 cases -->\nMerged."},
+            {"number": 14, "title": "Sprint: about", "state": "closed", "labels": ["bdd-sprint", "bdd-sprint-blocked"],
+             "body": "<!-- bdd:sprint 3 about -->\nMerged on a later run.",
+             "comments": [{"id": 9001, "author": "bot", "body": "<!-- bdd:ship-stopped -->\n\n**bdd-sprint-ship stopped before its merge** (run `old`)."}]}]}],
     "items": [{"key": "issue-12", "projectKey": "acme/shop", "runs": ["ship-take", "ship-deliver"]},
-              {"key": "issue-11", "projectKey": "acme/shop", "runs": ["ship-cancel", "ship-noengine"]},
-              {"key": "issue-13", "projectKey": "acme/shop", "runs": ["ship-merged"]}],
+              {"key": "issue-11", "projectKey": "acme/shop", "runs": ["ship-cancel", "ship-noengine", "ship-long"]},
+              {"key": "issue-13", "projectKey": "acme/shop", "runs": ["ship-merged"]},
+              {"key": "issue-14", "projectKey": "acme/shop", "runs": ["ship-later"]}],
     "runs": {
         "ship-take": {"status": "running", "nodes": [
             {"nodeId": "take", "state": "failed", "error": TAKE_ERR},
@@ -582,6 +613,11 @@ state = {
             {"nodeId": "deliver__round", "state": "failed", "error": "bdd-deliver round: technical stop: machine: docker daemon not reachable"}]},
         "ship-cancel": {"status": "running", "nodes": [{"nodeId": "take", "state": "completed"}]},
         "ship-noengine": {"missing": True},
+        "ship-long": {"status": "running", "nodes": [
+            {"nodeId": "labels", "state": "failed", "error": "an earlier attempt of this very node"},
+            {"nodeId": "deliver__rounds.validate", "state": "failed",
+             "error": "\n".join([f"npm noise line {i}" for i in range(40)] + ["== a gate fails: launch local: the web service never answered"])}]},
+        "ship-later": {"status": "completed", "nodes": [{"nodeId": "merge", "state": "completed"}]},
     },
 }
 SPATH = os.path.join(LB, "state.json")
@@ -630,6 +666,18 @@ check(r.rc == 0 and len(found) == 1 and "could not be read" in found[0] and "arc
 r = labels("ship-merged", "coding")
 found, labs = comment(13)
 check(r.rc == 0 and not found and "bdd-sprint-blocked" not in labs, "a merged sprint: no stop comment, not blocked", (r.rc, r.err, found, labs))
+r = labels("ship-long", "foundation")
+found, labs = comment(11)
+check(r.rc == 0 and len(found) == 1 and "launch local: the web service never answered" in found[0]
+      and "npm noise line 0" not in found[0] and "earlier attempt of this very node" not in found[0],
+      "a long error: the comment keeps its last lines (where a bash step's reason is), and this node itself is left out",
+      (r.rc, r.err, found))
+r = labels("ship-later", "coding")
+found, labs = comment(14)
+check(r.rc == 0 and len(found) == 1 and "went on and the sprint is closed" in found[0] and "stopped before its merge" not in found[0]
+      and "bdd-sprint-blocked" not in labs,
+      "a sprint closed by a later run: the old stop comment is overwritten with one line, and it is not blocked",
+      (r.rc, r.err, found, labs))
 for name in ("bdd-foundation-ship", "bdd-sprint-ship"):
     wf = yaml.safe_load(open(os.path.join(PACK, name, f"{name}.yaml")))
     last = wf["nodes"][-1]
