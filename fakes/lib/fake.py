@@ -22,15 +22,10 @@ BUN = os.environ.get("BDD_BUN") or "bun"
 
 
 def pinned_archon(version="0.18.0"):
-    """The pinned Archon binary: the workshop's (bin/archon downloads it), or inside the bdd Archon
-    container the image's own /usr/local/bin/archon. The path is returned even when absent, for
-    the caller's message."""
-    w = os.path.join(os.environ.get("FAKE_WORKSHOP", ""), ".archon-home", "bin", f"archon-{version}")
-    if os.access(w, os.X_OK):
-        return w
-    if os.environ.get("BDD_CONTAINER_WALL") == "1" and os.access("/usr/local/bin/archon", os.X_OK):
-        return "/usr/local/bin/archon"
-    return w
+    """The Archon the bdd Archon image pins: the `archon` on PATH (the version is the image's).
+    The name is returned even when absent, for the caller's message."""
+    import shutil
+    return shutil.which("archon") or "/usr/local/bin/archon"
 
 _fails = 0
 

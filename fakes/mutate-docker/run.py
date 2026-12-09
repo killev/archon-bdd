@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 """The mutation step (mutate.py) with real Docker, on a product whose web service runs in Docker.
 
-Runs without fakes/run's outer wall (named in its OWN_WALL): the real Docker daemon cannot be
-reached from inside the wall. The product runs node:22-alpine, through run.py's own sandbox, on
-Docker Desktop's daemon (no disposable daemon yet, plan question 4.10):
+Runs in the bdd Archon container, on its own Docker daemon. The product runs node:22-alpine:
   - a patch mutant: the image is built again from the patched tree (its own key, which the
     running app answers), the mutant's text reaches the page, its test fails on a check: killed;
   - a logic mutant planted by a stand-in for the Stryker instrumenter (in this run's own home:
@@ -16,8 +14,7 @@ Docker Desktop's daemon (no disposable daemon yet, plan question 4.10):
     its container) report apart; the control folder cannot be written from a container, the
     out folder can.
 It touches only Docker projects it creates (bdd-gate-*, recorded in $FAKE_ROOT) and one image of
-its own name; it checks afterwards that every Docker object that was there before is still there
-(the image it may pull aside) and that nothing of its own is left.
+its own name; it checks afterwards that nothing of its own is left.
 """
 import json
 import os
@@ -339,7 +336,6 @@ def main():
         STALE.update(ours_set(dk))
         if STALE:
             print(f"     note: left on the daemon by another run before this one, not touched: {' '.join(sorted(STALE))}")
-        before = docker_all(dk)
 
         d = os.path.join(ROOT, "product")
         make_product(d)
@@ -436,13 +432,7 @@ def main():
             if got and dk.labels(got[0]).get("bdd.fake.stale") == token:
                 dk("image", "rm", "--no-prune", got[0]["Id"])  # this run's own image: its id, read back with its label
 
-        # Afterwards: every object that was there before is still there; nothing of ours left.
-        after = docker_all(dk)
-        missing = [f"{k}:{i[:19]}(project {before[k][i] or None})" for k in before for i in before[k] if i not in after[k]]
-        if not missing:
-            ok("every Docker object that was there before is still there")
-        else:
-            fail(f"Docker objects gone: {' '.join(missing)}")
+        # Afterwards: nothing of ours left.
         left = ours(dk)
         if left == "none" and not dk.inspect("image", [tag]):
             ok("nothing of this run is left on the daemon")

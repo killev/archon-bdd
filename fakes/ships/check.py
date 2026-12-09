@@ -35,7 +35,6 @@ import yaml
 ROOT = os.environ["FAKE_ROOT"]
 PACK = os.environ["PACK"]
 FAKES = os.environ["FAKES"]
-WORKSHOP = os.environ.get("FAKE_WORKSHOP", os.path.dirname(PACK))
 BUN = os.environ.get("BDD_BUN", "bun")
 if os.path.isdir(BUN):
     BUN = os.path.join(BUN, "bin", "bun") if os.path.isfile(os.path.join(BUN, "bin", "bun")) else os.path.join(BUN, "bun")

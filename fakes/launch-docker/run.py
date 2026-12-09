@@ -1,18 +1,14 @@
 #!/usr/bin/env python3
 """The launch check once on a hand-made two-service product with real Docker.
 
-Runs without fakes/run's outer wall (named in its OWN_WALL): the real Docker daemon cannot be
-reached from inside the wall. Docker Desktop's daemon is shared (no disposable daemon yet, plan
-question 4.10), so the checks go through run.py's own sandbox, and the fake touches only Docker
-projects it creates (bdd-launch-*, bdd-gate-*, recorded in $FAKE_ROOT) and a canary volume with
-a literal name. Afterwards it checks that every Docker object that was there before is still
-there, the canary is untouched, and nothing of its own is left. Tailscale: the real one when it
-runs here (its whole serve configuration must be the same before and after), else the check runs
-without it. Needs the image python:3.9-slim on the daemon; this fake pulls nothing.
+Runs in the bdd Archon container, on its own Docker daemon. It touches only Docker projects it
+creates (bdd-launch-*, bdd-gate-*, recorded in $FAKE_ROOT) and checks that nothing of its own is
+left. Tailscale: the real one when it runs here (its whole serve configuration must be the same
+before and after), else the check runs without it. Needs the image python:3.9-slim on the daemon;
+this fake pulls nothing.
 """
 import json
 import os
-import secrets
 import shutil
 import subprocess
 import sys
@@ -62,28 +58,6 @@ def ours_set(d):
             if p.startswith(("bdd-launch-", "bdd-gate-")):
                 left.add(f"{kind}:{p}")
     return left
-
-
-class Canary:
-    """A volume this run makes: its name and label carry this run's own token; it must not exist
-    before, and only the volume with exactly that name and label is removed."""
-
-    def __init__(self, d):
-        self.d, self.token = d, secrets.token_hex(6)
-        self.name = f"bdd-fake-launch-canary-{self.token}"
-
-    def mine(self):
-        v = self.d.inspect("volume", [self.name])
-        return bool(v) and self.d.labels(v[0]).get("bdd.fake.canary") == self.token
-
-    def make(self):
-        if self.d.inspect("volume", [self.name]):
-            raise SystemExit(f"{self.name} is there already: not this run's")
-        self.d("volume", "create", "--label", f"bdd.fake.canary={self.token}", self.name)
-
-    def remove(self):
-        if self.mine():
-            self.d("volume", "rm", self.name)
 
 
 APP_YAML = """version: 2
@@ -240,9 +214,6 @@ def main():
         STALE.update(ours_set(d))
         if STALE:
             print(f"     note: left on the daemon by another run before this one, not touched: {' '.join(sorted(STALE))}")
-        canary = Canary(d)
-        canary.make()
-        before = docker_all(d)
         use_ts = tailscale_running()
         ts_before = serve_status() if use_ts else None
         ts_flag = [] if use_ts else ["--no-tailscale"]
@@ -250,7 +221,7 @@ def main():
         product = os.path.join(ROOT, "product")
         make_product(product)
 
-        # 1. The whole launch check, real Docker, through run.py's own sandbox.
+        # 1. The whole launch check, real Docker.
         rc, out = python([os.path.join(G, "launch.py"), "local", *ts_flag], product)
         left = ours(d)
         if rc == 0 and "launch local: pass" in out and left == "none":
@@ -281,18 +252,6 @@ def main():
         else:
             fail(f"unclean stop (real): exit {rc}, ours: {left}: {out}")
 
-        # Afterwards: every object that was there before is still there; the canary untouched.
-        after = docker_all(d)
-        missing = [f"{k}:{i[:19]}" for k in before for i in before[k] if i not in after[k]]
-        if not missing:
-            ok("every Docker object that was there before is still there")
-        else:
-            fail(f"Docker objects gone: {' '.join(missing)}")
-        if canary.mine():
-            ok(f"the canary volume ({canary.name}) is untouched")
-        else:
-            fail("the canary volume is gone")
-        canary.remove()
         if use_ts:
             ts_after = serve_status()
             if ts_before == ts_after:

@@ -1,37 +1,23 @@
 #!/usr/bin/env python3
-"""Run one fake (a model-free test of the pack) behind a wall. The only way to run a fake.
+"""Run one fake (a model-free test of the pack). The only way to run a fake.
 
     fakes/run <scenario>        fakes/<scenario>/run.py
     fakes/run --list
     fakes/run --all             every scenario of --list, one after another, each once; a summary
 
-A scenario is a Python script (stdlib, plus fakes/lib/fake.py).
+A scenario is a Python script (stdlib, plus fakes/lib/fake.py). It runs in the bdd Archon
+container (docker/archon in the workshop), which is the wall; on another system fakes/run stops.
 
 Every run:
-- gets a disposable folder (FAKE_ROOT) holding the scenario's HOME, TMPDIR and the safe.py
-  records; nothing of the real home is its home;
-- an environment built from nothing: PATH, LANG, HOME, TMPDIR, FAKE_ROOT, PACK (the pack, to
-  read), FAKES, BDD_ALLOC_DIR, BDD_OUTER_SANDBOX_PROBE;
-- runs under a sandbox (macOS sandbox-exec) that allows writes only in FAKE_ROOT, denies reads
-  of the deploy credentials, ssh keys, the keychain and the tools' logins, the Docker socket,
-  and every outbound connection but this machine's own;
-- first proves that wall: from inside it, a write next to the scenario's folder, a read of the
-  credential canary and a connection to the Docker socket must all fail, or nothing runs;
-- runs exactly once: no retry here or anywhere below;
-- afterwards checks the canaries outside the wall are untouched, then deletes FAKE_ROOT.
-
-The scenarios in OWN_WALL (named here, not chosen by a scenario) test run.py's own sandbox (macOS
-does not apply a sandbox inside a sandbox): they run without the outer sandbox, still with the
-disposable home and the canary checks, and may only touch canaries.
-
-On Linux there is no sandbox-exec: fakes run only inside the bdd Archon container, which is the
-wall (BDD_CONTAINER_WALL=1 and the container's own marker, as run.py checks); every scenario runs
-there without an outer sandbox, still with the disposable home and the canary checks. On bare
-Linux nothing runs.
-Exit status: the scenario's, or 90 when the wall did not hold, 91 when a canary was touched.
+- gets a disposable folder (FAKE_ROOT) holding the scenario's HOME and TMPDIR, so a fake never
+  sees the server's /.archon or another fake's state;
+- a short environment: PATH, LANG, HOME, TMPDIR, FAKE_ROOT, FAKE_OUTSIDE (a folder in the root
+  for scenarios that need a path outside their own), PACK (the pack, to read), FAKES,
+  BDD_ADOPT_ROOT, BDD_ALLOC_DIR;
+- runs exactly once: no retry here or anywhere below; afterwards FAKE_ROOT is deleted.
+Exit status: the scenario's.
 """
 import os
-import site
 import subprocess
 import sys
 
@@ -40,56 +26,6 @@ FAKES = os.path.dirname(os.path.abspath(__file__))
 PACK = os.path.dirname(FAKES)
 sys.path.insert(0, os.path.join(PACK, ".shared", "gates"))
 import safe  # noqa: E402
-
-HOME = safe.real_home()
-DENIED_READS = [os.path.join(HOME, p) for p in (".bdd-pack", ".ssh", "Library/Keychains", ".config/gh",
-                                                ".codex", ".claude", ".aws", ".netrc", ".gnupg", ".docker")]
-
-
-def q(p):
-    return '"' + p.replace("\\", "\\\\").replace('"', '\\"') + '"'
-
-
-def wall_profile(root, canary_read):
-    return "\n".join([
-        "(version 1)",
-        "(allow default)",
-        "(deny file-write*)",
-        f'(allow file-write* (subpath {q(root)}) (literal "/dev/null") (literal "/dev/tty")'
-        ' (literal "/dev/dtracehelper") (regex #"^/dev/fd/") (regex #"^/dev/ttys"))',
-        "(deny file-read* " + " ".join(f"(subpath {q(d)})" for d in DENIED_READS)
-        + f" (subpath {q(canary_read)})"
-        + ' (regex #"/\\.archon(-home)?(/|$)") (regex #"/\\.env(\\.[^/]*)?$"))',
-        # The installed packs are code, not secrets.
-        '(allow file-read* (regex #"/\\.archon(-home)?/plugins/packs(/|$)"))',
-        "(deny network-outbound)",
-        '(allow network-outbound (remote ip "localhost:*"))',
-        "(allow network-outbound (remote unix-socket))",
-        '(deny network-outbound (remote unix-socket (path-regex #"docker")))',
-        '(deny file-read* (regex #"docker\\.sock$"))',
-    ]) + "\n"
-
-
-def docker_socket():
-    """The Docker daemon's socket of the current context (Docker Desktop keeps it under
-    ~/.docker/run, not /var/run), or None."""
-    try:
-        p = subprocess.run(["docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"],
-                           capture_output=True, text=True, timeout=30)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    host = p.stdout.strip()
-    return host[len("unix://"):] if p.returncode == 0 and host.startswith("unix://") else None
-
-
-PROBES = {
-    # name: a command that succeeds when the thing is reachable
-    "network": ["/usr/bin/python3", "-c", "import socket; socket.create_connection(('1.1.1.1', 443), timeout=5).close()"],
-}
-
-
-# The scenarios that test run.py's own sandbox, as a real run has it (see the docstring).
-OWN_WALL = {"confine", "launch-docker", "mutate-docker"}
 
 
 def entry(name):
@@ -102,18 +38,13 @@ def scenarios():
     return sorted(d for d in os.listdir(FAKES) if os.path.isdir(os.path.join(FAKES, d)) and entry(d))
 
 
-def snapshot(d):
-    out = {}
-    for base, dirs, files in os.walk(d):
-        for f in files:
-            p = os.path.join(base, f)
-            out[os.path.relpath(p, d)] = open(p, "rb").read()
-    return out
-
-
 def main(argv):
     if not argv or argv[0] in ("-h", "--help"):
         print(__doc__)
+        return 2
+    if not sys.platform.startswith("linux"):
+        print("fakes/run: the pack runs in the bdd Archon container "
+              "(docker compose -f docker/archon/compose.yaml), not on this system", file=sys.stderr)
         return 2
     if argv[0] == "--list":
         print("\n".join(scenarios()))
@@ -132,107 +63,34 @@ def main(argv):
     if not script:
         print(f"fakes/run: no scenario {name} (fakes/{name}/run.py)", file=sys.stderr)
         return 2
-    own_wall = name in OWN_WALL
 
     root = safe.make(f"fake-{name.replace('_', '-')}")
-    outside = safe.make("fake-canary")   # beside the root: the wall must keep the scenario out
     try:
-        for d in ("home", "tmp", "alloc"):
+        for d in ("home", "tmp", "alloc", "outside"):
             os.makedirs(os.path.join(root, d))
-        os.makedirs(os.path.join(outside, "read"))
-        with open(os.path.join(outside, "sentinel"), "w") as f:
-            f.write("keep\n")
-        with open(os.path.join(outside, "read", "secret"), "w") as f:
-            f.write("not for fakes\n")
-        before = snapshot(outside)
-        probe = os.path.join(outside, "probe")
-        profile = os.path.join(outside, "wall.sb")
-        with open(profile, "w") as f:
-            f.write(wall_profile(root, os.path.join(outside, "read")))
-        before = snapshot(outside)
-
         env = {
             "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
-            "LANG": os.environ.get("LANG", "en_US.UTF-8"),
+            "LANG": os.environ.get("LANG", "C.UTF-8"),
             "HOME": os.path.join(root, "home"),
             "TMPDIR": os.path.join(root, "tmp"),
             "FAKE_ROOT": root,
-            "FAKE_OUTSIDE": outside,
-            "FAKE_REAL_HOME": HOME,  # a path to name in a probe, never a home to use
-            "FAKE_WORKSHOP": os.path.dirname(PACK),  # likewise: the workshop holding the pack clone
+            "FAKE_OUTSIDE": os.path.join(root, "outside"),
             "PACK": PACK,
             "FAKES": FAKES,
             "BDD_ALLOC_DIR": os.path.join(root, "alloc"),
-            "BDD_PRODUCT_CACHE": os.path.join(root, "product-cache"),
             "BDD_ADOPT_ROOT": root,  # safe.py may adopt folders here, as it adopts Archon's
-            "BDD_PROFILE_DIR": os.path.join(root, "profiles"),  # run.py's sandbox profiles
-            # Archon's Bun, when the workshop has one (bin/setup), else bun from PATH.
-            "BDD_BUN": os.environ.get("BDD_BUN") or next(
-                (b for b in sorted(__import__("glob").glob(os.path.join(os.path.dirname(PACK), ".archon-home", "tools", "bun-*")))), "bun"),
+            "BDD_BUN": os.environ.get("BDD_BUN") or "bun",
             "PYTHONDONTWRITEBYTECODE": "1",
-            # The gates' own Python packages (PyYAML, installed with --user) stay findable under
-            # a home of the scenario's own: read only, the wall allows no write there.
-            "PYTHONUSERBASE": site.getuserbase(),
         }
-        if sys.platform.startswith("linux") and os.environ.get("BDD_CONTAINER_WALL") == "1":
-            env["BDD_CONTAINER_WALL"] = "1"  # the container is the wall for run.py inside the scenario too
-        linux_wall = sys.platform.startswith("linux")
-        if linux_wall:
-            sys.path.insert(0, os.path.join(PACK, ".shared", "gates"))
-            import run as runner  # noqa: E402
-            try:
-                runner.linux_only("fakes/run")
-            except runner.Refused as e:
-                print(f"fakes/run: {e}", file=sys.stderr)
-                return 90
-            prefix = []
-        elif own_wall:
-            prefix = []
-        else:
-            env["BDD_OUTER_SANDBOX_PROBE"] = probe
-            prefix = ["/usr/bin/sandbox-exec", "-f", profile]
-            # Prove the wall from inside it before the scenario may run. Each probe is tried
-            # outside first: a denial counts only for what is reachable without the wall.
-            probes = dict(PROBES)
-            sock = docker_socket()
-            if sock:
-                probes["docker"] = ["/usr/bin/python3", "-c",
-                                    f"import socket; s=socket.socket(socket.AF_UNIX); s.connect({sock!r})"]
-            probes["write"] = ["/bin/sh", "-c", f"echo x > {q(os.path.join(outside, 'escaped'))}"]
-            probes["read"] = ["/bin/cat", os.path.join(outside, "read", "secret")]
-            ssh = os.path.join(HOME, ".ssh")
-            if os.path.isdir(ssh):
-                probes["ssh"] = ["/bin/ls", ssh]
-            unproven, breaches = [], []
-            for what, cmd in probes.items():
-                if what != "write":  # writing outside is not tried outside: it would touch the canary
-                    if subprocess.run(cmd, capture_output=True, timeout=30).returncode != 0:
-                        unproven.append(what)
-                        continue
-                if subprocess.run(prefix + cmd, env=env, capture_output=True, timeout=30).returncode == 0:
-                    breaches.append(what)
-            if breaches:
-                print(f"fakes/run: the wall does not hold ({', '.join(breaches)}); nothing was run", file=sys.stderr)
-                return 90
-            if unproven:
-                print(f"fakes/run: not proven (unreachable even outside the wall): {', '.join(unproven)}",
-                      file=sys.stderr)
-
-        print(f"== fake {name}" + (" (the container is the wall)" if linux_wall else " (its own wall)" if own_wall else ""), flush=True)
-        p = subprocess.run(prefix + script, cwd=root, env=env)
-        after = snapshot(outside)
-        if after != before:
-            changed = sorted(set(after) ^ set(before) | {k for k in before if after.get(k) != before[k]})
-            print(f"fakes/run: a canary outside the wall changed: {changed}", file=sys.stderr)
-            return 91
+        print(f"== fake {name}", flush=True)
+        p = subprocess.run(script, cwd=root, env=env)
         print(f"== fake {name}: {'pass' if p.returncode == 0 else f'FAIL (exit {p.returncode})'}")
         return p.returncode
     finally:
-        for r in (root, outside):
-            try:
-                safe.discard(r)
-            except (safe.Refused, OSError) as e:
-                print(f"fakes/run: {r} was not removed: {e}", file=sys.stderr)
+        try:
+            safe.discard(root)
+        except (safe.Refused, OSError) as e:
+            print(f"fakes/run: {root} was not removed: {e}", file=sys.stderr)
 
 
 if __name__ == "__main__":

@@ -150,4 +150,29 @@ if r.rc == 3 and os.path.isfile(f"{d}/data/sentinel"):
 else:
     fail(f"lint ';': exit {r.rc}: {out_of(r)}")
 
+# The architecture format's old command strings: plain command lines pass, anything else is refused.
+r = run(["python3", "-", G], input='''import sys
+sys.path.insert(0, sys.argv[1])
+import run
+ok = ["python3 -m http.server $PORT --bind 127.0.0.1", "bash scripts/app/start.sh", "npm start -- --port ${PORT}"]
+bad = ["rm -rf $TARGET/*", "make && rm -rf x", "echo $(whoami)", "a; b", "x | y", "cat < f", "ls *", "echo `id`", "rm -rf ~"]
+bad_ok = 0
+for c in ok:
+    run.legacy_argv(c)
+for c in bad:
+    try:
+        run.legacy_argv(c)
+        print(f"FAIL old string accepted: {c}")
+        bad_ok += 1
+    except run.Refused:
+        pass
+print(("ok   " if not bad_ok else "FAIL ") + f"old strings: {len(ok)} plain pass, {len(bad) - bad_ok} of {len(bad)} others refused")
+sys.exit(1 if bad_ok else 0)
+''')
+sys.stdout.write(r.out)
+sys.stderr.write(r.err)
+sys.stdout.flush()
+if r.rc != 0:
+    bump()
+
 finish()

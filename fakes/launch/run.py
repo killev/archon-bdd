@@ -398,10 +398,7 @@ else:
 # 19. validate.sh foundation, end to end: the architecture commit, then the implementation; the
 #     frozen set recorded with the ops files allowed, then sealed. And the same tree with a
 #     feature file fails the foundation's history.
-alint_bin = f"{os.environ['FAKE_REAL_HOME']}/.local/bin/alint"
-if os.access(alint_bin, os.X_OK) or shutil.which("alint"):
-    if os.access(alint_bin, os.X_OK):
-        os.environ["PATH"] = f"{os.path.dirname(alint_bin)}:{os.environ['PATH']}"
+if shutil.which("alint"):
     d = f"{FAKE_ROOT}/p/foundation"
     os.makedirs(d)
     must(["git", "init", "-q"], cwd=d)
