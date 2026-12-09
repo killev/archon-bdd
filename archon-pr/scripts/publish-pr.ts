@@ -189,15 +189,20 @@ function recordPublishedPr(claimPath: string, pr: PrRecord, required: boolean): 
 function publish(hasDescription: boolean): PrRecord {
   const repo = JSON.parse(input('repo')) as Repo;
   const headRepo = JSON.parse(input('head_repo')) as Repo;
-  const existing = nullableJson(input('existing')) as number | null;
+  const declared = nullableJson(input('existing')) as number | null;
   const artifacts = artifactsDir();
 
+  // The caller's named pull request decides. A prepare that found none is overruled (bdd: stage
+  // 3a, run ad99db4f, where the model declared none for the ship's own draft); a prepare that
+  // found a different one is a conflict, and nothing is pushed.
   const named = nullableJson(input('pull_request')) as number | null;
-  if (named !== null && existing !== named) {
-    throw new Error(
-      `the caller named pull request ${String(named)} to continue, but prepare declared ${String(existing ?? 'none')}`
-    );
+  if (named !== null && declared !== null && declared !== named) {
+    throw new Error(`the caller named pull request ${String(named)} to continue, but prepare declared ${String(declared)}`);
   }
+  if (named !== null && declared === null) {
+    console.error(`publish-pr: prepare declared no pull request; continuing ${String(named)}, which the caller named.`);
+  }
+  const existing = named ?? declared;
 
   // A branch the caller selected decides the pull request over one prepare found
   // unnamed, which may sit on the checkout's other branch: only an open pull request
