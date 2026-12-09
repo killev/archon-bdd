@@ -26,6 +26,27 @@ function git(...args: string[]): string {
   return execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', ...args], { encoding: 'utf8' }).trim();
 }
 
+/** How long the forge may lag behind a push that has landed (exec smoke 6: right after the seal's
+ *  push GitHub still reported the round's head), and how often it is read again meanwhile. */
+const LAG_MS = Number(process.env.BDD_FORGE_LAG_MS ?? '90000');
+const LAG_STEP_MS = Math.min(5_000, Math.max(100, LAG_MS / 3));
+
+/** The pull request as the forge reports it, read again while its head lags behind a HEAD the
+ *  remote branch already holds: the push landed, the forge's pull request record has not caught up.
+ *  A head the remote does not hold is not waited for: that is a refusal, below. */
+function settledPr(sprint: ReturnType<typeof sprintRef>, number: number, head: string): ReturnType<typeof viewPr>['pr'] {
+  let pr = viewPr({ repo: sprint.repo, number }).pr;
+  const deadline = Date.now() + LAG_MS;
+  while (pr.state === 'open' && pr.head_revision !== head && Date.now() < deadline) {
+    const remote = spawnSync('git', ['ls-remote', 'origin', `refs/heads/${pr.head}`], { encoding: 'utf8' });
+    if (remote.status !== 0 || (remote.stdout.split(/\s+/)[0] ?? '') !== head) break;
+    console.error(`snapshot-target: the remote holds ${head}, pull request #${String(number)} still reads ${String(pr.head_revision)}; reading it again`);
+    Bun.sleepSync(LAG_STEP_MS);
+    pr = viewPr({ repo: sprint.repo, number }).pr;
+  }
+  return pr;
+}
+
 function deployTarget(): boolean {
   const out = spawnSync('python3', [join(packDir(), '.shared/gates/frozen.py'), 'deploy-files'], { encoding: 'utf8' });
   if (out.status !== 0) throw new Error(`the deploy files cannot be read: ${out.stdout}${out.stderr}`);
@@ -39,8 +60,8 @@ function main(): void {
   if (!Number.isInteger(number) || number <= 0) throw new Error(`pr must be the sprint's pull request number, not ${input('pr')}`);
   const kind = input('kind').trim();
   if (kind !== 'coding' && kind !== 'foundation') throw new Error(`kind must be coding or foundation, not ${kind}`);
-  const pr = viewPr({ repo: sprint.repo, number }).pr;
   const head = git('rev-parse', 'HEAD');
+  const pr = settledPr(sprint, number, head);
   const repo = `${sprint.repo.host}/${sprint.repo.path}`;
   if (pr.state === 'merged' && pr.head_revision === head) {
     // A resume after the merge's answer was lost: the forge merged this head. The snapshot's own

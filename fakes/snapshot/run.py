@@ -607,6 +607,18 @@ print("ok   the evidence says the validation ran at the repaired head" if "repai
 write(f"{W}/art-run-s2/pr", "5\n")
 if not h("t2a", S, "run-s2", ".shared/scripts/snapshot-target.ts", pr=5, kind="coding"):
     fail(f"target s2: {cat('t2a.err')}")
+# The forge lags behind a push that has landed (exec smoke 6: right after the seal's push the pull
+# request still read the round's head): the target reads it again, saying so, until it catches up.
+fset("p = next(x for x in repo('shop')['pulls'] if x['number'] == 5); p['head_revision'] = 'f' * 40; p['lag_reads'] = 2")
+os.makedirs(f"{W}/art-run-s2", exist_ok=True)
+lag = host(".shared/scripts/snapshot-target.ts", state=FSTATE, log=f"{F}/t2lag.log", cwd=S, pack=AP,
+           inputs={"repo": repo_of(S), "sprint": next(i["key"][6:] for i in jload(FSTATE)["items"] if "run-s2" in i["runs"]),
+                   "pr": 5, "kind": "coding"},
+           engine={"WORKFLOW_ID": "run-s2", "ARTIFACTS_DIR": f"{W}/art-run-s2", "BASE_BRANCH": "main", "BDD_FORGE_LAG_MS": "3000"})
+if lag.rc == 0 and "reading it again" in lag.err:
+    ok("the forge lags behind a landed push: the target reads the pull request again until it catches up")
+else:
+    fail(f"forge lag: exit {lag.rc}: {lag.err[-400:]}")
 TMP = f"{FAKE_ROOT}/other-clone"
 gitc("clone", "-q", f"{F}/shop.git", TMP)
 MAIN0 = run(["git", "--git-dir", f"{F}/shop.git", "rev-parse", "refs/heads/main"]).out.strip()

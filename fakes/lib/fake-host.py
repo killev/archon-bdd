@@ -313,6 +313,10 @@ class World:
     def live(self, repo, pr):
         """The pull request as the forge reads it now: while it is open, its head and base revisions
         follow their branches (a push to the head moves it)."""
+        if pr.get("lag_reads", 0) > 0:
+            # A forge that has not caught up with a landed push: this many reads keep the stale head.
+            pr["lag_reads"] -= 1
+            return pr
         if repo.get("git") and pr["state"] == "open" and not pr["merged"]:
             head = self.branch(repo, pr["head"])
             if head:
