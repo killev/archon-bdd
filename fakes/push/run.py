@@ -174,7 +174,9 @@ body = walk(doc)
 # Archon single-quotes a small node output it substitutes into bash (variables.md, "Shell quoting").
 repo = "'file:" + sys.argv[4] + "'"
 print(body.replace("$PACK_DIR", sys.argv[3]).replace("$take.output.title", "'Sprint fake'").replace("$INPUTS.features", "'Sprint fake'")
-      .replace("$take.output.repo", repo).replace("$INPUTS.repo", repo))
+      .replace("$take.output.repo", repo).replace("$INPUTS.repo", repo)
+      # bdd-tests' commit_tests reads its loop's end (rc.6): a done round, as a delivered run has.
+      .replace("$rounds.output.done", "'true'"))
 '''
 
 

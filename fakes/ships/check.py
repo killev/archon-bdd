@@ -474,7 +474,7 @@ DELIVER = {
     # bdd-deliver's and bdd-tests' rounds share their ids (a dry run stubs by id): one stub holds both outputs.
     "round": {"ask": False, "asks": "[]", "done": True, "pr_url": PR, "questions": "", "reason": "delivered", "report": "/a/r.md",
               "report_json": "/a/r.json", "rounds": 1, "summary": "d", "threads_open": 0, "validation_red": "", "verdict": "ready",
-              "open_count": 0},
+              "open_count": 0, "conflicts": "[]"},
     "deliver__update-pr-body": {"changed": False, "summary": "accurate"},
     "deliver__report": {"outcome": "delivered", "pr_url": PR, "ready": True, "reason": "delivered", "summary": "done"},
 }
