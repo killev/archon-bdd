@@ -25,7 +25,13 @@ command here therefore:
   folder; it may not read the deploy credentials, ssh keys, the keychain, the tools' logins,
   Archon's home (but for the checkouts and the installed packs) or any .env outside the
   checkout; it reaches the Docker daemon only when the caller allows it, through a private
-  Docker config with no credentials. Without sandbox-exec (Linux) the command is refused.
+  Docker config with no credentials.
+- on Linux there is no sandbox-exec: the command runs only inside the bdd Archon container, which
+  is the wall (docker/archon in the workshop: it holds nothing of the host's disk and is thrown
+  away at will). The image sets BDD_CONTAINER_WALL=1; with it and a container's own marker
+  (/.dockerenv, or a container cgroup) the command runs with the same environment rules and no
+  second wall; without either, on bare Linux, it is refused. Kept risk: in a container with a
+  deploy target, a product command can read the deploy file (~/.bdd-pack), as an agent can.
 
 macOS applies no sandbox inside a sandbox, so inside the fakes' wall (fakes/run) the runner does
 not add its own: it proves the outer one instead, by the system's own answer (sandbox_check) and a
@@ -462,6 +468,28 @@ def _outer_sandbox(label):
     raise Refused(f"{label}: writing the sandbox probe {probe} succeeded: no outer wall")
 
 
+def _in_container():
+    """The container's own markers: Docker's /.dockerenv or Podman's /run/.containerenv, or a
+    container cgroup of PID 1."""
+    if os.path.exists("/.dockerenv") or os.path.exists("/run/.containerenv"):
+        return True
+    try:
+        with open("/proc/1/cgroup") as f:
+            return any(w in f.read() for w in ("docker", "containerd", "kubepods", "libpod"))
+    except OSError:
+        return False
+
+
+def container_wall(label):
+    """On Linux the bdd Archon container is the wall: True when the image says so
+    (BDD_CONTAINER_WALL=1) and this process is in a container. Otherwise refused: a product
+    command never runs on bare Linux."""
+    if sys.platform.startswith("linux") and os.environ.get("BDD_CONTAINER_WALL") == "1" and _in_container():
+        return True
+    raise Refused(f"{label}: no sandbox on this machine ({SANDBOX}) and not inside the bdd Archon container "
+                  "(BDD_CONTAINER_WALL=1); a product command is never run without one")
+
+
 def _profiles_parent():
     """Where sandbox profiles are kept: a folder of the pack's own under the account's real
     home, never under a temporary folder a product command may write in."""
@@ -650,10 +678,10 @@ class Command:
     def prepare(self):
         """Allocate the command's own HOME and TMPDIR (where it may write) and, apart, the folder of
         its sandbox profile (where it may not); build the environment and the profile."""
-        if sys.platform != "darwin" or not os.path.exists(SANDBOX):
-            raise Refused(f"{self.label}: no sandbox on this machine ({SANDBOX}); a product command "
-                          "is never run without one")
-        self.outer = _outer_sandbox(self.label)
+        if sys.platform == "darwin" and os.path.exists(SANDBOX):
+            self.outer = _outer_sandbox(self.label)
+        else:
+            self.outer = container_wall(self.label)  # Linux: the container is the wall, or refused
         for a in self.argvs:
             self._wrap(a)  # every command checked before the first starts (and again at its start)
         self.tmp = safe.make("run")

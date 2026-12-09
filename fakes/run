@@ -22,6 +22,11 @@ Every run:
 The scenarios in OWN_WALL (named here, not chosen by a scenario) test run.py's own sandbox (macOS
 does not apply a sandbox inside a sandbox): they run without the outer sandbox, still with the
 disposable home and the canary checks, and may only touch canaries.
+
+On Linux there is no sandbox-exec: fakes run only inside the bdd Archon container, which is the
+wall (BDD_CONTAINER_WALL=1 and the container's own marker, as run.py checks); every scenario runs
+there without an outer sandbox, still with the disposable home and the canary checks. On bare
+Linux nothing runs.
 Exit status: the scenario's, or 90 when the wall did not hold, 91 when a canary was touched.
 """
 import os
@@ -159,7 +164,19 @@ def main(argv):
             # a home of the scenario's own: read only, the wall allows no write there.
             "PYTHONUSERBASE": site.getuserbase(),
         }
-        if own_wall:
+        if sys.platform.startswith("linux") and os.environ.get("BDD_CONTAINER_WALL") == "1":
+            env["BDD_CONTAINER_WALL"] = "1"  # the container is the wall for run.py inside the scenario too
+        linux_wall = sys.platform.startswith("linux")
+        if linux_wall:
+            sys.path.insert(0, os.path.join(PACK, ".shared", "gates"))
+            import run as runner  # noqa: E402
+            try:
+                runner.container_wall("fakes/run")
+            except runner.Refused as e:
+                print(f"fakes/run: {e}", file=sys.stderr)
+                return 90
+            prefix = []
+        elif own_wall:
             prefix = []
         else:
             env["BDD_OUTER_SANDBOX_PROBE"] = probe
@@ -191,7 +208,7 @@ def main(argv):
                 print(f"fakes/run: not proven (unreachable even outside the wall): {', '.join(unproven)}",
                       file=sys.stderr)
 
-        print(f"== fake {name}" + (" (its own wall)" if own_wall else ""), flush=True)
+        print(f"== fake {name}" + (" (the container is the wall)" if linux_wall else " (its own wall)" if own_wall else ""), flush=True)
         p = subprocess.run(prefix + script, cwd=root, env=env)
         after = snapshot(outside)
         if after != before:

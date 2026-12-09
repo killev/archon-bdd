@@ -607,7 +607,7 @@ print("ok   no forge write" if not writes else f"FAIL writes {writes}")
 # C, D. Archon itself: the pinned binary, run directly with a home of its own. The wall denies
 # every path under a `.archon` folder, so it reads a copy of the pack without one (the pack's
 # own .archon/config.yaml only keeps the bundled workflows out of a validation).
-A = f"{os.environ['FAKE_WORKSHOP']}/.archon-home/bin/archon-0.18.0"
+A = pinned_archon()
 if not os.access(A, os.X_OK):
     fail(f"no pinned Archon at {A} (bin/archon downloads it)")
     finish()

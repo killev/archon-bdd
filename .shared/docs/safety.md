@@ -21,7 +21,13 @@ Playwright) and a reference script (`look.py run`).
   checkout, its own folders and the product's caches (never in the checkout's `.git`, where the
   gates commit outside the sandbox); no reads of credentials, Archon's home (but checkouts and
   packs), or any `.env` outside the checkout; Docker only for the app's lifecycle commands,
-  through a private config. Without `sandbox-exec` (Linux) a product command is refused.
+  through a private config.
+- On Linux, no `sandbox-exec`: a product command (and a fake) runs only inside the bdd Archon
+  container (the workshop's `docker/archon`), which is the wall: it holds nothing of the host's disk,
+  runs its own Docker daemon and is thrown away at will. The image sets `BDD_CONTAINER_WALL=1`; with
+  it and a container's own marker the command runs with the same environment rules and no second
+  wall. On bare Linux it is refused. Kept risk: inside a container with a deploy target, a product
+  command can read the deploy file (`~/.bdd-pack/deploy.env`), as an agent there can.
 
 ## The deleter — `.shared/gates/safe.py` (`.shared/safe.ts` for scripts)
 

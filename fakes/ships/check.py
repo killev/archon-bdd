@@ -442,7 +442,9 @@ p = subprocess.run([sys.executable, "-B", os.path.join(LP, "fakes", "lint-shape.
 check(p.returncode == 1 and "amendment: step save runs" in p.stdout, "lint-shape refuses the two amendments drifting apart", p.stdout[-400:])
 
 # ------------------------------------------------------------------ the dry runs
-A = os.path.join(WORKSHOP, ".archon-home", "bin", "archon-0.18.0")
+sys.path.insert(0, os.path.join(FAKES, "lib"))
+import fake  # noqa: E402
+A = fake.pinned_archon()
 if not os.access(A, os.X_OK):
     check(False, f"no pinned Archon at {A}")
     print(f"== {fails} failed")

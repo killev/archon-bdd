@@ -32,6 +32,44 @@ r = run(["docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}
         extra_env={"DOCKER_CONFIG": os.path.join(REAL_HOME, ".docker")})
 sock = re.sub(r"^unix://", "", r.out.strip()) if r.rc == 0 else ""
 
+# Linux: there is no sandbox-exec; the bdd Archon container is the wall (run.py's container_wall).
+# What run.py still owes there is checked; what only macOS's sandbox gives (reads and writes
+# outside, the socket without --docker, Archon's home) is not the runner's on Linux, and is not
+# probed: a write outside would only reach this container's canary.
+if sys.platform.startswith("linux"):
+    write(os.path.join(d, "scripts", "probe.sh"), f'''#!/usr/bin/env bash
+echo inside > ok.txt && echo write-inside-ok
+[ "$HOME" != "{REAL_HOME}" ] && echo home-is-its-own || echo HOME-IS-REAL
+printenv GH_TOKEN >/dev/null && echo CREDENTIAL-GIVEN || echo no-credential-given
+''')
+    r = runpy("--cwd", d, "--", "bash", "scripts/probe.sh", extra_env={"GH_TOKEN": "not-for-products"})
+    for want in ("write-inside-ok", "home-is-its-own", "no-credential-given"):
+        if want in lines(r.out):
+            ok(f"container wall: {want}")
+        else:
+            fail(f"container wall: {want} (exit {r.rc}): {r.out.strip()}")
+    env = {k: v for k, v in os.environ.items() if k != "BDD_CONTAINER_WALL"}
+    import subprocess as _sp
+    p = _sp.run(["python3", os.path.join(G, "run.py"), "--cwd", d, "--", "bash", "scripts/probe.sh"],
+                env=env, capture_output=True, text=True)
+    if p.returncode == 3 and "not inside the bdd Archon container" in (p.stdout + p.stderr) \
+            and not os.path.exists(os.path.join(d, "ok2.txt")):
+        ok("without BDD_CONTAINER_WALL a product command is refused on Linux (exit 3, nothing ran)")
+    else:
+        fail(f"bare Linux: exit {p.returncode}: {(p.stdout + p.stderr).strip()[-300:]}")
+    r = runpy("--cwd", d, "--docker", "--", "docker", "version", "--format", "server {{.Server.Version}}")
+    if r.rc == 0 and re.search(r"^server [0-9]+\.", r.out, re.M):
+        ok(f"with --docker the container's own daemon answers ({r.out.strip()})")
+    else:
+        fail(f"with --docker: exit {r.rc}: {r.out.strip()}")
+    r = runpy("--cwd", d, "--docker", "--", "docker", "compose", "version", "--short")
+    if r.rc == 0 and re.search(r"^v?[0-9]+\.[0-9]+", r.out, re.M):
+        ok(f"with --docker compose runs ({r.out.strip()})")
+    else:
+        fail(f"compose with --docker: exit {r.rc}: {r.out.strip()}")
+    note("container wall: reads and writes outside, the socket without --docker and Archon's home are the container's, not probed")
+    finish()
+
 # The probe is a bash script in the product, as a product's own lifecycle script would be.
 write(os.path.join(d, "scripts", "probe.sh"), f'''#!/usr/bin/env bash
 (echo x > "{OUTSIDE}/sentinel") 2>/dev/null && echo WROTE-OUTSIDE || echo write-outside-denied
