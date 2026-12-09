@@ -40,7 +40,10 @@ def main(argv):
         return 2
     gates = subprocess.run(["bash", os.path.join(GATES, "validate.sh"), "foundation", "--base", opts["base"]],
                            capture_output=True, text=True)
-    text = (gates.stdout + gates.stderr)[-6000:]
+    # The gates' own lines first and whole, the tools' noise (npm's warnings) after and cut: the
+    # reviewer reads this as what the gates proved (stage 3b, run 49d81de5: a 1.5 kB tail held only
+    # npm warnings and no gate's line).
+    text = gates.stdout[-12000:] + (f"\n--- stderr, last lines ---\n{gates.stderr[-2000:]}" if gates.stderr.strip() else "")
     if gates.returncode:
         res = {"verdict": "repair", "stage": "gates", "class": "gates", "reason": "the local acceptance fails", "gates": text}
     else:
@@ -52,7 +55,7 @@ def main(argv):
             doc = {"verdict": "stop", "class": "provider", "reason": (r.stdout + r.stderr)[-1500:]}
         verdict = doc.get("verdict") or ("pass" if r.returncode == 0 else "stop")
         res = {"verdict": verdict, "stage": "rehearsal", "class": doc.get("class", ""),
-               "reason": doc.get("reason", ""), "gates": text[-1500:],
+               "reason": doc.get("reason", ""), "gates": text,
                "candidate": doc.get("candidate", ""), "url": doc.get("url", "")}
     out = json.dumps(res, sort_keys=True)
     if opts.get("out"):

@@ -404,6 +404,16 @@ def profile(writable, readable_env_roots, allow_docker, protected=()):
             and os.path.realpath(r).count(os.sep) > live.count(os.sep)]
     if kept:
         lines.append("(allow file-read* " + " ".join(f"(subpath {_q(r)})" for r in kept) + ")")
+        # The folders above a kept copy may be looked at (lstat), not read or listed: Docker's
+        # build stats every folder above its context (stage 3b, run 49d81de5: "lstat
+        # ~/.bdd-pack: operation not permitted"). The token file itself stays unreadable.
+        above = set()
+        for r in kept:
+            d = os.path.dirname(r)
+            while (d + os.sep).startswith(os.path.join(home, ".bdd-pack") + os.sep) or d == os.path.join(home, ".bdd-pack"):
+                above.add(d)
+                d = os.path.dirname(d)
+        lines.append("(allow file-read-metadata " + " ".join(f"(literal {_q(d)})" for d in sorted(above)) + ")")
     if not allow_docker:
         lines.append('(deny network-outbound (remote unix-socket (path-regex #"docker")))')
         lines.append('(deny file-read* (regex #"docker\\.sock$"))')
