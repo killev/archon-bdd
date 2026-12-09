@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **An answer may be `Qn: none` (rc.12).** T12 turned every interview default into a frozen
+  rule or decision and a review id (42 rules, 40 review ids for a two-page counter). The feature
+  and architecture interviews now offer `Qn: none` in their asks. In a feature, an answer that
+  adds nothing (`Qn: none`, nothing is added or it is not part of the feature, or the browser's
+  or the framework's own default is kept) says so in `no_rule` and makes no rule
+  (`requirements-format.md`; the gate already allowed it). In the architecture, `Qn: none` goes to
+  `interview/no-decision.yaml` with the architect's words and makes no decision
+  (`architecture-format.md`; the writer's "what the architect answered is always a decision" and
+  the review's principle 4 make room for it). No gate changed.
+
 - **The protections are removed (rc.11).** The pack runs only in the bdd Archon container (the
   workshop's `docker/archon`, through `docker compose`), and that is the answer to the loss of
   7 December; walls inside it only got in the way. Gone: the macOS `sandbox-exec` profile and

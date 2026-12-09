@@ -24,8 +24,9 @@ description: |
   none of this runs. The files stay in the parent's checkout; the parent publishes them.
 
   NOT for: running by hand. bdd-sprint-requirements starts it.
-  Answer a batch with one line per question: `Q4: <answer>`, `Q4: standard`, or
-  `rest: standard` for every question left (`all: standard` for later ones too).
+  Answer a batch with one line per question: `Q4: <answer>`, `Q4: standard`, `Q4: none`
+  (nothing is added), or `rest: standard` for every question left (`all: standard` for
+  later ones too).
 
 inputs:
   feature:
@@ -616,7 +617,10 @@ nodes:
                it makes (`promises`: each `says` one checkable thing and names the
                examples, or the rules checked by review, that check it); every
                example checks a promise; an answer that promises nothing says why in
-               `no_rule`. An example is one a UI test can run as
+               `no_rule`. An answer that adds nothing (the owner's `Qn: none`, nothing is
+               added or it is not part of the feature, or the browser's or the framework's
+               own default is kept) promises nothing: it says so in `no_rule` and makes no
+               rule. An example is one a UI test can run as
                `$PACK_DIR/.shared/docs/tests-format.md` allows; a promise no such test can hold
                is a rule checked by review (`$PACK_DIR/.shared/docs/requirements-format.md`, "What
                a browser can check"). Write no mutants: realistic mistakes are put into
@@ -801,8 +805,8 @@ nodes:
             attention: |
               Questions for the product owner about "$INPUTS.feature". Answer one line
               per question: `Q4: <your answer>`, `Q4: standard` to take the standard
-              answer, or `rest: standard` for every question left (`all: standard`
-              for later questions too).
+              answer, `Q4: none` when nothing is to be added, or `rest: standard` for
+              every question left (`all: standard` for later questions too).
 
               $tally.output.questions
 

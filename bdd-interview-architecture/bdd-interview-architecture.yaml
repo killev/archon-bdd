@@ -18,7 +18,8 @@ description: |
   NOT for: running by hand. bdd-foundation-requirements and bdd-sprint-requirements include it.
 
   The architect answers in batches: one line per question, `Q4: <answer>`, `Q4: standard`,
-  `rest: standard` for every question left (`all: standard` for later ones too).
+  `Q4: none` (nothing is decided), `rest: standard` for every question left (`all: standard`
+  for later ones too).
 
 inputs:
   subject:
@@ -682,7 +683,10 @@ nodes:
                when every one of them is answered. A question whose answer is that the work
                has none of it is settled by a decision saying so ("no outside service is
                called"). Only a question that truly needs no decision goes in
-               `docs/architecture/interview/no-decision.yaml` (`Qn: <why>`).
+               `docs/architecture/interview/no-decision.yaml` (`Qn: <why>`). A question
+               the architect answers `Qn: none` (nothing is fixed; the base and the
+               framework's default hold) goes there too, with the architect's words, and
+               makes no decision.
             2. Ask also, at most two at a time, about a contradiction or an ambiguity in the
                brief that changes how what this sprint decides is built (an extra question
                X<n>, quoting the brief; it has no default): never about how one of the
@@ -719,7 +723,7 @@ nodes:
                accepted, how the product is operated outside its code, what another sprint
                decides) is settled in `docs/architecture/interview/no-decision.yaml` as
                `Qn: not architecture: <why>`, unless the architect answered it: what the
-               architect answered is always written as a decision. Never change
+               architect answered (but `Qn: none`) is always written as a decision. Never change
                `docs/architecture/interview/questions.yaml`: the workflow puts it back. Never
                change a decision of an earlier sprint unless the architect answered this
                sprint's question by changing it.
@@ -867,7 +871,7 @@ nodes:
                decision; the settled one stands.
             4. **Every question of this sprint is settled** by a decision listing it in
                `settles` (a question with `lens_asks`: every one of them), or truly needs no
-               decision.
+               decision (the architect's `Qn: none` included).
             5. **A decision can be held, and is held the right way:** by an alint rule only
                when the rule fails when the decision is broken; by a person after deployment
                only for what no one but a person can observe; by review otherwise. A review
@@ -954,8 +958,9 @@ nodes:
             attention: |
               Questions for the architect about this product's architecture. Answer one
               line per question: `Q4: <your answer>`, `Q4: standard` to take the
-              standard answer, or `rest: standard` for every question left
-              (`all: standard` for later questions too).
+              standard answer, `Q4: none` when nothing is to be decided, or
+              `rest: standard` for every question left (`all: standard` for later
+              questions too).
 
               $tally.output.questions
 

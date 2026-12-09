@@ -46,7 +46,9 @@ decisions:
   (`docs/architecture/interview/questions.yaml`) the decision answers. A question whose
   answer is that the work has none of it is settled by a decision saying so. Only a
   question that truly needs no decision goes in `docs/architecture/interview/no-decision.yaml`
-  as `Qn: <why>`. The gate checks that every question of the catalogue is in one of them.
+  as `Qn: <why>`. A question the architect answers `Qn: none` (nothing is fixed; the base
+  and the framework's default hold) goes there too, with the architect's words, and makes
+  no decision. The gate checks that every question of the catalogue is in one of them.
 
 ## Areas
 
