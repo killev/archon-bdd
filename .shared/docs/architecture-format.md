@@ -34,7 +34,8 @@ decisions:
   (`bdd pack: .shared/docs/architecture-standards.md, T1`), with no `settles`.
 - A question of the catalogue that is not architecture (what the platform decides by
   default, how a number is checked, how the product is operated) goes to
-  `no-decision.yaml` as `Qn: not architecture: <why>`, unless the architect answered it.
+  `no-decision.yaml` as `Qn: not architecture: <why>`, unless the architect answered it
+  (`Qn: none` excepted, see `settles`).
 - `verify.review` says how a reviewer checks it; the delivery's review reports each such
   decision this sprint adds or changes as met or not met.
 - `verify.operator` says what a person observes after deployment, when only a person can

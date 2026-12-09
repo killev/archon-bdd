@@ -617,10 +617,11 @@ nodes:
                it makes (`promises`: each `says` one checkable thing and names the
                examples, or the rules checked by review, that check it); every
                example checks a promise; an answer that promises nothing says why in
-               `no_rule`. An answer that adds nothing (the owner's `Qn: none`, nothing is
-               added or it is not part of the feature, or the browser's or the framework's
-               own default is kept) promises nothing: it says so in `no_rule` and makes no
-               rule. An example is one a UI test can run as
+               `no_rule`. An answer in which the owner adds nothing (the owner's `Qn: none`,
+               or the owner's own words that nothing is added, that it is not part of the
+               feature, or that the browser's or the framework's own default is kept)
+               promises nothing: it says so in `no_rule` and makes no rule. A part of an
+               answer that does ask for something keeps its rule. An example is one a UI test can run as
                `$PACK_DIR/.shared/docs/tests-format.md` allows; a promise no such test can hold
                is a rule checked by review (`$PACK_DIR/.shared/docs/requirements-format.md`, "What
                a browser can check"). Write no mutants: realistic mistakes are put into

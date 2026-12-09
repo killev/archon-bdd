@@ -50,9 +50,10 @@ questions: []
   question is asked: it stands under `questions` with `q`, `ask`, why a visitor would
   notice, and the standard answer (`default`, `standard`) the owner can take in one
   word. Every answer names its `rules`, or says in `no_rule` why none is needed. An
-  answer that adds nothing (the owner's `Qn: none`, nothing is added or it is not part of
-  the feature, or the browser's or the framework's own default is kept) promises nothing:
-  it says so in `no_rule` and makes no rule. The
+  answer in which the owner adds nothing (the owner's `Qn: none`, or the owner's own words
+  that nothing is added, that it is not part of the feature, or that the browser's or the
+  framework's own default is kept) promises nothing: it says so in `no_rule` and makes no
+  rule. A part of an answer that does ask for something keeps its rule. The
   catalogue opens with up to two questions every such work is asked: whether what
   `<feature>.parts.md` records of a copied source stays as the source has it, and whether
   the product's rules (`plan/rules.md`) that apply hold; their answers authorise those

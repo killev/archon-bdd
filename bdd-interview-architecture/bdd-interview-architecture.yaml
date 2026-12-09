@@ -686,7 +686,9 @@ nodes:
                `docs/architecture/interview/no-decision.yaml` (`Qn: <why>`). A question
                the architect answers `Qn: none` (nothing is fixed; the base and the
                framework's default hold) goes there too, with the architect's words, and
-               makes no decision.
+               makes no decision. `none` as the whole answer means nothing is decided; an
+               answer in words that the work has none of a thing ("no sign-in") is still a
+               decision.
             2. Ask also, at most two at a time, about a contradiction or an ambiguity in the
                brief that changes how what this sprint decides is built (an extra question
                X<n>, quoting the brief; it has no default): never about how one of the
@@ -723,7 +725,7 @@ nodes:
                accepted, how the product is operated outside its code, what another sprint
                decides) is settled in `docs/architecture/interview/no-decision.yaml` as
                `Qn: not architecture: <why>`, unless the architect answered it: what the
-               architect answered (but `Qn: none`) is always written as a decision. Never change
+               architect answered (except `Qn: none`) is always written as a decision. Never change
                `docs/architecture/interview/questions.yaml`: the workflow puts it back. Never
                change a decision of an earlier sprint unless the architect answered this
                sprint's question by changing it.
