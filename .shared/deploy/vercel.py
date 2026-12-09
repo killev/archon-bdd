@@ -3,9 +3,8 @@
 
 Product code never sees the token: the build runs on Vercel, the seed runs inside the deployment,
 and this file starts no program with it. It is read as data from ~/.bdd-pack/deploy.env
-(`VERCEL_TOKEN=`, `VERCEL_TEAM=`, default team `kavoon`), a regular file of the account's own,
-mode 600, in a folder of the account's own that no one else may write, reached through no link;
-anything else is refused. It is sent only in the Authorization header of a call to Vercel's REST
+(`VERCEL_TOKEN=`, `VERCEL_TEAM=`, default team `kavoon`); it is a file, never an environment
+value. It is sent only in the Authorization header of a call to Vercel's REST
 API (urllib, no redirect followed: a redirect would carry the header elsewhere), never put in an
 environment, an argument list, a file or any output. Everything printed passes through a
 redaction of every secret value this file read (the token, the seed key) and of every URL
@@ -52,7 +51,7 @@ refused credential file), `alias`, `config` (stop the run, the reason on the iss
 
 The API is https://api.vercel.com; $BDD_VERCEL_API replaces it only with http://127.0.0.1:<port>
 or http://localhost:<port> (a fake on this machine). $BDD_DEPLOY_ENV names another credential file
-for the fakes, checked the same way.
+for the fakes.
 """
 import hashlib
 import io
@@ -128,34 +127,16 @@ def billing_plan(api, integration, wished):
 
 
 def credentials():
-    """{"token", "team"} from the credential file, checked first: no link on the way, a folder of
-    the account's own no one else may write, a regular file of the account's own, mode 600."""
+    """{"token", "team"} from the credential file (a file, never an environment value)."""
     api_base()  # a fake's transport is refused before any credential is read for it
     path = _credential_path()
-    parts = path.split(os.sep)
-    for i in range(2, len(parts) + 1):
-        here = os.sep.join(parts[:i]) or os.sep
-        try:
-            st = os.lstat(here)
-        except FileNotFoundError:
-            raise Failed("token", f"no credential file at {path} (bin/deploy-token writes it)")
-        if stat.S_ISLNK(st.st_mode):
-            raise Failed("token", f"{here} is a link: the credential file is read through no link")
-    folder = os.path.dirname(path)
-    st = os.lstat(folder)
-    if st.st_uid != os.getuid() or st.st_mode & 0o022:
-        raise Failed("token", f"{folder} must be the account's own folder that no one else may write (700)")
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        with open(path, encoding="utf-8") as f:
+            text = f.read(64 * 1024)
+    except FileNotFoundError:
+        raise Failed("token", f"no credential file at {path} (bin/deploy-token writes it)")
     except OSError as e:
-        raise Failed("token", f"the credential file cannot be opened: {e.strerror}")
-    with os.fdopen(fd, encoding="utf-8") as f:
-        st = os.fstat(f.fileno())
-        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid():
-            raise Failed("token", "the credential file must be a regular file of the account's own")
-        if st.st_mode & 0o777 != 0o600:
-            raise Failed("token", f"the credential file must be mode 600, not {oct(st.st_mode & 0o777)}")
-        text = f.read(64 * 1024)
+        raise Failed("token", f"the credential file cannot be read: {e.strerror}")
     values = {}
     for line in text.splitlines():
         line = line.strip()

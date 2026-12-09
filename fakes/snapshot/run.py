@@ -376,16 +376,7 @@ print("ok   a create whose answer was lost: the run fails (provider), the next f
 # A. The credential and the API base: refused before anything is sent.
 CR = f"{FAKE_ROOT}/creds"
 os.makedirs(f"{CR}/dir")
-os.symlink(CRED, f"{CR}/link.env")
-write(f"{CR}/dir/open.env", read(CRED))
-os.chmod(f"{CR}/dir/open.env", 0o644)
 write(f"{CR}/dir/empty.env", "VERCEL_TEAM=factory\n")
-os.chmod(f"{CR}/dir/empty.env", 0o600)
-os.symlink(f"{CR}/dir", f"{CR}/linkdir")
-fd = os.open(f"{CR}/dir/wrong.env", os.O_WRONLY | os.O_CREAT, 0o600)
-os.write(fd, b"VERCEL_TOKEN=not-the-accepted-one\n")
-os.close(fd)
-os.chmod(f"{CR}/dir", 0o700)
 CK = f"{FAKE_ROOT}/cred-ck"
 write(f"{CK}/docs/architecture/app.yaml", read(f"{S}/docs/architecture/app.yaml").replace("project: shop", "project: credck"))
 
@@ -399,9 +390,6 @@ def cred_case(why, cred_file, cls, words):
         fail(f"credential {why}: {r_.out.rstrip()}")
 
 
-cred_case("a credential file reached through a link is refused", f"{CR}/link.env", "token", "is a link")
-cred_case("a credential file open to others is refused", f"{CR}/dir/open.env", "token", "mode 600")
-cred_case("a credential folder reached through a link is refused", f"{CR}/linkdir/wrong.env", "token", "is a link")
 cred_case("a credential file without a token stops (no token)", f"{CR}/dir/empty.env", "token", "no VERCEL_TOKEN")
 r = run(["python3", f"{D}/vercel.py", "status", "--repo", "github.com/acme/shop"], cwd=FAKE_ROOT, merge=True,
         extra_env={"BDD_VERCEL_API": "https://evil.example"})
@@ -960,7 +948,7 @@ os.remove(f"{S}/public/extra.html")
 judge(r'''import json, os, sys
 root, cred, vs = sys.argv[1:]
 token = next(l.split("=", 1)[1].strip() for l in open(cred) if l.startswith("VERCEL_TOKEN="))
-skip = {os.path.realpath(cred), os.path.realpath(os.path.join(root, "creds", "dir", "open.env"))}
+skip = {os.path.realpath(cred)}
 hits, scanned = [], 0
 for base, dirs, files in os.walk(root):
     for f in files:

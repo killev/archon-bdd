@@ -19,9 +19,6 @@ import { fetchBranch } from '../remote.ts';
 import { sameRepo } from '../identity.ts';
 import { sprintRef } from '../sprint-ref.ts';
 
-/** The deploy token's name, never read here but to refuse a run that has it in its environment. */
-const TOKEN_NAME = ['VERCEL', 'TOKEN'].join('_');
-
 function git(...args: string[]): string {
   return execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', ...args], { encoding: 'utf8' }).trim();
 }
@@ -54,7 +51,6 @@ function deployTarget(): boolean {
 }
 
 function main(): void {
-  if ((process.env[TOKEN_NAME] ?? '') !== '') throw new Error('this run has VERCEL_TOKEN in its environment');
   const sprint = sprintRef(input('repo'), input('sprint'));
   const number = Number(input('pr'));
   if (!Number.isInteger(number) || number <= 0) throw new Error(`pr must be the sprint's pull request number, not ${input('pr')}`);

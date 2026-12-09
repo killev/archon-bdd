@@ -33,9 +33,6 @@ import { checkoutPath, manifestFull, read, sprintMarker, thisIssue } from '../..
 const BUILDER = { coding: 'bdd-sprint-ship', foundation: 'bdd-foundation-ship' } as const;
 const ORDER = 'docs/order.yaml';
 
-/** The deploy token's name, never read here but to refuse a run that has it in its environment. */
-const TOKEN_NAME = ['VERCEL', 'TOKEN'].join('_');
-
 function put(path: string, content: string | Uint8Array): void {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, content);
@@ -51,9 +48,6 @@ interface Taken {
 function main(): void {
   const kind = input('kind').trim();
   if (kind !== 'coding' && kind !== 'foundation') throw new Error(`kind must be coding or foundation, not ${JSON.stringify(kind)}`);
-  if ((process.env[TOKEN_NAME] ?? '') !== '') {
-    throw new Error('this run has VERCEL_TOKEN in its environment: the token lives only in ~/.bdd-pack/deploy.env; restart the server without it');
-  }
   const sprint = thisIssue();
   const view = viewIssue(sprint);
   if (view.state !== 'open') throw new Error(`sprint issue ${sprint.number} is closed`);

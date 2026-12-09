@@ -33,7 +33,7 @@ write(STATE, r'''{"repos": [{"host": "github.com", "path": "acme/shop", "git": "
     {"number": 1, "title": "the product", "body": "<!-- bdd:product -->", "labels": ["bdd-product"]},
     {"number": 4, "title": "Foundation", "body": "<!-- bdd:sprint 1 @foundation -->\nThe foundation.", "labels": ["bdd-sprint"]},
     {"number": 6, "title": "Sprint home", "body": "<!-- bdd:sprint 1 home -->\nA coding sprint.", "labels": ["bdd-sprint"]}]}],
- "items": [{"key": "issue-4", "projectKey": "acme/shop", "runs": ["run-f", "run-f-coding", "run-f-token"]},
+ "items": [{"key": "issue-4", "projectKey": "acme/shop", "runs": ["run-f", "run-f-coding"]},
            {"key": "issue-6", "projectKey": "acme/shop", "runs": ["run-c"]}]}
 ''')
 write(f"{F}/publish.ts", f'''import {{ readFileSync }} from 'node:fs';
@@ -117,12 +117,6 @@ elif "which bdd-sprint-ship builds, not bdd-foundation-ship" in err("claim-c") a
     ok("the foundation's claim refuses a coding sprint, writing nothing")
 else:
     fail(f"claim-c: {err('claim-c')}")
-if run_host("claim-t", "run-f-token", ".shared/scripts/sprint-claim.ts", {"kind": "foundation"}, {"VERCEL_TOKEN": "a-stand-in"}):
-    fail("a run holding the token claimed")
-elif "VERCEL_TOKEN in its environment" in err("claim-t"):
-    ok("a run whose environment holds the deploy token is refused")
-else:
-    fail(f"claim-t: {err('claim-t')}")
 if run_host("labels-c", "run-c", ".shared/scripts/sprint-labels.ts", {"kind": "foundation"}) and writes("labels-c") == 0:
     ok("the foundation's labels node leaves a coding sprint's labels alone")
 else:
