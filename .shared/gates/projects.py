@@ -78,7 +78,7 @@ class PortError(StackError):
 # ------------------------------------------------------------------- records
 
 def records_dir():
-    d = os.environ.get("BDD_PROJECTS_DIR") or os.path.join(os.path.dirname(safe._records()), "projects")
+    d = os.environ.get("BDD_PROJECTS_DIR") or os.path.join(os.path.expanduser("~"), ".cache", "bdd-pack", "projects")
     os.makedirs(d, mode=0o700, exist_ok=True)
     return os.path.realpath(d)
 

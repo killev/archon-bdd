@@ -13,7 +13,7 @@ Every run:
   sees the server's /.archon or another fake's state;
 - a short environment: PATH, LANG, HOME, TMPDIR, FAKE_ROOT, FAKE_OUTSIDE (a folder in the root
   for scenarios that need a path outside their own), PACK (the pack, to read), FAKES,
-  BDD_ADOPT_ROOT, BDD_ALLOC_DIR;
+  BDD_ADOPT_ROOT, BDD_PROJECTS_DIR;
 - runs exactly once: no retry here or anywhere below; afterwards FAKE_ROOT is deleted.
 Exit status: the scenario's.
 """
@@ -66,7 +66,7 @@ def main(argv):
 
     root = safe.make(f"fake-{name.replace('_', '-')}")
     try:
-        for d in ("home", "tmp", "alloc", "outside"):
+        for d in ("home", "tmp", "projects", "outside"):
             os.makedirs(os.path.join(root, d))
         env = {
             "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
@@ -77,7 +77,7 @@ def main(argv):
             "FAKE_OUTSIDE": os.path.join(root, "outside"),
             "PACK": PACK,
             "FAKES": FAKES,
-            "BDD_ALLOC_DIR": os.path.join(root, "alloc"),
+            "BDD_PROJECTS_DIR": os.path.join(root, "projects"),
             "BDD_ADOPT_ROOT": root,  # safe.py may adopt folders here, as it adopts Archon's
             "BDD_BUN": os.environ.get("BDD_BUN") or "bun",
             "PYTHONDONTWRITEBYTECODE": "1",

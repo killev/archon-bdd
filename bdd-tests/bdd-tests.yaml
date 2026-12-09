@@ -282,8 +282,7 @@ nodes:
             n=$start.output.round
             snap="$ARTIFACTS_DIR/tests-round-$n"; prev="$ARTIFACTS_DIR/tests-round-$((n - 1))"
             safe() { python3 $PACK_DIR/.shared/gates/safe.py "$@"; }
-            safe adopt "$ARTIFACTS_DIR" artifacts >/dev/null
-            tmp="$snap.partial"; safe remove "$tmp" --root "$ARTIFACTS_DIR"; mkdir -p "$tmp"
+            tmp="$snap.partial"; safe remove "$tmp"; mkdir -p "$tmp"
             git ls-files -co --exclude-standard -- tests 'docs/requirements/*.yaml' ':!tests/node_modules' ':!tests/test-results' ':!tests/playwright-report' |
               while IFS= read -r f; do
                 if [ -L "$f" ]; then

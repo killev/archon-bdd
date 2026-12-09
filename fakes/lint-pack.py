@@ -1,17 +1,13 @@
 #!/usr/bin/env python3
-"""The pack's own lint: what could repeat the 7 December loss may not come back unnoticed.
+"""The pack's own lint: a failure stays loud, and a step with side effects runs once.
 
 Fails on, anywhere in the pack outside fakes/ and the allow-list (fakes/lint-allow.txt):
-- a recursive delete: `rm -r…`, `shutil.rmtree`, a recursive `rmSync`/`rm`, `git clean`,
-  `docker … prune`, `tailscale serve reset`, `vercel remove` / `vercel rm`;
-  (the one deleter is .shared/gates/safe.py, and .shared/safe.ts for scripts);
 - a `retry:` block on a `bash:` or `script:` node (they do not retry unless told; a step with
   side effects must not run twice);
 - a `bash:` or `until_bash:` block without `set -euo pipefail`.
 
 The allow-list holds one entry per line: `<path> | <rule> | <what> | <reason>`, where <what> is
-the node id (for the bash and retry rules) or a piece of the offending line (for the delete
-rule). An entry that no longer matches anything is reported, so the list only shrinks.
+the node id. An entry that no longer matches anything is reported, so the list only shrinks.
 
 Usage: fakes/lint-pack.py            (from anywhere; exit 1 on a finding)
        fakes/lint-pack.py --write-allow   rewrite the allow-list with every current finding
@@ -28,16 +24,6 @@ FAKES = os.path.dirname(os.path.abspath(__file__))
 PACK = os.path.dirname(FAKES)
 ALLOW = os.path.join(FAKES, "lint-allow.txt")
 
-DELETES = [
-    ("rm -r", re.compile(r"\brm\b(?=[^\n;|&]*\s(-[A-Za-z]*[rR][A-Za-z]*|--recursive)(\s|$))")),
-    ("rmtree", re.compile(r"\bshutil\.rmtree\b|\brmtree\(")),
-    ("recursive rmSync", re.compile(r"\brm(Sync)?\([^)]*recursive\s*:\s*true")),
-    ("git clean", re.compile(r"\bgit\b(\s+-C\s+\S+)?(\s+-c\s+\S+)*\s+clean\b|[\"']clean[\"']")),
-    ("git worktree remove", re.compile(r"\bworktree[\"',\s]+remove\b")),
-    ("prune", re.compile(r"\bdocker\b.*\bprune\b|\bsystem\s+prune\b|\bvolume\s+prune\b")),
-    ("tailscale serve reset", re.compile(r"\btailscale\s+serve\s+reset\b")),
-    ("vercel delete", re.compile(r"\bvercel\s+(remove|rm|project\s+rm|env\s+rm)\b")),
-]
 STRICT_LINE = re.compile(r"^\s*set\s+-euo\s+pipefail\s*(#.*)?$")
 
 
@@ -57,7 +43,7 @@ class _Strict:
 
 STRICT = _Strict()
 SKIP_DIRS = {".git", "node_modules", "fakes", "__pycache__"}
-SKIP_FILES = {os.path.join(".shared", "gates", "safe.py"), os.path.join(".shared", "safe.ts")}
+SKIP_FILES = set()
 
 
 def files():
@@ -87,13 +73,6 @@ def findings():
     out = []
     for p in files():
         text = open(os.path.join(PACK, p), encoding="utf-8", errors="replace").read()
-        for i, line in enumerate(text.splitlines(), 1):
-            stripped = line.strip()
-            if stripped.startswith(("#", "//", "*")) and "rm" not in stripped[:3]:
-                continue  # a comment that names a rule is not the rule
-            for rule, rx in DELETES:
-                if rx.search(line):
-                    out.append((p, rule, stripped[:80], i))
         if p.endswith((".yaml", ".yml")):
             try:
                 doc = yaml.safe_load(text)

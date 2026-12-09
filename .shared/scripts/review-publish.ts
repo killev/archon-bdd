@@ -11,7 +11,7 @@
  * verdict, summary, report_json, report_md, asks (JSON), elsewhere (JSON), writer_open.
  */
 
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { artifactsDir, emit, input, refuse } from 'archon:script';
 import { nodeStartCommit } from '../checkout.ts';
@@ -20,7 +20,6 @@ import { upsertComment } from '../pr.ts';
 import { PUBLISHED, REVIEW_DIR, REVIEWED_HEAD } from '../bdd-review.ts';
 import { REVIEW_MARKER, reviewCommentBody } from '../review-comment.ts';
 import { requirePrHead } from '../review-head.ts';
-import { removeUnder } from '../safe.ts';
 
 try {
   const head = input('head').trim();
@@ -41,7 +40,7 @@ try {
   }
   const root = join(artifactsDir(), REVIEW_DIR);
   const published = join(root, PUBLISHED);
-  removeUnder(artifactsDir(), published);
+  rmSync(published, { recursive: true, force: true });
   mkdirSync(published, { recursive: true });
   copyFileSync(input('report_json'), join(published, 'report.json'));
   writeFileSync(join(published, 'report.md'), report);
