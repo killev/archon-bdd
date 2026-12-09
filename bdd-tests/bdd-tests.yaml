@@ -445,6 +445,14 @@ nodes:
       set -euo pipefail
       repo=$INPUTS.repo
       features=$INPUTS.features
+      # Only a done round commits the tests, as bdd-deliver's report delivers only a delivered one
+      # (E3): a loop that ended any other way (a dry run's one iteration, a resume past the bound)
+      # must not leave its tests committed (exec smoke 7: a red round's tests were committed).
+      done=$rounds.output.done
+      if [ "$done" != "true" ]; then
+        echo "bdd-tests: the rounds ended without a done round (done: ${done:-none}); nothing is committed" >&2
+        exit 1
+      fi
       # What the test runner leaves behind is never committed, whatever the repository ignores.
       # A sprint whose every promise is held by review may have no tests/ at all.
       if [ -d tests ]; then
