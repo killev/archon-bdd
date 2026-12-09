@@ -786,7 +786,6 @@ export interface WorkflowOutputs {
       readonly ok: boolean;
       readonly remote: string;
       readonly local: string;
-      readonly tailscale?: string | null;
       readonly problems: ReadonlyArray<string>;
     };
     evidence: {

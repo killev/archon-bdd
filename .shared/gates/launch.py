@@ -7,7 +7,7 @@ commit it should.
       foundation (the default): app.yaml is version 2 and gives everything the launch check
       runs (services, Compose file, web service, build, start, stop, reset, dirty, fingerprint,
       ready, revision, probes). coding: app.yaml is in the form of its version (1 or 2).
-  launch.py local [--no-tailscale] [--revision <sha>]
+  launch.py local [--revision <sha>]
       One line per step; any failure fails the check; when the cleanup also fails, the first
       failure is the one reported last. In order:
       - the records of earlier checks whose owner is gone are reconciled (projects.py janitor);
@@ -21,17 +21,13 @@ commit it should.
       - reset: fingerprint (one line), dirty, the fingerprint differs, reset, it is as before;
       - copy B beside A (its own project): build, start, ready, services, revision, probes;
         `dirty` on B leaves A's fingerprint as it was;
-      - Tailscale (unless --no-tailscale, or settings.yaml's launch.tailscale is false): a
-        foreground `tailscale serve` session on a port no mapping uses, to A (its process
-        recorded); the first probe passes through this machine's Tailscale address; the session
-        ends, and its mapping with it (Tailscale removes only that one);
       - B and A stopped by their own `stop`: exit 0, and no container, network or volume left
         with either project's label; then the images built for them removed by that label, and
         nothing at all left; their ports closed.
   launch.py remote <sha> [--url <url>]
       The deployment (docs/deploy.json's `url`, or --url) answers `revision` with exactly <sha>,
       and every deploy.probes passes. No credential is read or sent.
-  launch.py base [--base <ref>] [--no-tailscale] [--record <file>]
+  launch.py base [--base <ref>] [--record <file>]
       A coding sprint is built on a working foundation: the pinned base (--base, else $BASE, else
       the merge base of HEAD with origin/HEAD, origin/main or main; bdd-sprint-ship passes the commit its
       checkout was cut from) holds docs/foundation.json (a regular file, a JSON object),
@@ -152,14 +148,12 @@ def poll(fn, seconds):
 
 
 class Local:
-    def __init__(self, doc, revision, tailscale):
+    def __init__(self, doc, revision):
         self.entry = doc["app"]
         self.revision = revision
         self.docker = projects.Docker()
-        self.ts = projects.Tailscale() if tailscale else None
         self.stacks = []
         self.stopped = set()
-        self.mapping = None
         _, self.ready_s = projects.ready_spec(self.entry)
 
     def new_stack(self, letter):
@@ -229,27 +223,6 @@ class Local:
                 raise Failed("dirty on copy B changed copy A: the copies share data")
         step("B: dirty on B leaves A as it was", proof)
 
-    def tailscale(self, a):
-        def proof():
-            ip, name = self.ts.me()
-            port = self.ts.free_port()
-            target = a.url
-            proc = self.ts.start(port, target)
-            self.mapping = (a.project, port, proc)
-            projects.update(a.project, tailscale={"port": port, "target": target, "pid": proc.pid,
-                                                  "start": projects.process_start(proc.pid)})
-            first = (self.entry.get("probes") or [{"path": projects.ready_spec(self.entry)[0], "status": 200}])[0]
-            why = poll(lambda: projects.probe_problem(f"http://{ip}:{port}", first, host=f"{name}:{port}"), 30)
-            if why:
-                raise Failed(f"through http://{name}:{port} ({ip}): {why}")
-            why = self.ts.end(proc, port)
-            if why:
-                raise Failed(why)
-            self.mapping = None
-            projects.update(a.project, tailscale=None)
-            return f"{name}:{port} answered; its serve session ended and its mapping with it"
-        step("A: through this machine's Tailscale address", proof)
-
     def stop(self, s, label):
         def proof():
             self.stopped.add(s.project)
@@ -280,8 +253,6 @@ class Local:
         step("B: revision", lambda: self.revision_ok(b))
         self.probes(b, "B")
         self.isolation(a, b)
-        if self.ts:
-            self.tailscale(a)
         self.stop(b, "B")
         self.stop(a, "A")
 
@@ -293,22 +264,9 @@ class Local:
         return self.revision[:12]
 
     def cleanup(self):
-        """After a failure (or a cancel): the mapping, then each copy's stop and removal by label.
+        """After a failure (or a cancel): each copy's stop and removal by label.
         Returns what could not be cleaned up."""
         problems = []
-        kept = set()
-        if self.mapping and self.ts:
-            project, port, proc = self.mapping
-            try:
-                why = self.ts.end(proc, port)
-                if why:
-                    problems.append(why)
-                    kept.add(project)
-                else:
-                    projects.update(project, tailscale=None)
-            except (StackError, OSError) as e:
-                problems.append(str(e))
-                kept.add(project)
         for s in reversed(self.stacks):
             if projects.read(s.project) is None:
                 continue  # stopped and released
@@ -326,8 +284,6 @@ class Local:
                 rest = {"?": str(e)}
             if purge or rest:
                 problems += [f"{s.project}: {x}" for x in purge] + ([f"{s.project}: still there: {rest}"] if rest else [])
-            elif s.project in kept:
-                problems.append(f"{s.project}: its record is kept for the janitor (its Tailscale session)")
             else:
                 projects.release(s.project)
         return problems
@@ -345,7 +301,6 @@ def head():
 
 
 def local(args):
-    tailscale = "--no-tailscale" not in args and bool(LAUNCH.get("tailscale", True))
     revision = args[args.index("--revision") + 1] if "--revision" in args else head()
     if not revision or not SHA.match(revision):
         print(f"launch local: no commit to check the revision against ({revision!r})")
@@ -365,7 +320,7 @@ def local(args):
     for line in projects.janitor(out=lambda m: print(f"     {m}", flush=True)):
         print(f"     janitor left: {line}")
     signal.signal(signal.SIGTERM, lambda *a: sys.exit(143))  # a cancel cleans up like a failure
-    check = Local(doc, revision, tailscale)
+    check = Local(doc, revision)
     failure = None
     try:
         check.run()
@@ -446,8 +401,6 @@ def base(args):
             return 1
         print(f"ok   the base {b[:12]} checked out apart from this tree", flush=True)
         argv = [sys.executable, os.path.join(HERE, "launch.py"), "local", "--revision", b]
-        if "--no-tailscale" in args:
-            argv.append("--no-tailscale")
         p = subprocess.Popen(argv, cwd=tree, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         last = ""
         try:

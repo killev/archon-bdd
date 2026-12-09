@@ -15,9 +15,9 @@ description: |
   agent, the deploy files only, no side effect) → scope (the whole diff inside the deploy
   files) → review (the other provider) → commit (its tests/changes.md line, the frozen
   record, publish.py, then the full validation at the new head) → cutover (the permanent
-  address to the candidate, read back; the Tailscale mapping switched; only then the
-  previous copy stopped and removed) → evidence → publish (the links on the issue and the
-  pull request) → report (the evidence, or the reason on the issue and the run fails). A
+  address to the candidate, read back; only then the previous copy stopped and removed) →
+  evidence → publish (the links on the issue and the pull request) → report (the evidence,
+  or the reason on the issue and the run fails). A
   failed or exhausted attempt stops its own candidate; the previous copy keeps serving.
   Without a deploy target in the architecture: no deployment and no kept copy; the evidence
   says so.
@@ -261,7 +261,6 @@ nodes:
         ok: { type: boolean }
         remote: { type: string }
         local: { type: string }
-        tailscale: { type: [string, 'null'] }
         problems: { type: array, items: { type: string } }
       required: [ok, remote, local, problems]
 

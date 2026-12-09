@@ -1,6 +1,6 @@
 """The snapshot before a merge (plan step 7), inside fakes/run's wall: the pack's provider operations
 (.shared/deploy/vercel.py) against a fake Vercel API on this machine (fakes/lib/vercel-fake.py), the
-kept copy (live.py) against the Docker and Tailscale shims, the snapshot's steps (snapshot.py), and
+kept copy (live.py) against the Docker shim, the snapshot's steps (snapshot.py), and
 its scripts and the merge (snapshot-*.ts, sprint-merge.ts) through the fake host with a forge backed
 by real refs. No network, no Docker daemon, no real deploy. The full validation is a stand-in here
 (the other fakes and step 9 hold the real one)."""
@@ -43,10 +43,9 @@ exit "$code"
 ''')
 D = f"{AP}/.shared/deploy"
 
-# Shims for Docker and Tailscale; git's own identity.
+# A shim for Docker; git's own identity.
 DS = f"{FAKE_ROOT}/docker-state.json"
-TS = f"{FAKE_ROOT}/tailscale-state.json"
-for name, shim, state in (("docker", "docker-shim.py", DS), ("tailscale", "tailscale-shim.py", TS)):
+for name, shim, state in (("docker", "docker-shim.py", DS),):
     write(f"{FAKE_ROOT}/bin/{name}", f'''#!/usr/bin/python3
 import os, sys
 os.execv("/usr/bin/python3", ["/usr/bin/python3", {os.path.join(FAKES, "lib", shim)!r}, "--state", {state!r}, *sys.argv[1:]])
@@ -84,7 +83,7 @@ def cleanup():
         VPID.wait(timeout=10)
     except subprocess.TimeoutExpired:
         VPID.kill()
-    for path, key in ((DS, "containers"), (TS, "foreground")):
+    for path, key in ((DS, "containers"),):
         try:
             st = jload(path)
         except (OSError, ValueError):
@@ -446,18 +445,17 @@ if ok_(snap(S, "run-s1", 3, "evidence", "--base", B1, "--product", "1", "--sprin
 else:
     fail(f"evidence: {cat('run-s1-evidence.json', 'run-s1-evidence.err')}")
 judge(r'''import json, sys, urllib.request
-ev, a, st, ts, vs = json.load(open(sys.argv[1])), sys.argv[2], json.loads(sys.argv[3]), json.load(open(sys.argv[4])), json.load(open(sys.argv[5]))
+ev, a, st, vs = json.load(open(sys.argv[1])), sys.argv[2], json.loads(sys.argv[3]), json.load(open(sys.argv[4]))
 ok = ev["head"] == a and ev["local"]["revision"] == a and ev["remote"]["revision"] == a and ev["deploy"] is True and ev["database"]
 print("ok   the evidence: head, base, both serving revisions, the deployment and the database ids" if ok else f"FAIL evidence {ev}")
 rev = urllib.request.urlopen(ev["remote"]["url"] + "/__bdd/revision", timeout=5).read().decode()
 print("ok   the permanent address answers the head" if rev == a else f"FAIL permanent answers {rev}")
-fg = [f for f in (ts.get("foreground") or {}).values()]
-ok = len(fg) == 1 and fg[0]["target"] == st["current"]["url"] and str(st["tailscale"]["port"]) == str(fg[0]["port"])
-print("ok   one Tailscale serve session maps the kept copy, its process recorded" if ok else f"FAIL tailscale {fg} {st['tailscale']}")
+ok = st["current"]["url"].startswith("http://127.0.0.1:") and "tailscale" not in st and "tailscale" not in ev
+print("ok   the kept copy answers on 127.0.0.1 only; nothing of Tailscale in the state or the evidence" if ok else f"FAIL kept copy {st['current']['url']} {sorted(st)} {sorted(ev)}")
 dep = [d for d in vs["deployments"].values() if d["meta"].get("bddSha") == a]
 ok = len(dep) == 1 and dep[0]["target"] == "production" and dep[0]["autoAssignCustomDomains"] is False and dep[0]["env"]["BDD_REVISION"] == a
 print("ok   one production deployment that took no domain, built with BDD_REVISION" if ok else f"FAIL deployments {dep}")
-''', f"{W}/run-s1-evidence.json", A, live_state("shop"), TS, VS)
+''', f"{W}/run-s1-evidence.json", A, live_state("shop"), VS)
 EVIDENCE1 = read(f"{W}/run-s1-evidence.json").rstrip("\n")
 if h("pub1", S, "run-s1", ".shared/scripts/snapshot-publish.ts", evidence=EVIDENCE1):
     ok("publish: the links on the issue and the pull request")
@@ -475,8 +473,8 @@ r = next(x for x in st["repos"] if x["path"] == "acme/shop")
 issue = next(i for i in r["issues"] if i["number"] == 2)
 pr = next(p for p in r["pulls"] if p["number"] == 3)
 mark = lambda cs: [c for c in cs if c["body"].startswith("<!-- bdd:snapshot -->")]
-ok = len(mark(issue["comments"])) == 1 and len(mark(pr["comments"])) == 1 and "fake-mac.tail0000.ts.net" in mark(issue["comments"])[0]["body"]
-print("ok   one snapshot comment on the issue and one on the pull request (published twice), with the Tailscale address" if ok else f"FAIL comments {issue['comments']} {pr['comments']}")
+ok = len(mark(issue["comments"])) == 1 and len(mark(pr["comments"])) == 1 and "The kept copy on this machine: http://127.0.0.1:" in mark(issue["comments"])[0]["body"]
+print("ok   one snapshot comment on the issue and one on the pull request (published twice), with the kept copy's address" if ok else f"FAIL comments {issue['comments']} {pr['comments']}")
 ''', FSTATE)
 # Another run of the same product while run-s1 holds it: refused.
 if ok_(snap(S, "run-other", 3, "reserve")):

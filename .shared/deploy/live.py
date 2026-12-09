@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The kept copy of a product: the commit last snapshotted, running on this machine between
-sprints, reached on 127.0.0.1 and through this machine's Tailscale address.
+sprints, reached on 127.0.0.1.
 
 A copy is staged beside the one serving and replaces it only once the snapshot passed. Its tree
 is the commit's files (`git archive`, unpacked with tarfile's `data` filter) in a folder safe.py
@@ -13,17 +13,11 @@ every probe). It survives Archon's worktree sweep (its tree is not the checkout)
 restart (`restart: unless-stopped`). Removed only by its own `stop`, then by the exact label of its
 project (projects.py), then its tree by safe.py: never by a pattern, never `prune`.
 
-The Tailscale mapping of the kept copy is a `tailscale serve` foreground session started
-detached (its own session, its output to tailscale.log in the product's folder), its process
-recorded; a switch ends that recorded process (Tailscale drops the mapping with it) and starts one
-for the new copy on the same port. Never `off`, never `reset`. A session does not survive a
-restart of the machine: the next snapshot starts one again.
-
   live.py stage <sha> --repo R          stage a candidate copy of <sha> from the checkout (run
                                         again: the staged copy is checked and kept; a copy left
                                         half-staged by a crash is removed first)
-  live.py promote <sha> --repo R        the candidate becomes the copy serving: the Tailscale
-                                        session switched to it, then the previous copy retired
+  live.py promote <sha> --repo R        the candidate becomes the copy serving, then the previous
+                                        copy retired
   live.py retire <sha> --repo R         stop and remove a candidate (never the copy serving)
   live.py serving --repo R              the copy serving: its commit and what its revision answers
   live.py reserve --repo R --run X --pr N --head H     the product's reservation, held to merge
@@ -266,49 +260,6 @@ def retire(repo, sha):
     return problems
 
 
-# ------------------------------------------------------------------- Tailscale
-
-def _tailscale_on():
-    return bool(DEPLOY.get("tailscale", True)) and bool(LAUNCH.get("tailscale", True))
-
-
-def _end_session(ts, rec):
-    if not rec or not rec.get("pid"):
-        return None
-    if not projects.stop_worker(int(rec["pid"]), rec.get("start")):
-        return f"the tailscale serve session {rec['pid']} still runs"
-    end = time.monotonic() + 10
-    while ts.mappings(rec["port"]) and time.monotonic() < end:
-        time.sleep(0.3)
-    if ts.mappings(rec["port"]):
-        return f"the mapping on port {rec['port']} is still there after its session ended"
-    return None
-
-
-def switch_tailscale(d, old, target):
-    """End the old session (by its recorded process), start one for `target` on the same port.
-    On a failure the old target is mapped again. Returns the new record."""
-    ts = projects.Tailscale()
-    ip, name = ts.me()
-    port = int(old["port"]) if old and old.get("port") else ts.free_port()
-    why = _end_session(ts, old)
-    if why:
-        raise Failed(why)
-    log = os.path.join(d, "tailscale.log")
-    try:
-        proc = ts.start(port, target, log=log)
-    except StackError as e:
-        if old and old.get("target"):
-            try:
-                back = ts.start(port, old["target"], log=log)
-                old.update(pid=back.pid, start=projects.process_start(back.pid))
-            except StackError:
-                pass
-        raise Failed(f"the Tailscale mapping could not be switched: {e}")
-    return {"port": port, "pid": proc.pid, "start": projects.process_start(proc.pid), "target": target,
-            "address": f"http://{name}:{port}"}
-
-
 def promote(repo, sha):
     """The staged candidate of `sha` becomes the copy serving; the previous copy is retired after."""
     d = state.product_dir(repo)
@@ -316,22 +267,14 @@ def promote(repo, sha):
         st = state.load(d)
         cur = st.get("current")
         if cur and cur.get("sha") == sha:
-            return {"ok": True, "copy": cur, "tailscale": st.get("tailscale"), "retired": [], "problems": []}
+            return {"ok": True, "copy": cur, "retired": [], "problems": []}
         copy = st["candidates"].get(sha)
         if not copy or copy.get("status") != "staged":
             return {"ok": False, "reason": f"no staged copy of {sha[:12]} to promote"}
         why = check(copy)
         if why:
             return {"ok": False, "reason": f"the staged copy of {sha[:12]} does not answer: {why}"}
-        ts_rec = st.get("tailscale")
         problems = []
-        if _tailscale_on():
-            try:
-                ts_rec = switch_tailscale(d, st.get("tailscale"), copy["url"])
-            except (Failed, StackError) as e:
-                state.save(d, st)
-                return {"ok": False, "reason": str(e)}
-        st["tailscale"] = ts_rec
         st["candidates"].pop(sha, None)
         st["current"] = dict(copy, status="serving", since=state.now())
         if cur:
@@ -341,7 +284,7 @@ def promote(repo, sha):
     if cur:
         problems += retire(repo, cur["sha"])
         retired.append(cur["sha"])
-    return {"ok": True, "copy": st["current"], "tailscale": ts_rec, "retired": retired, "problems": problems}
+    return {"ok": True, "copy": st["current"], "retired": retired, "problems": problems}
 
 
 def serving(repo):
@@ -352,7 +295,7 @@ def serving(repo):
     if not cur:
         return {"ok": True, "copy": None}
     why = check(cur)
-    return {"ok": why is None, "copy": cur, "reason": why, "tailscale": st.get("tailscale")}
+    return {"ok": why is None, "copy": cur, "reason": why}
 
 
 # ------------------------------------------------------------------- the reservation
@@ -401,7 +344,7 @@ def status(repo):
     with state.locked(repo):
         st = state.load(d)
     return {"ok": True, "current": st.get("current"), "candidates": st.get("candidates"),
-            "reservation": st.get("reservation"), "tailscale": st.get("tailscale"), "remote": st.get("remote")}
+            "reservation": st.get("reservation"), "remote": st.get("remote")}
 
 
 def main(argv):

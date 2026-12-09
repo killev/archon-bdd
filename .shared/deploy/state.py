@@ -5,8 +5,7 @@ snapshot.py): one folder per product repository, `<root>/<owner>__<name>/`, wher
 
   state.json     the kept copy serving now (`current`), the candidates being staged, the product
                  reservation, every snapshot attempt (its budget), what the permanent address
-                 serves (`remote`), the evidence each pull request's merge requires, and the
-                 Tailscale session of the kept copy
+                 serves (`remote`), and the evidence each pull request's merge requires
   provider.json  the provider's ledger (vercel.py): what the pack created and its ids, the
                  intents written before a create, every deployment by its attempt
   seed.key       the key the seed endpoint requires (mode 600)
@@ -123,7 +122,7 @@ def load(d):
     st = read_json(d, "state.json", {})
     for k in ("candidates", "attempts", "evidence"):
         st.setdefault(k, {})
-    for k in ("current", "reservation", "remote", "tailscale"):
+    for k in ("current", "reservation", "remote"):
         st.setdefault(k, None)
     return st
 

@@ -46,11 +46,10 @@ it is removed only by the exact label `com.docker.compose.project=<that name>`, 
 back first; never `prune`, never a pattern, so two gates and a kept copy on one daemon leave each
 other alone. The janitor (`launch.py janitor`, and the start of every `launch.py local`)
 reconciles only the records whose owner is gone, ending a gone owner's lifecycle command first;
-a record is released once nothing of its project is left. The launch check's Tailscale mapping is
-a foreground `tailscale serve` session on a free port, gone with its process; never `off` or
-`reset`. The gates' Compose override (`$BDD_COMPOSE_OVERRIDE`) adds a label and, in the mutation
-step, two bind mounts of the step's own folders; what a container writes there is read back as a
-bounded regular file (`run.read_child`).
+a record is released once nothing of its project is left. The gates' Compose override
+(`$BDD_COMPOSE_OVERRIDE`) adds a label and, in the mutation step, two bind mounts of the step's
+own folders; what a container writes there is read back as a bounded regular file
+(`run.read_child`).
 
 ## The kept copy — `.shared/deploy/live.py`
 
@@ -94,13 +93,10 @@ is removed after. `launch-docker` and `mutate-docker` use the test container's o
   own test project (plan question 4.12); it must hold no personal data or secret.
 - **The Vercel API is a fake here.** The shapes `vercel.py` uses follow the documented REST API;
   they are proved against the real API only in plan step 9.
-- **A kept copy's Tailscale session ends with the machine**; the next snapshot (or
-  `live.py serving`) reads the port again and maps it.
 - **The provider ledger proves ownership by its own records** (B3): a third party that creates the
   intended name in the team inside the lost-answer window would be adopted.
 - **Crash windows the snapshot does not reconcile itself** (B5, B6, B9): a crash inside the
-  repair's commit leaves the checkout dirty; a seed whose answer was lost is sent again; a crash
-  between starting the kept copy's Tailscale session and recording it leaves that session running.
+  repair's commit leaves the checkout dirty; a seed whose answer was lost is sent again.
 - **The reservation fences runs, not every step** (B9).
 - **The repair's approval is bound to its paths, not its bytes** (B7).
 - **The frozen record of a coding sprint is still the working tree's** (B8).

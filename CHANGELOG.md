@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- **No Tailscale (rc.14).** The pack runs only in the bdd Archon container, which has no
+  `tailscale`, and what people look at is the product's test address on Vercel; stage 4's base
+  check failed at "A: through this machine's Tailscale address: tailscale is not installed". The
+  pack no longer maps or checks anything through Tailscale; a kept copy answers on `127.0.0.1`
+  only, and opening one from another device is the operator's job, by hand, outside the pack.
+  Gone: `settings.yaml`'s `launch.tailscale` and `deploy.tailscale`; the launch check's Tailscale
+  step and `--no-tailscale` (`launch.py local`, `launch.py base`); `projects.Tailscale`, the
+  `tailscale` field of a gate's record and the janitor's ending of its session; the kept copy's
+  mapping (`live.py`'s `switch_tailscale`, `tailscale.log`), the `tailscale` field of the
+  product's `state.json`, of the cutover's output (`bdd-snapshot.yaml`) and of the evidence; the
+  snapshot comment names the kept copy by its `127.0.0.1` address. A `state.json` written before
+  keeps its old `tailscale` record unread; a session it names that still runs is the operator's
+  to end. Docs: D3 (`architecture-standards.md`), `architecture-format.md`, `safety.md`,
+  `README.md`. Fakes: `fakes/lib/tailscale-shim.py` deleted; `launch` loses its foreign-mapping
+  case (17) and checks that no step goes through Tailscale, as `coding`'s base check does;
+  `snapshot` checks that the state and the evidence hold nothing of Tailscale; `launch-docker`
+  always runs without it. Still 19 fakes.
+
 - **An answer may be `Qn: none` (rc.12).** T12 turned every interview default into a frozen
   rule or decision and a review id (42 rules, 40 review ids for a two-page counter). The feature
   and architecture interviews now offer `Qn: none` in their asks. In a feature, an answer that

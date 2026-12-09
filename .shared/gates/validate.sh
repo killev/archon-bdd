@@ -43,7 +43,7 @@
 # base with origin/main or main).
 # Runs every step, printing each with "== "; exits 1 when any fails.
 # Needs python3 with PyYAML and alint; the tests install themselves (tests/run.sh); the launch
-# check needs Docker (and Tailscale, unless settings.yaml says launch.tailscale: false).
+# check needs Docker.
 set -uo pipefail
 # The gates beside this script; the project is the checkout it runs in.
 G="$(cd "$(dirname "$0")" && pwd)"

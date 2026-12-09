@@ -76,8 +76,7 @@ names a hosting target, on the deployment. Written into `app.yaml` (the format:
   started it and a restart of the computer.
 - **D3 Ports.** Only the web service publishes a port, on `127.0.0.1`, chosen by Docker
   (`127.0.0.1::<port>`); every Compose name comes from `$NAME` (`-p "$NAME"`), so two copies run
-  side by side. The local network reaches a kept copy only through a `tailscale serve` mapping
-  the pack adds and removes by its port.
+  side by side. A kept copy answers on `127.0.0.1` only.
 - **D4 Ready and revision.** `ready` answers 2xx once every service the pages need answers (its
   body says so for each, e.g. `"database":"ok"`); `revision` answers the 40-character commit
   the app was built from (`$BDD_REVISION`, given to the build only: a build argument baked into

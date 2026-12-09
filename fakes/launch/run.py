@@ -1,6 +1,6 @@
 """The launch check (launch.py) and the version 2 app (serve.App), inside fakes/run's wall, against
-stand-ins for Docker and Tailscale (fakes/lib/docker-shim.py, tailscale-shim.py): the products are
-folders in $FAKE_ROOT, their "containers" processes the shim starts, its world a JSON file."""
+a stand-in for Docker (fakes/lib/docker-shim.py): the products are folders in $FAKE_ROOT, their
+"containers" processes the shim starts, its world a JSON file."""
 import json
 import os
 import re
@@ -15,9 +15,8 @@ sys.path.insert(0, os.path.join(os.environ["FAKES"], "lib"))
 from fake import *  # noqa: E402,F403
 
 DS = f"{FAKE_ROOT}/docker-state.json"
-TS = f"{FAKE_ROOT}/tailscale-state.json"
 REC = f"{FAKE_ROOT}/projects"
-for name, shim, state in (("docker", "docker-shim.py", DS), ("tailscale", "tailscale-shim.py", TS)):
+for name, shim, state in (("docker", "docker-shim.py", DS),):
     write(f"{FAKE_ROOT}/bin/{name}", f'''#!/usr/bin/python3
 import os, sys
 os.execv("/usr/bin/python3", ["/usr/bin/python3", {os.path.join(FAKES, "lib", shim)!r}, "--state", {state!r}, *sys.argv[1:]])
@@ -56,15 +55,6 @@ def alive(pid):
     except Exception:
         return False
 
-
-def ts_left():
-    st = jload(TS)
-    fg = [f["port"] for f in (st.get("foreground") or {}).values() if alive(f.get("pid"))]
-    return f"{' '.join(sorted(st['mappings']) + sorted(fg)) or 'none'} {'reset' if st.get('reset_called') else ''}"
-
-
-# A foreign mapping that is no run's: it must survive every check.
-must(["tailscale", "serve", "--bg", "--yes", "--http=39999", "http://127.0.0.1:1"])
 
 APP = '''version: 2
 app:
@@ -132,12 +122,12 @@ r = launch(d)
 missing = "".join(f" [{w}]" for w in (
     "ok   form: app.yaml version 2, complete", "ok   A: start, detached", "ok   A: revision",
     "ok   A: probe /", "ok   A: probe /admin", "ok   A: probe /__bdd/ready needs db",
-    "ok   A: reset (fingerprint", "ok   B: dirty on B leaves A as it was", "ok   A: through this machine's Tailscale address",
+    "ok   A: reset (fingerprint", "ok   B: dirty on B leaves A as it was",
     "ok   B: stopped by its stop", "ok   A: stopped by its stop", "launch local: pass") if w not in r.out)
-if not missing and r.rc == 0 and left() == "empty" and records() == 0 and ts_left() == "39999 ":
-    ok("a good product: every step passes; no container, network, volume or image left; records released; only the foreign Tailscale mapping left")
+if not missing and r.rc == 0 and left() == "empty" and records() == 0 and "Tailscale" not in r.out:
+    ok("a good product: every step passes, none through Tailscale; no container, network, volume or image left; records released")
 else:
-    fail(f"the good product: exit {r.rc}, missing{missing}, left {left()}, records {records()}, tailscale {ts_left()}: {r.out}")
+    fail(f"the good product: exit {r.rc}, missing{missing}, left {left()}, records {records()}: {r.out}")
 images_built = sum(1 for c in calls() if c[:2] == ["image", "rm"])
 if images_built >= 2:
     ok(f"the images built for A and B were removed by their label ({images_built} image rm)")
@@ -169,10 +159,10 @@ def expect_fail(name, stepw, what):
     lines = r_.out.split("\n")
     at_step = [l for l in lines if f"FAIL {stepw}" in l]
     if (r_.rc == 1 and any(what in l for l in at_step) and f"launch local: FAIL at {stepw}" in lines[-1]
-            and left() == "empty" and records() == 0 and ts_left() == "39999 "):
+            and left() == "empty" and records() == 0):
         ok(f"{name}: fails at '{stepw}' ({what}), and nothing is left")
     else:
-        fail(f"{name}: exit {r_.rc}, left {left()}, records {records()}, tailscale {ts_left()}: {r_.out}")
+        fail(f"{name}: exit {r_.rc}, left {left()}, records {records()}: {r_.out}")
 
 
 d = mk("bogus")
@@ -341,10 +331,7 @@ must(["docker", "compose", "-p", "bdd-live-owner-repo-12345678", "-f", "compose.
 run(["python3", "-c", 'import sys; sys.path.insert(0, sys.argv[1]); import projects; d = projects.Docker(); '
      'print(d.purge("bdd-gate-00000000bb"), d.purge("bdd-gate-00000000cc")); d.close()', G])
 
-# 17. A Tailscale mapping on the port the check would use: never taken over, never reset.
-ok("the foreign Tailscale mapping is still there; no reset was ever asked") if ts_left() == "39999 " else fail(f"tailscale: {ts_left()}")
-
-# 18. launch.py remote: the deployment answers the commit and its probes, at the recorded address.
+# 17. launch.py remote: the deployment answers the commit and its probes, at the recorded address.
 d = mk("remote")
 sha = must(["git", "rev-parse", "HEAD"], cwd=d).strip()
 with open(f"{d}/docs/architecture/app.yaml", "a") as fh:
@@ -395,7 +382,7 @@ if (r.rc == 0 and "launch remote: pass" in r.out and r2.rc == 1 and "FAIL revisi
 else:
     fail(f"launch remote: {r.rc}/{r2.rc}/{r3.rc}/{r4.rc}: {r.out} | {r2.out} | {r3.out} | {r4.out}")
 
-# 19. validate.sh foundation, end to end: the architecture commit, then the implementation; the
+# 18. validate.sh foundation, end to end: the architecture commit, then the implementation; the
 #     frozen set recorded with the ops files allowed, then sealed. And the same tree with a
 #     feature file fails the foundation's history.
 if shutil.which("alint"):

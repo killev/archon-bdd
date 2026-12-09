@@ -1,6 +1,6 @@
-"""Coding sprints on the real foundation (plan step 8), inside fakes/run's wall, against the stand-ins
-for Docker and Tailscale (fakes/lib/docker-shim.py, tailscale-shim.py): the products are folders in
-$FAKE_ROOT, their "containers" processes the shim starts, its world a JSON file.
+"""Coding sprints on the real foundation (plan step 8), inside fakes/run's wall, against the stand-in
+for Docker (fakes/lib/docker-shim.py): the products are folders in $FAKE_ROOT, their "containers"
+processes the shim starts, its world a JSON file.
 
   - a product with services never meets a blank page: a missing start, a failed start, a bad seed
     (reset) and a failed stop each fail the red check, by name; an older product without its app
@@ -24,9 +24,8 @@ sys.path.insert(0, os.path.join(os.environ["FAKES"], "lib"))
 from fake import *  # noqa: E402,F403
 
 DS = f"{FAKE_ROOT}/docker-state.json"
-TS = f"{FAKE_ROOT}/tailscale-state.json"
 REC = f"{FAKE_ROOT}/projects"
-for name, shim, state in (("docker", "docker-shim.py", DS), ("tailscale", "tailscale-shim.py", TS)):
+for name, shim, state in (("docker", "docker-shim.py", DS),):
     write(f"{FAKE_ROOT}/bin/{name}", f'''#!/usr/bin/python3
 import os, sys
 os.execv("/usr/bin/python3", ["/usr/bin/python3", {os.path.join(FAKES, "lib", shim)!r}, "--state", {state!r}, *sys.argv[1:]])
@@ -285,15 +284,15 @@ def launch(dd, *args):
     return r_
 
 
-r = launch(d, "local", "--no-tailscale")
-r2 = launch(d, "base", "--base", broken_base, "--no-tailscale", "--record", f"{FAKE_ROOT}/base.rec")
+r = launch(d, "local")
+r2 = launch(d, "base", "--base", broken_base, "--record", f"{FAKE_ROOT}/base.rec")
 if (r.rc == 0 and r2.rc == 1 and "base: launch local: FAIL at B: stopped by its stop" in r2.out
         and "launch base: FAIL: the base is not a working foundation" in r2.out and not os.path.exists(f"{FAKE_ROOT}/base.rec")
         and worktrees(d) == 1 and left() == "empty" and records() == 0):
     ok("a broken base with a working branch: the branch passes launch local, the foundation check on the base fails; its checkout and projects are gone")
 else:
     fail(f"broken base: {r.rc}/{r2.rc}, worktrees {worktrees(d)}, left {left()}: {r2.out}")
-r = launch(d, "base", "--base", good_base, "--no-tailscale", "--record", f"{FAKE_ROOT}/base.rec")
+r = launch(d, "base", "--base", good_base, "--record", f"{FAKE_ROOT}/base.rec")
 if (r.rc == 0 and f"launch base: pass ({good_base})" in r.out and read(f"{FAKE_ROOT}/base.rec", "").rstrip("\n") == good_base
         and f"base: ok   A: revision: {good_base[:12]}" in r.out and worktrees(d) == 1 and left() == "empty"):
     ok("a working base: the launch check passes on exactly that commit, the pinned base is recorded, the checkout removed")
@@ -302,7 +301,7 @@ else:
 d2 = mk("unfounded")
 g(d2, "rm", "-q", "docs/foundation.json")
 g(d2, "commit", "-qm", "no foundation record")
-r = launch(d2, "base", "--base", "HEAD", "--no-tailscale")
+r = launch(d2, "base", "--base", "HEAD")
 if r.rc == 1 and "has no docs/foundation.json" in r.out and left() == "empty":
     ok("a base without docs/foundation.json fails the foundation check before anything starts")
 else:
@@ -354,7 +353,7 @@ g(d, "commit", "-qm", "quality files")
 g(d, "checkout", "-q", "-b", "sprint2")
 g(d, "checkout", "-q", good_base, "--", "ops/stop.sh")
 g(d, "reset", "-q")
-r = launch(d, "local", "--no-tailscale")
+r = launch(d, "local")
 if r.rc == 0 and run(["git", "status", "--porcelain", "ops/stop.sh"], cwd=d).out.strip():
     ok("the sprint's working tree (its deltas, not committed) passes launch local")
 else:
@@ -376,9 +375,9 @@ main_now = g(d, "rev-parse", "main").strip()
 r = base_check(d, art)
 r2 = provision_request(d, art)
 pinned = read(f"{art}/pinned-base", "").rstrip("\n")
-if (r.rc == 0 and pinned == main_now and "base: ok   A: through this machine's Tailscale address" in r.out
+if (r.rc == 0 and pinned == main_now and "base: launch local: pass" in r.out and "Tailscale" not in r.out
         and r2.rc == 0 and '"provisioned": false' in r2.out and worktrees(d) == 1 and left() == "empty" and records() == 0):
-    ok("the base_check node on a working base: the launch check (with Tailscale) passes there, the base is recorded; the provision step reads it (nothing to provision)")
+    ok("the base_check node on a working base: the launch check passes there, nothing through Tailscale, the base is recorded; the provision step reads it (nothing to provision)")
 else:
     fail(f"base_check node on a good base: {r.rc}/{r2.rc}, base {pinned} vs {main_now}: {r.out} | {r2.out}")
 os.remove(f"{d}/.lintrc")

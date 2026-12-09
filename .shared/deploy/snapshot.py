@@ -413,7 +413,7 @@ def cutover(repo, pr):
         live.retire(repo, h)
         raise Stop(reason)
     update_attempt(repo, pr, a["n"], cutover=True, problems=pro.get("problems") or [])
-    return {"ok": True, "remote": moved["url"], "local": pro["copy"]["url"], "tailscale": (pro.get("tailscale") or {}).get("address"),
+    return {"ok": True, "remote": moved["url"], "local": pro["copy"]["url"],
             "retired": pro.get("retired"), "problems": pro.get("problems") or []}
 
 
@@ -445,7 +445,6 @@ def evidence(repo, pr, base, product, sprint):
               "local": {"url": cur.get("url"), "project": cur.get("project"), "revision": cur.get("sha")} if target else None,
               "remote": {"url": rem.get("url"), "deployment": rem.get("deployment"), "revision": rem.get("sha")} if target else None,
               "database": [r.get("store") for r in ((led.get("record") or {}).get("resources") or [])] if target else [],
-              "tailscale": (st.get("tailscale") or {}).get("address") if target else None,
               "attempts": len(attempts(st, pr)), "at": state.now()}
         st["evidence"][str(int(pr))] = ev
         state.save(d, st)
