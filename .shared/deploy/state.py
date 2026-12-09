@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A product's own state on this machine, shared by the deploy scripts (live.py, vercel.py,
 snapshot.py): one folder per product repository, `<root>/<owner>__<name>/`, where <root> is
-~/.bdd-pack/live (the account's real home, never $HOME; $BDD_LIVE_DIR for the fakes).
+~/.bdd-pack/live ($BDD_LIVE_DIR for the fakes).
 
   state.json     the kept copy serving now (`current`), the candidates being staged, the product
                  reservation, every snapshot attempt (its budget), what the permanent address
@@ -10,11 +10,11 @@ snapshot.py): one folder per product repository, `<root>/<owner>__<name>/`, wher
   provider.json  the provider's ledger (vercel.py): what the pack created and its ids, the
                  intents written before a create, every deployment by its attempt
   seed.key       the key the seed endpoint requires (mode 600)
-  bdd-live-*     the kept copies' trees (allocated by safe.py, removed only through it)
+  bdd-live-*     the kept copies' trees (made and removed by safe.py)
 
 Every read and write holds the product's lock (an flock on `.lock`); files are opened without
-following a link and replaced whole (written beside, then renamed). The folder and each file is
-the account's own and not readable by others.
+following a link and replaced whole (written beside, then renamed). A folder is made 700, a
+file written 600.
 
 As a module: product_dir, locked, load, save, read_json, write_json, redact, repo_parts, now.
 """
@@ -51,19 +51,9 @@ def repo_parts(repo):
     return m.groups()
 
 
-def _own_dir(path, create):
-    """A folder of the account's own, not a link, not open to others; made 700 when missing."""
-    try:
-        st = os.lstat(path)
-    except FileNotFoundError:
-        if not create:
-            raise Refused(f"{path} is not there")
-        os.mkdir(path, 0o700)
-        st = os.lstat(path)
-    if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
-        raise Refused(f"{path} is a link or not a folder")
-    if st.st_uid != os.getuid() or st.st_mode & 0o077:
-        raise Refused(f"{path} must be the account's own folder, mode 700")
+def _dir(path):
+    """The folder, made (700) where missing."""
+    os.makedirs(path, 0o700, exist_ok=True)
     return path
 
 
@@ -73,15 +63,15 @@ def root():
         parent = os.path.dirname(os.path.abspath(base))
         if not os.path.isdir(parent):
             raise Refused(f"$BDD_LIVE_DIR's parent {parent} is not a folder")
-        return _own_dir(os.path.abspath(base), True)
+        return _dir(os.path.abspath(base))
     home = safe.real_home()
-    _own_dir(os.path.join(home, ".bdd-pack"), True)
-    return _own_dir(os.path.join(home, ".bdd-pack", "live"), True)
+    _dir(os.path.join(home, ".bdd-pack"))
+    return _dir(os.path.join(home, ".bdd-pack", "live"))
 
 
 def product_dir(repo):
     _, owner, name = repo_parts(repo)
-    return _own_dir(os.path.join(root(), f"{owner}__{name}"), True)
+    return _dir(os.path.join(root(), f"{owner}__{name}"))
 
 
 @contextlib.contextmanager

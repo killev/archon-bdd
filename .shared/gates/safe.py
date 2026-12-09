@@ -8,7 +8,6 @@ Usage: safe.py make <purpose> [--parent <dir>]   make a new temporary folder, pr
 As a module: make, adopt, remove, discard, discard_quietly, release, real_home, Refused.
 """
 import os
-import pwd
 import shutil
 import sys
 import tempfile
@@ -21,8 +20,8 @@ class Refused(Exception):
 
 
 def real_home():
-    """The account's own home, from the system's user database."""
-    return os.path.realpath(pwd.getpwuid(os.getuid()).pw_dir)
+    """The account's home (HOME)."""
+    return os.path.realpath(os.path.expanduser("~"))
 
 
 def make(purpose, parent=None):

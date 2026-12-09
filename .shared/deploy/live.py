@@ -3,8 +3,8 @@
 sprints, reached on 127.0.0.1 and through this machine's Tailscale address.
 
 A copy is staged beside the one serving and replaces it only once the snapshot passed. Its tree
-is the commit's files (`git archive`, written without following a link, links last and only
-inside the tree) in a folder safe.py allocates under the product's folder
+is the commit's files (`git archive`, unpacked with tarfile's `data` filter) in a folder safe.py
+makes under the product's folder
 (~/.bdd-pack/live/<owner>__<name>/bdd-live-<sha12>-<random>/, .shared/deploy/state.py); its Docker
 project is `bdd-live-<product slug>-<product digest>-<sha8>`, recorded in the product's state.json
 and nowhere else (the gates' janitor never sees it); its commands run through run.py from that
@@ -83,8 +83,8 @@ def project_name(repo, sha):
 # ------------------------------------------------------------------- the tree
 
 def export(sha, tree, checkout="."):
-    """The commit's files into `tree` (empty, allocated): regular files and folders first, each
-    opened below the tree without following a link; then links, only to a place inside the tree."""
+    """The commit's files into `tree` (empty, allocated), unpacked with tarfile's `data` filter
+    (nothing outside the tree, no link pointing out of it, no device)."""
     if not SHA.match(sha or ""):
         raise state.Refused(f"{sha!r} is not a 40-character commit")
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": tree, "LANG": "C", "GIT_CONFIG_NOSYSTEM": "1"}
@@ -92,59 +92,11 @@ def export(sha, tree, checkout="."):
                         "archive", "--format=tar", sha], capture_output=True, timeout=600, env=env)
     if p.returncode:
         raise Failed(f"git archive {sha[:12]}: {p.stderr.decode('utf-8', 'replace').strip()[-300:]}")
-    links = []
-    root_fd = os.open(tree, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         with tarfile.open(fileobj=io.BytesIO(p.stdout), mode="r:") as t:
-            for m in t.getmembers():
-                parts = m.name.rstrip("/").split("/")
-                if m.name.startswith("/") or any(x in ("", ".", "..") for x in parts) or m.name == "pax_global_header":
-                    if m.name == "pax_global_header":
-                        continue
-                    raise Failed(f"the commit names {m.name!r}")
-                if m.issym():
-                    links.append((parts, m.linkname))
-                    continue
-                if not (m.isdir() or m.isfile()):
-                    raise Failed(f"the commit holds {m.name}, which is neither a file nor a folder nor a link")
-                fd = _open_dir(root_fd, parts if m.isdir() else parts[:-1])
-                try:
-                    if m.isfile():
-                        data = t.extractfile(m).read()
-                        f = os.open(parts[-1], os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-                                    0o755 if m.mode & 0o111 else 0o644, dir_fd=fd)
-                        with os.fdopen(f, "wb") as out:
-                            out.write(data)
-                finally:
-                    if fd != root_fd:
-                        os.close(fd)
-        for parts, target in links:
-            where = os.path.normpath(os.path.join(*parts[:-1], target)) if len(parts) > 1 else os.path.normpath(target)
-            if os.path.isabs(target) or where == ".." or where.startswith(".." + os.sep):
-                raise Failed(f"the commit's link {'/'.join(parts)} points outside its tree ({target})")
-            fd = _open_dir(root_fd, parts[:-1])
-            try:
-                os.symlink(target, parts[-1], dir_fd=fd)
-            finally:
-                if fd != root_fd:
-                    os.close(fd)
-    finally:
-        os.close(root_fd)
-
-
-def _open_dir(root_fd, parts):
-    """The folder `parts` below the tree, made where missing, each step opened without a link."""
-    fd = root_fd
-    for x in parts:
-        try:
-            os.mkdir(x, 0o755, dir_fd=fd)
-        except FileExistsError:
-            pass
-        nfd = os.open(x, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
-        if fd != root_fd:
-            os.close(fd)
-        fd = nfd
-    return fd
+            t.extractall(tree, filter="data")
+    except tarfile.FilterError as e:
+        raise Failed(f"the commit cannot be unpacked in its tree: {e}")
 
 
 def entry_of(tree):
