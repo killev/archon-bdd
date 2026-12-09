@@ -245,8 +245,10 @@ Everything a writer needs from the gates is here; their source is not to be read
   failing command. The gates ask for `ready` every half second until it answers 2xx, for at most
   `app_start_seconds` of `<pack>/.shared/gates/settings.yaml` (180), and stop the whole process
   group at the end. The gates run `reset` once before every run of the tests, so that a run does
-  not start from what the last one left. That is the gates' own: no test relies on it, and each
-  sets up its own state (`tests-format.md`, "Each test"). `lint.command` and `lint.install` in
+  not start from what the last one left. That run is the gates' own: no test relies on its
+  having happened, and each sets up its own state (`tests-format.md`, "Each test").
+  `tests/run.sh` is given the copy's values for that (`tests-format.md`, Layout).
+  `lint.command` and `lint.install` in
   `code.yaml` are read and run the same way.
 - **`tests.yaml`.** `feasibility.py` adds up each feature's browser-checked examples at the
   cost of their `kind` (else `default`) and refuses a total over `budget.suite_seconds`.

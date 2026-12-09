@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **The texts say what the tests are given (rc.16).** Fable's check of rc.15
+  (`rc15-prompt-check.md` section 5, F1 to F3); texts only, no gate change. F1:
+  `tests-format.md` Layout says that, run against the work's own copy, `tests/run.sh` and its
+  tests are also given that copy's own values (`NAME`, `COMPOSE_PROJECT_NAME`, `COMPOSE_FILE`,
+  `BDD_COMPOSE_OVERRIDE`; an older product `PORT`, `NAME`, `COMPOSE_PROJECT_NAME`) and the same
+  Docker endpoint, and that a listing (`--list`) and a run against the reference get `BASE_URL`
+  alone; `architecture-format.md` points to it ("`tests/run.sh` is given the copy's values for
+  that"). F2: T1 adds that the way a test sets its state up works on the foundation the sprint
+  starts from (the tests are written before the code and fail first on a check, never in their
+  setup). F3: "That is the gates' own: no test relies on it" becomes "That run is the gates' own:
+  no test relies on its having happened", so it cannot be read as forbidding a test the command.
+
 - **The tests are given the copy under test (rc.15).** Every UI test must set up the data it
   needs itself, so that it passes alone and in any order; test order is never a rule. The pack
   builds no way to do it; it only stops preventing it: the gates started `tests/run.sh` with

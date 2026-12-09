@@ -14,7 +14,14 @@ them; its source is not to be read: what it checks is here.
   `tests/`, apart from the app's.
 - The address of the app comes from the environment variable `BASE_URL`. The tests never
   start a server of their own (no `webServer`): the gates start the app as
-  `docs/architecture/app.yaml` says, on a free port, and set `BASE_URL`.
+  `docs/architecture/app.yaml` says, on a free port, and set `BASE_URL`. Run against the work's
+  own copy, `tests/run.sh` and the tests it starts are also given that copy's own values, the
+  ones its commands in `docs/architecture/app.yaml` get (`NAME`, `COMPOSE_PROJECT_NAME`,
+  `COMPOSE_FILE`, `BDD_COMPOSE_OVERRIDE`; an older product: `PORT`, `NAME`,
+  `COMPOSE_PROJECT_NAME`), and the same Docker endpoint, so a test's setup reaches the data of
+  the copy it runs against and of no other. A listing (`--list`) and a run against the
+  reference are given `BASE_URL` alone: nothing reads the other values before a test starts,
+  and a setup that does not find them leaves the data as it is.
 - One browser: Chromium, at the window size `docs/architecture/tests.yaml` names.
 - What the runner writes (`tests/test-results/`, a report folder) is listed in `.gitignore` by
   the commit that adds `tests/run.sh`.

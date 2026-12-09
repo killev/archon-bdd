@@ -13,7 +13,9 @@ otherwise, that wins and the item is not written.
   order and side by side; one that needs data all tests share in one exact state runs with
   no other beside it. The decision names how a test puts the local work's data into a given
   state: a way that reaches everything a test can change (data that is only ever added to
-  as well), is fast, restarts no service, and is not there on the deployment.
+  as well), is fast, restarts no service, and is not there on the deployment. It works on the
+  foundation the sprint starts from: the tests are written before the code and fail first on a
+  check, never in their setup.
 - **T2 Sign-in.** The seed creates a test-only user whose fixed credential is plainly not a
   secret; seeding refuses any database but the local test one. That local fixture sign-in and
   the deployment's sign-in are separate contracts: the fixed credential never works on the
