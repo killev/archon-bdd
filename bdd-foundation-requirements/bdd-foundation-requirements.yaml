@@ -1,0 +1,140 @@
+name: bdd-foundation-requirements
+description: |
+  The requirements of a product's foundation sprint, its first, which carries no feature, on the
+  sprint ticket bdd-split filed (its marker names the product and the kind). The same steps as
+  bdd-sprint-requirements: facts → restore → the architecture interview
+  (bdd-interview-architecture, included, `subject: skeleton`: only what the skeleton builds,
+  with every feature's scope as context) → the feature interviews: none, a foundation has no
+  feature (the fan-out completes at once) → publish. The run saves into the sprint ticket as it
+  goes and continues what an earlier run saved. A script publishes the sprint order (C4) into
+  the sprint ticket: the files this run changed, whole, and the ids that a reviewer or a person
+  checks. Ends `ready`; a run-ended binding starts bdd-foundation-ship on it.
+
+  Use when: bdd-split ends `foundation` (run-ended binding, on the sprint's item).
+  NOT for: a feature sprint (bdd-sprint-requirements; facts refuses it), the product's split
+  into features (bdd-requirements), or building (bdd-foundation-ship).
+
+inputs:
+  number:
+    default: ""
+    description: The sprint issue's number, when the run is on no item `issue-<n>`.
+  repo_host:
+    default: ""
+    description: The forge host; empty reads it from the checkout's remote.
+  repo_path:
+    default: ""
+    description: The owner/name path; empty reads it from the checkout's remote.
+  redo:
+    default: ""
+    description: Stages to do again although the ticket saves them as done (architecture; spaces or commas).
+  reset:
+    default: ""
+    description: "`true` sets the work saved in the sprint ticket aside and starts the sprint's requirements over."
+
+returns: { node: publish, outcome: outcome }
+
+model: ['@bdd-writer', large]
+
+nodes:
+  - id: facts
+    script: requirements-facts
+    runtime: bun
+    with:
+      expect: foundation
+      # Started by hand with either, a published sprint is gathered again (its order republished
+      # with the revision raised): the way back from a ship that cannot take the order.
+      redo: "$INPUTS.redo"
+      reset: "$INPUTS.reset"
+    output_format:
+      type: object
+      properties:
+        number: { type: integer }
+        product: { type: integer }
+        kind: { type: string, enum: [foundation, coding] }
+        features: { type: array, items: { type: string } }
+      required: [number, product, kind, features]
+
+  # What an earlier run saved into the sprint ticket (and the product's files bdd-split
+  # packed into it), written back into the checkout.
+  - id: restore
+    depends_on: [facts]
+    script: restore
+    runtime: bun
+    output_format:
+      type: object
+      properties:
+        restored: { type: boolean }
+        why: { type: string }
+        files: { type: integer }
+        learnt: { type: boolean }
+        features: { type: boolean }
+        architecture: { type: boolean }
+        done: { type: array, items: { type: string } }
+      required: [restored, why, files, learnt, features, architecture, done]
+
+  # The skeleton's architecture, with the architect; every feature's scope is context.
+  - id: architecture
+    depends_on: [restore]
+    when: "$restore.output.architecture != 'true'"
+    include: bdd-interview-architecture
+    with:
+      subject: skeleton
+      features: { from: "$facts.output.features" }
+      number: { from: "$facts.output.number" }
+
+  - id: save_architecture
+    depends_on: [architecture]
+    script: checkpoint
+    runtime: bun
+    with:
+      stage: architecture
+      paths: ""
+      number: { from: "$facts.output.number" }
+
+  # The feature interviews: none. A foundation has no feature: the fan-out over its empty
+  # list completes at once, with no child run.
+  - id: features
+    depends_on: [restore, architecture, save_architecture]
+    trigger_rule: none_failed_min_one_success
+    workflow: bdd-interview-feature
+    isolation: inherit
+    with:
+      number: { from: "$facts.output.number" }
+    fan_out:
+      items: "$facts.output.features"
+      as: feature
+      max_parallel: 1
+      join: all_success
+
+  # The order (C4), by script, from what this run changed against the default branch: the
+  # files whole with their hashes, and only the ids this sprint adds or changes for review and
+  # for a person after deployment. Each interview's own check was the check; nothing is
+  # checked again here. A failure before it (the architecture, a feature) keeps it from running.
+  - id: publish
+    depends_on: [architecture, save_architecture, features]
+    trigger_rule: none_failed_min_one_success
+    script: requirements-publish
+    runtime: bun
+    with:
+      features: { from: "$facts.output.features" }
+      kind: { from: "$facts.output.kind" }
+    output_format:
+      type: object
+      properties:
+        outcome: { type: string, enum: [ready] }
+        number: { type: integer }
+        sections: { type: integer }
+        features: { type: integer }
+      required: [outcome, number, sections, features]
+
+  # The sprint ticket's labels and, when the run stopped, a comment for people.
+  - id: labels
+    depends_on: [publish]
+    trigger_rule: all_done
+    script: requirements-labels
+    runtime: bun
+    output_format:
+      type: object
+      properties:
+        published: { type: boolean }
+      required: [published]

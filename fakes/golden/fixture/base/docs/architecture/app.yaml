@@ -1,0 +1,4 @@
+version: 2
+app:
+  start: [bash, ops/start.sh]
+  reset: [bash, ops/reset.sh]

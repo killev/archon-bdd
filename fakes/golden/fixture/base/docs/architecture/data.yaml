@@ -1,0 +1,5 @@
+area: data
+decisions:
+  - id: A1
+    decision: the counter is one row
+    verify: {review: the row is the only table}

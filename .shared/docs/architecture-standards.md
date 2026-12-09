@@ -12,7 +12,9 @@ otherwise, that wins and the item is not written.
   that only read run in parallel; one that writes runs alone and puts back what it changed,
   before and after, even when it fails, through the work's own write path.
 - **T2 Sign-in.** The seed creates a test-only user whose fixed credential is plainly not a
-  secret; seeding refuses any database but the local test one.
+  secret; seeding refuses any database but the local test one. That local fixture sign-in and
+  the deployment's sign-in are separate contracts: the fixed credential never works on the
+  deployment (D8).
 - **T3 No outside host.** While the examples run, the started work calls no host outside
   this computer: each outside service and store has a local stand-in, named in
   `tests.yaml`'s `environment`.
@@ -39,7 +41,10 @@ otherwise, that wins and the item is not written.
 
 - **C1 Linter.** The language's standard linter with its recommended configuration (and the
   framework's, when it has one) and the language's standard formatter; zero warnings;
-  generated files excluded.
+  generated files excluded. They check the product's own files only: the files the pack writes
+  in its own format (`docs/`, `.alint.yml`, `tests/changes.md`, `tests/mutations.md`) are listed in
+  every ignore file the linter and the formatter read (e.g. `.prettierignore`, the linter's
+  ignores), since nobody may reformat them and a check over them could never pass.
 - **C2 Names.** The language's and the framework's official conventions for names, files and
   folders.
 - **C3 Types.** For a typed language its strict mode; a type error fails the build.
@@ -55,3 +60,42 @@ otherwise, that wins and the item is not written.
 - **S1 Secrets.** No secret in the repository; configuration from the environment, checked
   at start with a message naming a missing variable; a committed example file with
   local-safe values only.
+
+## deployment (`app.yaml` version 2, `system.yaml`)
+
+What every product with a foundation holds: how it runs on this computer and, when the brief
+names a hosting target, on the deployment. Written into `app.yaml` (the format:
+`architecture-format.md`), and as `by: standard` decisions where a decision is needed.
+
+- **D1 Services in Docker.** Every service the app runs (its web server, its database, each
+  local stand-in) is a service of one Compose file, named in `app.services`; nothing the app
+  needs is installed on this computer.
+- **D2 Detached start.** `start` brings every service up detached and exits 0; `stop` is the
+  only teardown and removes the project's containers, networks and volumes; every service has
+  `restart: unless-stopped`, and Docker starts at login, so a kept copy outlives the run that
+  started it and a restart of the computer.
+- **D3 Ports.** Only the web service publishes a port, on `127.0.0.1`, chosen by Docker
+  (`127.0.0.1::<port>`); every Compose name comes from `$NAME` (`-p "$NAME"`), so two copies run
+  side by side. The local network reaches a kept copy only through a `tailscale serve` mapping
+  the pack adds and removes by its port.
+- **D4 Ready and revision.** `ready` answers 2xx once every service the pages need answers (its
+  body says so for each, e.g. `"database":"ok"`); `revision` answers the 40-character commit
+  the app was built from (`$BDD_REVISION`, given to the build only: a build argument baked into
+  the image; on the deployment, the provider's commit), as plain text.
+- **D5 Probes.** At least the framework's home page and, where there is one, its admin, each by
+  a marker the page holds; and, for every service but the web one, a probe that needs it
+  (`needs: [<service>]`).
+- **D6 Reset.** `fingerprint` prints one line that changes whenever the seeded data does;
+  `dirty` changes it; `reset` puts it back exactly, through the app's own write path or the
+  database's own tools.
+- **D7 Deploy target.** The build runs on the provider (`deploy.build: vercel`), never here; the
+  architecture names the wished project name, the resources and their plans, and the secrets
+  by name only (`secret_names`); their values live with the provider. The deployment loads its
+  test content itself at `deploy.seed.endpoint`, a test-only endpoint the pack calls after it
+  has checked the revision. The pack's own deployment record, `docs/deploy.json`, which it
+  writes and seals, holds the provider's ids (team, project, resources) and the test address;
+  no secret value. A decision that keeps provider ids or addresses out of the repository
+  covers the app's files and leaves that record out by name.
+- **D8 Remote sign-in.** The deployment is never signed in to with the local fixture
+  credential (T2): its sign-in comes from a provider secret, or the provider's deployment
+  protection with a bypass for the checks.

@@ -1,0 +1,6 @@
+- path: ops/reset.sh
+  decision: A3
+  why: the reset empties the history too
+- path: ops/start.sh
+  decision: A3
+  why: the start creates the history table when it is missing

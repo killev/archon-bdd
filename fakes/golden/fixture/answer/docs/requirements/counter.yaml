@@ -1,0 +1,13 @@
+feature: counter
+rules:
+  - id: R1
+    rule: the count goes up by one per press, and never past 999
+    verify: review
+    how: press three times, read three; set 999, press, read 999
+  - id: R2
+    rule: a screen reader announces the new count
+    verify: review
+    how: operator check after deployment, with VoiceOver
+  - id: R3
+    rule: the count starts at zero
+    verify: test

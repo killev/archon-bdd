@@ -21,6 +21,19 @@ start command makes):
     start: "<command>"
     ready: /
 
+app.yaml version 2 (`version: 2`): `build` runs before `start`; with `services`, the app is a
+Compose project whose name is allocated and recorded first (projects.py), `start` brings it up
+detached and exits, the gates read back the port Docker chose for the web service and wait for
+`ready.path`; at the end `stop` runs and every object with that project's label is removed,
+images too. Its commands get $NAME, $COMPOSE_PROJECT_NAME, $COMPOSE_FILE and
+$BDD_COMPOSE_OVERRIDE (the gates' own Compose file, passed after the declared one; no $PORT);
+its build also $BDD_REVISION: the tree's commit when the tree is exactly that commit, else a key
+of the tree as it is on disk (a mutant's patch, the instrumented code: tree_key). The running
+app must answer that value at app.yaml's `revision` path (required with services), and every
+service the Compose file builds must run an image built for this run: an image not built from
+this very tree (one a build skipped, one of another run) is refused, never tested. Without
+`services` it runs as version 1 (on $PORT, in the foreground) after its build, with no Docker.
+
 Usage: serve.py app|reference       start it, print its address, run until Ctrl+C
        serve.py test [args...]      start the app, run the UI tests against it
                                     (tests/run.sh with BASE_URL set)
@@ -30,6 +43,7 @@ As a module: App, Blank, Proxy, free_port, spec.
 import base64
 import gzip
 import hashlib
+import stat
 import http.client
 import json
 import http.server
@@ -50,6 +64,9 @@ import zlib
 import yaml
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import run  # noqa: E402  the one way product commands start (argument lists, strict bash)
+import projects  # noqa: E402  version 2: the Compose project, owned by record and label
 APP_YAML = os.path.join("docs", "architecture", "app.yaml")
 SETTINGS = yaml.safe_load(open(os.path.join(HERE, "settings.yaml")))
 BLANK = b"<!doctype html><html><head><title></title></head><body></body></html>\n"
@@ -63,11 +80,75 @@ def free_port():
 
 
 def spec(name, root="."):
-    """The app.yaml entry `name` (app or reference), or None."""
+    """The app.yaml entry `name` (app or reference), or None. The app's entry carries the file's
+    version as `_version` (1, or 2: build first; with `services`, a detached start)."""
     path = os.path.join(root, APP_YAML)
     if not os.path.isfile(path):
         return None
-    return (yaml.safe_load(open(path)) or {}).get(name)
+    doc = yaml.safe_load(open(path)) or {}
+    entry = doc.get(name) if isinstance(doc, dict) else None
+    if name == "app" and isinstance(entry, dict):
+        entry = dict(entry, _version=doc.get("version", 1))
+    return entry
+
+
+def _git(root, *args):
+    p = subprocess.run(["git", "-C", root, "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", *args],
+                       capture_output=True, timeout=120)
+    return p.returncode, p.stdout
+
+
+def _blob(data):
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+
+def tree_key(root):
+    """What a build of the tree at `root` is keyed to ($BDD_REVISION): the commit HEAD names when
+    the files on disk are exactly that commit's (every path git would keep, tracked or new and not
+    ignored, with the commit's bytes, the commit's mode, a link where the commit's points; none
+    missing, none added), else 40 hex digits of the tree as it is on disk: HEAD and each such
+    file by its path, mode and bytes. Compared with the commit itself, not through git's index or
+    status, so a staged change, an assume-unchanged flag or a file restored to the commit's bytes
+    cannot change the answer. Ignored files are no part of the key: a build makes them itself.
+    A mutant's patch or the instrumented code thus gets a key of its own, so an image built from
+    another tree never answers it."""
+    root = os.path.realpath(root)
+    code, out = _git(root, "rev-parse", "--verify", "-q", "HEAD^{commit}")
+    head = out.decode().strip() if code == 0 else ""
+    head = head if re.fullmatch(r"[0-9a-f]{40}", head) else ""
+    committed = {}
+    if head:
+        code, tree = _git(root, "ls-tree", "-r", "-z", "--full-tree", head)
+        if code:
+            raise RuntimeError(f"the commit {head} cannot be read by git")
+        for item in tree.split(b"\0"):
+            if not item:
+                continue
+            meta, _, path = item.partition(b"\t")
+            mode, kind, sha = meta.split()
+            if kind == b"blob":
+                committed[path] = (mode.decode(), sha.decode())
+    code, listed = _git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    if code:
+        raise RuntimeError(f"the tree at {root} cannot be listed by git")
+    working = {}
+    for rel in sorted(set(x for x in listed.split(b"\0") if x)):
+        path = os.path.join(root.encode(), rel)
+        try:
+            st = os.lstat(path)
+        except FileNotFoundError:
+            continue  # a tracked file gone: it is missing from `working`, so the tree differs
+        if stat.S_ISLNK(st.st_mode):
+            working[rel] = ("120000", _blob(os.readlink(path)))
+        elif stat.S_ISREG(st.st_mode):
+            with open(path, "rb") as fh:
+                working[rel] = ("100755" if st.st_mode & 0o111 else "100644", _blob(fh.read()))
+    if head and working == committed:
+        return head
+    h = hashlib.sha1(b"bdd-tree\0" + (head or "none").encode() + b"\0")
+    for rel, (mode, sha) in sorted(working.items()):
+        h.update(rel + b"\0" + mode.encode() + b" " + sha.encode() + b"\0")
+    return h.hexdigest()
 
 
 def connection(url, timeout):
@@ -90,27 +171,49 @@ def answers(url, timeout=2):
 
 class App:
     """Start an app.yaml entry on a free port; stop its whole process group, and run
-    its `stop`, after, however it ends."""
+    its `stop`, after, however it ends. Every command it runs goes through run.py: an argument
+    list (an old string only when it is a plain command line), a bash script with
+    `-euo pipefail`, an environment of exactly PORT, NAME, COMPOSE_PROJECT_NAME and what
+    the caller adds."""
 
-    def __init__(self, entry, root=".", log=None, env=None):
+    def __init__(self, entry, root=".", log=None, env=None, strict_stop=False, mutation=None):
         self.entry, self.root, self.log = entry, root, log
+        self.strict_stop = strict_stop  # a failed stop raises (launch.py), else it is a warning
+        self.stack = None  # version 2 with services: the Compose project (projects.Stack)
+        self.docker = None
+        # The mutation step's switch in a version 2 app's containers: {control, out}, host folders
+        # mounted through the gates' Compose override (projects.mutation_override).
+        self.mutation = mutation
+        self.revision = None  # what the build was given as $BDD_REVISION (version 2), checked once up
         self.extra = dict(env or {})  # added to the environment of its commands (the mutation step's switch)
         self.proc, self.url, self.port = None, None, None
         self.name = None
+        self.cmd = None
 
-    def _env(self):
-        return dict(os.environ, **self.extra, PORT=str(self.port or ""), NAME=self.name or "")
+    def _values(self, key=None):
+        v = dict(self.extra)
+        if self.v2 and key == "build":
+            v["BDD_REVISION"] = self._revision()
+        if self.port:
+            v["PORT"] = str(self.port)
+        if self.name:
+            v["NAME"] = self.name
+            v["COMPOSE_PROJECT_NAME"] = self.name
+        return v
 
-    def _sub(self, cmd):
-        return cmd.replace("$PORT", str(self.port or "")).replace("$NAME", self.name or "")
+    def _command(self, key):
+        root = os.path.realpath(self.root)
+        return run.Command(self.entry[key], self.cwd, self._values(key), root=root, label=f"the app's {key}")
 
     def _run(self, key):
-        """Run the entry's `key` command; a failure raises with what it printed."""
+        """Run the entry's `key` command; a failure (or a refusal) raises with what it printed."""
         cmd = self.entry.get(key)
         if not cmd:
             return
-        p = subprocess.run(self._sub(cmd), shell=True, cwd=self.cwd, env=self._env(),
-                           capture_output=True, text=True, timeout=600)
+        try:
+            p = self._command(key).run(timeout=600)
+        except run.Refused as e:
+            raise RuntimeError(f"the app's {key} was refused, not run: {e}")
         if p.returncode:
             raise RuntimeError(f"the app's {key} failed (exit {p.returncode}): {cmd}: "
                                + (p.stdout + p.stderr).strip()[-600:])
@@ -121,8 +224,151 @@ class App:
 
     def reset(self):
         """Put the data back as the tests expect it, before each run of the tests."""
-        if self.entry.get("reset"):
+        if self.stack is not None and self.entry.get("reset"):
+            try:
+                self.stack.must("reset", SETTINGS.get("launch", {}).get("command_seconds", 600))
+            except projects.StackError as e:
+                raise RuntimeError(str(e))
+        elif self.entry.get("reset"):
             self._run("reset")
+
+    @property
+    def v2(self):
+        return self.entry.get("_version") == 2
+
+    def _revision(self):
+        """What a version 2 app's build is given as $BDD_REVISION: the tree's key (tree_key), the
+        commit itself when the tree is exactly that commit."""
+        if self.revision is None:
+            self.revision = tree_key(self.root)
+        return self.revision
+
+    @property
+    def docker_services(self):
+        """A version 2 entry with services: the app runs as a Compose project."""
+        return bool(self.v2 and self.entry.get("services"))
+
+    def snapshot(self):
+        """What runs now, to compare with later (health(since=...)): each container of a Compose
+        project with its image and start time; else the app's process."""
+        if self.stack is not None:
+            return self.stack.state()
+        return {"pid": self.proc.pid if self.proc else None}
+
+    def health(self, since=None):
+        """Why the running app is not well now, or None: for a Compose project, a declared service
+        not running (or unhealthy, or still starting) or `ready` not answering 2xx, and, `since` a
+        snapshot, a container that is new, gone, restarted or on another image since; else the
+        process gone (or another) or `ready` not answering."""
+        if self.stack is not None:
+            return self.stack.health(since)
+        path, _ = projects.ready_spec(self.entry)
+        if since is not None and since.get("pid") != (self.proc.pid if self.proc else None):
+            return "the app's process is not the one that started"
+        if self.proc is not None and self.proc.poll() is not None:
+            return f"the app stopped (exit {self.proc.returncode})"
+        if self.url and not answers(self.url + path, timeout=5):
+            return f"{path} does not answer 2xx"
+        return None
+
+    def _check_built(self):
+        """The running app answers the revision its build was given (app.yaml `revision`): an image
+        not built from this tree is never tested. With the mutation switch, every declared service
+        runs with the gates' override (the switch is mounted into it)."""
+        path = self.entry.get("revision")
+        if not path:
+            raise projects.StackError("app.yaml names no `revision` path: the gates cannot tell that the running "
+                                      "images were built from this tree")
+        if path:
+            status, body = projects.get(self.stack.url + path, timeout=10)
+            got = (body or "").strip()
+            if status != 200 or got != self.revision:
+                raise projects.StackError(
+                    f"{path} answers {status} {got[:60]!r}, not {self.revision}, the revision its build was given "
+                    "for this tree: the running image was not built from this tree (a build skipped, or an "
+                    "image of another run)")
+        left = self.stack.built_problems()
+        if left:
+            raise projects.StackError("; ".join(left))
+        if self.mutation:
+            left = self.stack.override_problems()
+            if left:
+                raise projects.StackError("; ".join(left) + ": the mutation switch is not mounted into them")
+
+    def _enter_stack(self):
+        """Version 2 with services: allocate and record the Compose project, build, start it
+        detached (the start exits 0), read back the port Docker chose, wait for `ready`."""
+        e = self.entry
+        self.docker = projects.Docker()
+        try:
+            self.name = projects.allocate("gate", daemon=self.docker.daemon())
+        except (projects.StackError, projects.safe.Refused) as err:
+            self.docker.close()
+            self.docker = None
+            raise RuntimeError(f"the app's Docker project could not be allocated: {err}")
+        try:
+            revision = self._revision()
+        except (RuntimeError, OSError, subprocess.SubprocessError) as err:
+            projects.release(self.name)
+            self.docker.close()
+            self.docker = None
+            raise RuntimeError(f"the tree's revision could not be read: {err}")
+        self.stack = projects.Stack(e, self.root, self.name, self.docker, revision, log=self.log,
+                                    env=self.extra, mutation=self.mutation)
+        try:
+            _, timeout = projects.ready_spec(e)
+            limit = SETTINGS.get("launch", {}).get("command_seconds", 600)
+            if e.get("build"):
+                self.stack.must("build", SETTINGS.get("launch", {}).get("build_seconds", 1800))
+            self.stack.start(limit)
+            self.stack.wait_ready(time.monotonic() + (timeout or SETTINGS.get("app_start_seconds", 180)))
+            self.port = self.stack.port
+            self.url = self.stack.url
+            self._check_built()
+            return self
+        except projects.StackError as err:
+            first = RuntimeError(str(err))
+        except BaseException:
+            self.__exit__(None, None, None)
+            raise
+        try:
+            self.__exit__(None, None, None)
+        except RuntimeError as later:
+            print(f"warning: and then: {later}", file=sys.stderr)
+        raise first
+
+    def _exit_stack(self):
+        """The app's stop, then every object of its project removed by its label (images too);
+        the record released once nothing is left."""
+        problems = []
+        try:
+            if self.stack.started:
+                code, out = self.stack.stop(SETTINGS.get("launch", {}).get("command_seconds", 600))
+                if code:
+                    problems.append(f"the app's stop failed (exit {code}): {out.strip()[-400:]}")
+                else:
+                    left = self.docker.leftovers(self.name, ("container", "network", "volume"))
+                    if left:
+                        problems.append(f"the app's stop left {left} of project {self.name}")
+        except projects.StackError as err:
+            problems.append(str(err))
+        finally:
+            purge = self.docker.purge(self.name)
+            try:
+                rest = self.docker.leftovers(self.name)
+            except projects.StackError as err:
+                rest = {"?": str(err)}
+            if not purge and not rest:
+                projects.release(self.name)
+            else:
+                problems += purge + ([f"still there after removal: {rest}"] if rest else [])
+            self.stack.close()
+            self.docker.close()
+            self.stack = self.docker = None
+        if problems:
+            if self.strict_stop:
+                raise RuntimeError("; ".join(problems))
+            print(f"warning: {'; '.join(problems)}", file=sys.stderr)
 
     def __enter__(self):
         e = self.entry
@@ -132,26 +378,38 @@ class App:
             return self
         if not os.path.isdir(self.cwd):
             raise FileNotFoundError(f"the app's folder {e.get('cwd', '.')} is not in this tree")
+        if self.v2 and e.get("services"):
+            return self._enter_stack()
         self.port = free_port()
         self.name = f"gate{os.getpid()}p{self.port}"  # one per run: projects, containers, databases
+        if self.v2 and e.get("build"):
+            self._run("build")
         out = open(self.log, "ab") if self.log else subprocess.DEVNULL
-        self.proc = subprocess.Popen(self._sub(e["start"]), shell=True, cwd=self.cwd, env=self._env(),
-                                     stdout=out, stderr=out, start_new_session=True)
+        try:
+            self.cmd = self._command("start")
+            self.proc = self.cmd.popen(stdout=out, stderr=out)
+        except run.Refused as err:
+            if self.cmd:
+                self.cmd.close()
+            raise RuntimeError(f"the app's start was refused, not run: {err}")
         self.url = f"http://127.0.0.1:{self.port}"
         try:
-            deadline = time.time() + SETTINGS.get("app_start_seconds", 180)
+            ready, timeout = projects.ready_spec(e)
+            deadline = time.time() + (timeout or SETTINGS.get("app_start_seconds", 180))
             while time.time() < deadline:
                 if self.proc.poll() is not None:
                     raise RuntimeError(f"the app stopped while starting (exit {self.proc.returncode}): {e['start']}")
-                if answers(self.url + e.get("ready", "/")):
+                if answers(self.url + ready):
                     return self
                 time.sleep(0.5)
-            raise RuntimeError(f"the app did not answer {e.get('ready', '/')} within the start limit: {e['start']}")
+            raise RuntimeError(f"the app did not answer {ready} within the start limit: {e['start']}")
         except BaseException:
             self.__exit__(None, None, None)
             raise
 
     def __exit__(self, *exc):
+        if self.stack is not None:
+            return self._exit_stack()
         if not self.proc:
             return
         pgid = self.proc.pid
@@ -175,9 +433,13 @@ class App:
             self.proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
             pass
+        if self.cmd:
+            self.cmd.close()
         try:
             self._run("stop")
         except (RuntimeError, subprocess.TimeoutExpired) as e:
+            if self.strict_stop:
+                raise RuntimeError(f"{e}: what it started (containers, volumes) may still be there")
             print(f"warning: {e}: what it started (containers, volumes) may still be there", file=sys.stderr)
 
 
@@ -503,7 +765,14 @@ def main():
             sys.exit(f"{APP_YAML} has no app")
         with App(entry) as a:
             a.reset()
-            sys.exit(subprocess.run(["bash", "tests/run.sh", *sys.argv[2:]], env=dict(os.environ, BASE_URL=a.url)).returncode)
+            try:
+                p = run.Command(["bash", "tests/run.sh"], ".", {"BASE_URL": a.url}, args=sys.argv[2:],
+                                label="tests/run.sh").run(timeout=3600)
+            except run.Refused as e:
+                sys.exit(f"tests/run.sh was refused, not run: {e}")
+            sys.stdout.write(p.stdout)
+            sys.stderr.write(p.stderr)
+            sys.exit(p.returncode)
     else:
         print(__doc__)
         sys.exit(2)

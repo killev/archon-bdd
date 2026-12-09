@@ -19,11 +19,11 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, isAbsolute, join, normalize } from 'node:path';
+import { dirname, join } from 'node:path';
 import { emit, input, packDir, refuse } from 'archon:script';
 import { viewIssue } from '../issue.ts';
 import { upsertComment } from '../pr.ts';
-import { manifestFull, publish, read, sha256, thisIssue } from '../../.bdd/tickets.ts';
+import { checkoutPath as safe, manifestFull, publish, read, sha256, thisIssue } from '../../.bdd/tickets.ts';
 import { retriedRead } from '../../.bdd/retry.ts';
 
 const BRIEF = 'docs/requirements/product.brief.md';
@@ -55,19 +55,13 @@ function fresh(why: string): void {
   emit({ restored: false, why, files: 0, learnt: false, features: false, architecture: false, done: [] });
 }
 
-/** A path the ticket may write into the checkout: relative, inside it, never .archon/ or .git/. */
-function safe(path: string): string {
-  const p = normalize(path);
-  if (isAbsolute(p) || p.startsWith('..') || p.startsWith('.archon/') || p.startsWith('.git/')) {
-    throw new Error(`the ticket saves ${path}, which is outside the checkout's own files`);
-  }
-  return p;
-}
-
 function main(): void {
   const issue = thisIssue();
   let manifest = manifestFull(retriedRead(() => viewIssue(issue).body));
   if (manifest === null) return fresh('nothing saved');
+  // Every path the ticket names is checked before anything is reset or written: one bad path
+  // changes nothing.
+  for (const entry of manifest.entries) safe(entry.path);
   const brief = existsSync(BRIEF) ? readFileSync(BRIEF, 'utf8') : null;
   let note = '';
 
@@ -80,8 +74,8 @@ function main(): void {
     // is applied onto that below); any other is removed.
     for (const path of saved) {
       const p = safe(path);
-      if (spawnSync('git', ['ls-files', '--error-unmatch', '--', p], { stdio: 'ignore' }).status === 0) {
-        execFileSync('git', ['checkout', 'HEAD', '--', p], { stdio: 'ignore' });
+      if (spawnSync('git', ['ls-files', '--error-unmatch', '--', `:(literal)${p}`], { stdio: 'ignore' }).status === 0) {
+        execFileSync('git', ['checkout', 'HEAD', '--', `:(literal)${p}`], { stdio: 'ignore' });
       } else if (existsSync(p)) {
         rmSync(p, { force: true });
       }

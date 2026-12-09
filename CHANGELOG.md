@@ -2,6 +2,216 @@
 
 ## Unreleased
 
+- **An answer may be `Qn: none` (rc.12).** T12 turned every interview default into a frozen
+  rule or decision and a review id (42 rules, 40 review ids for a two-page counter). The feature
+  and architecture interviews now offer `Qn: none` in their asks. In a feature, an answer that
+  adds nothing (`Qn: none`, nothing is added or it is not part of the feature, or the browser's
+  or the framework's own default is kept) says so in `no_rule` and makes no rule
+  (`requirements-format.md`; the gate already allowed it). In the architecture, `Qn: none` goes to
+  `interview/no-decision.yaml` with the architect's words and makes no decision
+  (`architecture-format.md`; the writer's "what the architect answered is always a decision" and
+  the review's principle 4 make room for it). No gate changed.
+
+- **The protections are removed (rc.11).** The pack runs only in the bdd Archon container (the
+  workshop's `docker/archon`, through `docker compose`), and that is the answer to the loss of
+  7 December; walls inside it only got in the way. Gone: the macOS `sandbox-exec` profile and
+  everything that fed it (own `HOME` and `TMPDIR`, per-product caches, private Docker config,
+  the `.git` protection, `--write`, `--caches`, `--docker`), the container flag, the scan of bash
+  scripts for variables they are not given and the refusals of `-c`, `env`, other shells and a
+  script outside the checkout, the credential-name refusal, the guarded deleter (allocation
+  records, adoption, descriptor walks, quarantine; `.shared/safe.ts`), the lint's delete rules,
+  the deploy-token file's link, owner and mode checks and the refusal of a run with
+  `VERCEL_TOKEN` in its environment, the file-by-file export of the kept copy and `state.py`'s
+  folder checks. Fakes: `confine` and `safety` deleted (its old-command-string cases moved to
+  `lifecycle`), `fakes/run` keeps only its disposable root and gains `--all`; 19 fakes.
+  Kept, because they are function: argument lists and the command format, `bash -euo pipefail`,
+  the short environment (now with the real `HOME` and `TMPDIR`; it keeps Archon's `PORT` and
+  `HOST` out of a product), process groups and deadlines, Compose project names with their
+  records, removal by exact label and the janitor, the kept copy, the frozen record's link checks,
+  the lint's strict-bash and no-retry rules, and the token as a file sent only in a header, no
+  redirect followed, everything printed redacted. `run.py` and `fakes/run` stop on a system that
+  is not Linux. `.shared/docs/safety.md` is now "how the pack runs product code".
+
+- **v4: the chain forks at the split, and each kind of sprint has its own requirements, ship and
+  reviewer.** Needs Archon 0.18 (`compatibility >=0.18.0 <0.19.0`). Eighteen workflows, each in
+  the folder of its name (`.shared/docs/workflows.md`).
+  - `bdd-split` ends `foundation`, `sprint` or `complete`; `bdd-foundation-requirements` and
+    `bdd-sprint-requirements` (the same steps) end by writing the **sprint order**
+    (`docs/order.yaml`, `.shared/gates/order.py`): the files the sprint adds or changes, whole
+    with their hashes, the ids held by review and by a person after deployment (only this
+    sprint's), the validation mode, and the sealed files the sprint's data needs changed
+    (`unseal`). `final_check`, `scopes` and `todo` are gone.
+  - Three interviews of one shape (write → check → review → ask, the answer recorded and saved
+    first): `bdd-interview-product` (new, from `bdd-requirements`' inline loop),
+    `bdd-interview-architecture` (renamed from `bdd-architecture`; `subject: skeleton |
+    additions`; its gate merged into the loop; its review judges only this sprint's decisions;
+    `verify.operator`), `bdd-interview-feature` (renamed from `bdd-requirements-feature`; its
+    gate merged). A review's finding for a person goes to that person in the round's one ask.
+  - A task text per kind (`.shared/tasks/foundation.md`, `coding.md`), given word for word to the
+    writer and the reviewer; `engineering.md` holds only conventions.
+  - Two reviewers (`bdd-review-foundation`, `bdd-review-sprint`) with their own principles
+    (`.shared/principles/`): pin → review (the foundation reviewer runs the skeleton,
+    `.shared/gates/skeleton.py`) or use ∥ break → verify → settle (a script computes the verdict
+    from the findings) → publish.
+  - `bdd-deliver`: one loop of rounds for both kinds (an answer's amendment, `amend.py`;
+    `archon-implement`; `bdd-mutate` for a feature sprint; the validation of the order's `done`,
+    with the rehearsal for a foundation; `archon-pr`; the reviewer of the kind; ask last; at most
+    six rounds).
+  - `bdd-foundation-ship` (renamed from `bdd-foundation`) and `bdd-sprint-ship` (renamed from
+    `bdd-ship`) share their steps: take the order → freeze → draft pull request → base check →
+    provision → `bdd-tests` (new include) → `bdd-deliver` → seal → `bdd-snapshot` → merge, each
+    step "none" where the kind has no use for it.
+  - Removed: archon-build, archon-deliver, archon-review, archon-simplify, archon-triage-block,
+    archon-investigate, archon-plan, their policies, and the pack setting `ci` (ORIGIN.md).
+  - Fakes and lints: `review`, `skeleton`, `deliver`, `ships`, `lint-principles`, `lint-shape`
+    (no orphan workflow; the two requirements workflows and the two ships have the same steps;
+    every wait is a loop's last step).
+
+- The foundation's build and the snapshot before every merge (plan steps 6-7).
+  **`bdd-foundation`** replaces the placeholder: claim (the foundation only), the ticket's deltas
+  applied, the forms, the architecture committed first (`docs/foundation.json`; the frozen set
+  recorded with `--unsealed`: the lifecycle scripts, the Compose file, the deploy files and
+  `docs/deploy.json` stay out until the seal), the draft pull request, the test environment
+  provisioned, an author loop of at most three rounds (an agent writes the skeleton; a script,
+  `author_check.py`, runs `validate.sh foundation` and then rehearses the working tree on the test
+  environment), the foundation committed, the delivery's rounds with the route and work order
+  given (an architect's answer applied and committed), `freeze_deploy` (the seal), the snapshot,
+  merge, labels. The shared parts moved to `.shared/scripts/`: `sprint-claim` (a `kind`; the
+  other kind and a run holding the deploy token refused; the claimed base emitted),
+  `sprint-open-pr`, `sprint-merge`, `sprint-labels`. **`bdd-snapshot`**, included by both builds
+  before the merge: the target (the pull request at HEAD, clean, published, the base pinned),
+  the product's reservation, provision read back, at most three attempts (a candidate copy
+  staged beside the one serving, `live.py`; the deploy, revision, seed and content on Vercel;
+  a failure classified, repairable ones repaired by an agent limited to the deploy files, the
+  whole diff scoped, reviewed by the other provider, committed with its `requirements:` line and
+  the frozen record, validated), the cutover (the permanent address, then the Tailscale session,
+  then the previous copy retired), the evidence, the links on the issue and the pull request, and
+  the report (the reason on the issue; no merge). **`sprint-merge`** requires the evidence for
+  exactly the head and base, re-reads both copies and the pull request right before the merge,
+  merges on the head condition, reconciles a merge whose answer was lost from the forge's own
+  record, and releases the reservation. **`.shared/deploy/vercel.py`**: the only holder of the
+  deploy token (`~/.bdd-pack/deploy.env`, checked; the REST API over urllib, no redirect; no
+  delete; every output redacted); `provision` (created only when missing, never a name the pack
+  did not create, no Git link, intents before creates), `deploy` (one per attempt, found again
+  after a crash), `revision`, `seed` (after the revision), `alias`, `status`.
+  **`.shared/deploy/live.py`**: the kept copy under `~/.bdd-pack/live/<owner>__<name>/`.
+  `app.yaml`'s deploy section names its `files`. `validate.sh` with no mode tells a foundation
+  from its base. `run.py` lets a kept copy's commands read their own tree. The fake host is
+  faithful on comment markers, pull requests backed by real refs and merges (head only, the
+  item recorded from the forge's answer). Fakes: `snapshot` (a Vercel stand-in on this machine),
+  `foundation` (the shared scripts, the seal, the author's check, the graphs in Archon's dry run).
+
+- Coding sprints on the real foundation (plan step 8). `tests.py red` meets the working
+  foundation: for a product with a foundation (app.yaml version 2, or `docs/foundation.json`) a
+  missing or failed start, a failed reset (the seed) and a failed stop each fail the gate by
+  name, never a blank page (still there for an older product without its app); a test is red
+  only on a check: not when the runner reports an error of its own or exits otherwise, not on
+  the harness, a server error (5xx) or its own code, not when the app is not well after the
+  tests. `tests.py final` fails a foundation's failed stop or reset. `bdd-ship`'s
+  `foundation_check` (strict now) runs `launch.py base`: the pinned base holds
+  `docs/foundation.json` and passes the launch check in a checkout apart (a worktree in a
+  safe.py root, removed after), and the base is recorded for the steps after;
+  `provision_request` (`launch.py deploy-delta`) says when the sprint's architecture adds a
+  deploy target, resource or secret name, for the snapshot's provision operation. `write_tests`
+  says the tests fail first on the working foundation, on a check. The gates' Compose override
+  (`$BDD_COMPOSE_OVERRIDE`, passed by every `docker compose` call after the declared file;
+  the launch check fails a service started without it) labels the containers and, in the
+  mutation step, mounts the switch into every service (control read-only, out writable,
+  `BDD_MUTANT_FILE`, `BDD_MUTANT_OUT` and the `NODE_OPTIONS` preload by container paths);
+  `switch.cjs` keys its reports by process and a random part (containers share process 1). A
+  version 2 build gets the tree's own key as `$BDD_REVISION` when the tree differs from its
+  commit (`serve.tree_key`), and `serve.App` refuses a running app that does not answer it: no
+  stale image is tested or judged; a patch mutant records the key it was judged at. Fakes:
+  `coding` (stand-ins), `mutate-docker` (real Docker, node:22-alpine, its own wall: a patch and a
+  logic mutant inside Docker, each killed, the logic one recording its hit from the container).
+- The architecture describes both deployments, and a launch check holds the local one.
+  `docs/architecture/app.yaml` version 2 (version 1 still read for older products): every
+  command a list of words; the app's services in Docker (a Compose file, the web service and its
+  port inside); `build`, a detached `start`, `stop` (the only teardown), `reset`, `dirty`,
+  `fingerprint`, `ready`, `revision`, probes with the text each answer holds and the service each
+  `needs`; an optional `deploy` target (provider, wished project name, resources, secret names,
+  seed endpoint, probes; never an id, address or value). `appform.py` checks its form for
+  `architecture.py` and `launch.py form`; `bdd-architecture` writes it (a `kind` input; the gate
+  runs `launch.py form`). `.shared/gates/launch.py local` builds and starts two copies side by
+  side with real Docker, checks services, health, ports (127.0.0.1, chosen by Docker), the
+  revision, every probe and what it needs, the reset, the copies' isolation and the Tailscale
+  address, then stops them and leaves nothing; `remote <sha>` checks the deployment's revision
+  and probes. Docker projects are allocated and recorded first and removed only by their exact
+  label; a janitor reconciles records whose owner is gone (`projects.py`); the Tailscale mapping
+  is owned by its port, never reset. `serve.App` runs version 2 the same way for the test gates.
+  `validate.sh` takes the sprint's kind: `foundation` (architecture, form, alint, lint, the
+  foundation's history, the launch check, the frozen set with `--allow`) beside the coding
+  modes, whose `all` now also refuses fewer recorded features than the base and runs the launch
+  check when the base has a version 2 foundation; `--base` pins the base; `bdd-validate` takes
+  `kind` and `base`. `foundation_history.py`: the architecture commit first, no feature, no test.
+  `frozen.py` freezes the files app.yaml names (and what their scripts source),
+  `docs/foundation.json` and `docs/deploy.json`, refuses links and missing named files, and
+  lists them for the history's order (`paths`). Standards: a deployment section (D1-D8). Fakes:
+  `archform`, `launch` (Docker and Tailscale stand-ins), `launch-docker` (real Docker, its own
+  wall).
+- Two kinds of sprint (plan step 5, routing). The **foundation**, a product's first sprint, carries
+  no feature (`<!-- bdd:sprint <product> @foundation -->`); a **coding** sprint carries one to
+  three (a marker filed before, with features, reads as coding). One parser, `sprintMarker` in
+  `.bdd/tickets.ts`, replaces the two regular expressions. `sprint.py choose` files the
+  foundation while the default branch lacks `docs/foundation.json` (no longer `docs/frozen.json`,
+  and no longer with the first feature); `sections` takes `--kind foundation|coding --pack
+  product|features` instead of `--foundation`, zero features only for a foundation. bdd-split
+  finishes a sprint it filed only in part (marker, manifest, both links) instead of refusing it,
+  and never files a closed one again. bdd-sprint-requirements carries the kind: for the
+  foundation the architect sees every feature's scope, the feature fan-out completes on `[]`,
+  `final_check` is an explicit join (the full architecture gate, and `launch.py form` when the
+  pack has it), and publish ends `foundation`, which starts `bdd-foundation`; `ready` still starts
+  `bdd-ship`, whose claim refuses the foundation. `bdd-foundation` merged starts bdd-split.
+  `bdd-foundation` itself is a placeholder that fails at once (step 6 builds it). The split
+  prompt: the first feature is the first page a visitor sees working, built on the foundation.
+  bdd-split's recovery: a sprint without its manifest or `depends_on` link, or holding nothing but
+  `filed` (stopped before its outcome), is filed again the same way and writes nothing; `partial`
+  is addressed by number, never created again; nothing is filed on a run with no item.
+  bdd-sprint-requirements' publish checks the live marker against its kind and features, and
+  refuses a link or other non-regular file; bdd-ship's labels node leaves a non-coding ticket
+  alone. Fake: `routing` (104 checks: sprint.py, the scripts on the fake host with stops between
+  writes, Archon's dry run, `pack bindings`, final_check's gates).
+  Known limits (Codex review, `tasks/foundation/step5-review-codex.md`):
+  - A requirements run stopped after publishing and before its outcome is recovered by resuming
+    that run (its publish rewrites the same and ends the same); a new run refuses, because it
+    cannot tell whether the build already started and would start a second one.
+  - A bdd-split run stopped before its first link is recovered by the forge's exact-marker lookup,
+    which assumes the product ticket and default branch did not change in between (nothing in
+    the chain changes them then).
+  - The final requirements publish replaces same-path comments before switching the manifest
+    (unslotted, as before this step): a stop in between leaves the ticket unreadable until the
+    run is resumed. Slotting the final publish is left to a change of `.bdd/tickets.ts` alone.
+  - `sprint.py` treats a product file no current feature owns as a product file (a feature
+    removed from the plan leaves its files to every sprint), and `choose` tests the checkout's
+    files, not the fetched commit's (the worktree is fresh; nothing untracked is there).
+  - Runs on the `number` input with no item publish requirements but start no build (Archon
+    starts run-ended bindings only on items); that is the manual mode.
+  - `final_check` runs `launch.py form` only when the pack has it (built on another branch);
+    before steps 3-8 ship together it must become unconditional for a foundation.
+
+- Every commit of a sprint is pushed at once by a direct command, not a git hook: `push_on_commit`,
+  `unhook` and `bdd-ship/scripts/push-on-commit.ts` are gone. `.shared/gates/publish.py` commits
+  (named paths, or what is staged), pushes the commit to the sprint's repository (`claim` gives
+  `repo`), never forces, reads it back, and reconciles a commit a stopped run left; with no hooks.
+  `commit_requirements`, `commit_tests`, the clarification recorder, the mutation step's records
+  and the implementer commit through it; a `published` node after the implementer pushes what it
+  left. Fakes: `push` (15 cases, the real commit nodes against a bare repository), `host` (a fake
+  Archon host for running the pack's scripts).
+
+- Product code runs only through one runner, and folders are deleted only through one deleter
+  (`.shared/docs/safety.md`). `.shared/gates/run.py` starts the app's lifecycle commands,
+  `tests/run.sh`, the linter, the standard checks and reference scripts: argument lists (an old
+  string only as a plain command line), no other shell, a bash script scanned for variables it
+  is not given and run with `-euo pipefail`, an environment from nothing with a home of its own,
+  under macOS `sandbox-exec` (writes only in the checkout, never its `.git`; no credentials,
+  Archon's home or other `.env` read; Docker only for the app's lifecycle). `.shared/gates/safe.py`
+  deletes only below a root it allocated or this run's adopted `$ARTIFACTS_DIR`, checked at the
+  moment of deletion. Mutation keeps its control files where the app cannot write; ticket paths
+  are checked (case-insensitive `.git`/`.archon`, no links, no collisions) before any write.
+  `fakes/run` runs fakes behind a proven wall; `fakes/lint-pack.py` keeps new recursive deletes,
+  retries on deterministic nodes and non-strict bash blocks out. Fakes: `safety`, `confine`,
+  `lifecycle`, `tickets`, `lint`. Known limits: `.shared/docs/safety.md`.
+
 - `tests.py red` takes the app as not written yet (a blank page at every address) also when
   the file its start command runs is not in the tree: an app at the repository root (`cwd: .`)
   whose `start` runs `bash scripts/app/start.sh` had its folder there from the start, so the

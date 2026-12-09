@@ -49,7 +49,11 @@ questions: []
   answering `Qn: standard`, or `rest: standard` / `all: standard`. Until then the
   question is asked: it stands under `questions` with `q`, `ask`, why a visitor would
   notice, and the standard answer (`default`, `standard`) the owner can take in one
-  word. Every answer names its `rules`, or says in `no_rule` why none is needed. The
+  word. Every answer names its `rules`, or says in `no_rule` why none is needed. An
+  answer in which the owner adds nothing (the owner's `Qn: none`, or the owner's own words
+  that nothing is added, that it is not part of the feature, or that the browser's or the
+  framework's own default is kept) promises nothing: it says so in `no_rule` and makes no
+  rule. A part of an answer that does ask for something keeps its rule. The
   catalogue opens with up to two questions every such work is asked: whether what
   `<feature>.parts.md` records of a copied source stays as the source has it, and whether
   the product's rules (`plan/rules.md`) that apply hold; their answers authorise those
@@ -126,13 +130,10 @@ questions: []
   browser makes no request for a tab icon; the reviewer reads that the page names one
   held inside it, so a real browser makes none either).
 - **Details no visitor would notice are not rules**, and not questions.
-- **A feature gathered now and built later** says `status: deferred`; the gates hold
-  its tests back until the work that builds it sets it `active`.
-- **A sprint starts from its requirements**: `bdd-ship` merges the sprint ticket's
-  deltas into `docs/requirements/`, sets its features `active`, and commits them before
-  any test is written.
+- **A sprint starts from its requirements**: its ship takes the sprint order (`docs/order.yaml`)
+  and commits and freezes every file it names before any test is written.
 - **The requirements are gathered with the owner before the build**, by
-  `bdd-requirements` (one `bdd-requirements-feature` run per feature); the build starts
+  `bdd-sprint-requirements` (one `bdd-interview-feature` run per feature); the build starts
   from them and never decides for the owner.
 - **An answer given elsewhere counts.** An answer the owner or the architect already gave
   for another feature or the architecture is quoted from that log with `owner_source:

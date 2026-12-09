@@ -64,6 +64,8 @@ import tempfile
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import serve  # noqa: E402
+import safe  # noqa: E402  the one deleter
+import run as R  # noqa: E402  product and agent code runs through it
 import tests as T  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -93,20 +95,21 @@ def playwright():
     pkg = os.path.join(home, "node_modules", "playwright")
     if not os.path.isfile(os.path.join(pkg, "package.json")):
         os.makedirs(os.path.dirname(home), exist_ok=True)
-        new = tempfile.mkdtemp(prefix=f"playwright-{ver}-", dir=os.path.dirname(home))
+        new = safe.make("playwright-install", parent=os.path.dirname(home))
         try:
             p = subprocess.run(["npm", "install", "--prefix", new, "--no-audit", "--no-fund", "--loglevel=error",
                                 f"playwright@{ver}"], capture_output=True, text=True, timeout=600)
         except (OSError, subprocess.TimeoutExpired) as e:
-            shutil.rmtree(new, ignore_errors=True)
+            safe.discard_quietly(new)
             raise Failure(f"Playwright {ver} could not be installed: {e}")
         if p.returncode:
-            shutil.rmtree(new, ignore_errors=True)
+            safe.discard_quietly(new)
             raise Failure(f"Playwright {ver} could not be installed: {p.stderr[-300:]}")
         try:
             os.rename(new, home)  # whole or not at all; another run that got there first wins
+            safe.release(new)
         except OSError:
-            shutil.rmtree(new, ignore_errors=True)
+            safe.discard_quietly(new)
     # Its Chromium (a shared cache; nothing is downloaded when it is there already).
     try:
         p = subprocess.run(["node", os.path.join(pkg, "cli.js"), "install", "chromium"],
@@ -168,14 +171,37 @@ def page(path, sizes, touch=False, out=None):
 
 
 def run(script, args):
+    """Run a script an agent wrote (under $ARTIFACTS_DIR) against the reference, through the
+    runner, with the pack's Playwright."""
     pkg = playwright()
+    art = os.environ.get("ARTIFACTS_DIR")
+    if not art:
+        raise Failure("no $ARTIFACTS_DIR: a script runs only from this run's artifacts")
+    art = os.path.realpath(art)
+    if os.path.islink(script) or not os.path.isfile(script):
+        raise Failure(f"no script at {script} (a regular file, not a link)")
+    script = os.path.realpath(script)
+    if not script.startswith(art + os.sep):
+        raise Failure(f"{script} is not under this run's artifacts ({art})")
+    browsers = os.environ.get("PLAYWRIGHT_BROWSERS_PATH") or os.path.join(os.path.expanduser("~"), ".cache", "ms-playwright")
 
     def go(url):
-        env = dict(os.environ, BDD_PLAYWRIGHT=pkg, REFERENCE_URL=url)
+        scratch = safe.make("reference-script")
         try:
-            return subprocess.run(["node", script, *args], env=env, timeout=900).returncode
+            p = R.Command(["node", script], scratch,
+                          {"BDD_PLAYWRIGHT": pkg, "REFERENCE_URL": url, "PLAYWRIGHT_BROWSERS_PATH": browsers,
+                           "OUT_DIR": scratch},
+                          root=os.path.dirname(script), args=args,
+                          label="the reference script").run(timeout=900)
+        except R.Refused as e:
+            raise Failure(f"the script was refused, not run: {e}")
         except subprocess.TimeoutExpired:
             raise Failure("the script took more than 900 s")
+        finally:
+            safe.discard_quietly(scratch)
+        sys.stdout.write(p.stdout)
+        sys.stderr.write(p.stderr)
+        return p.returncode
     return with_reference(go)
 
 

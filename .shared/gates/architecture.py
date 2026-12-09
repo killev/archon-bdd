@@ -10,7 +10,8 @@ Every docs/architecture/<area>.yaml but app.yaml (format:
   with the brief's words, as they stand in docs/requirements/product.brief.md, in `quote`; `by: architect` with the architect's words, as
   they stand in an answer of architecture.owner.md, in `quote`; `by: standard` with
   the practice named in `standard`), and how it is held (`verify`, exactly one of
-  `alint: <rule id>` and `review: <how a reviewer checks it>`);
+  `alint: <rule id>`, `review: <how a reviewer checks it>` and `operator: <what a person
+  observes after deployment>`);
 - link `verify.alint` only to a rule that `alint list` reports for .alint.yml, which
   must pass `alint validate-config`;
 - when the architecture's catalogue docs/architecture/interview/questions.yaml exists,
@@ -24,8 +25,11 @@ And:
 - tests.yaml gives the `environment` every example runs in, the default `budget`
   (suite_seconds, test_seconds) and the `costs` of an example by kind, `default`
   among them, in seconds;
-- app.yaml says how the gates start the app: `app.start` and `app.ready` (a path);
-  a `reference`, when there is one, gives `start` and `ready`, or a `url`.
+- app.yaml says how the gates start the app. Version 1 (no `version`): `app.start` and
+  `app.ready` (a path). Version 2 (`version: 2`, what a new foundation writes; appform.py): every
+  command a list of words; `start` and `stop`; `ready: {path, timeout_seconds}`; with `services`,
+  the Compose file and the web service; probes; an optional `deploy` target. A `reference`, when
+  there is one, gives `start` and `ready`, or a `url`.
 
 --form-only skips the checks that need files the foundation sprint has not built yet:
 that the lint configuration files code.yaml names are on disk. Everything else,
@@ -44,8 +48,10 @@ import sys
 
 import yaml
 
-sys.dont_write_bytecode = True  # no cache folder beside the gates: the pack is a frozen copy
+sys.dont_write_bytecode = True  # before the pack's own modules: no cache beside the frozen gates
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import run  # noqa: E402  the one parser of product commands
+import appform  # noqa: E402  the form of app.yaml version 2
 from requirements import answered_text, norm  # noqa: E402  (the owner's log, read one way)
 
 ARCH = "docs/architecture"
@@ -55,7 +61,7 @@ CATALOGUE = "docs/architecture/interview/questions.yaml"
 NO_DECISION = "docs/architecture/interview/no-decision.yaml"
 BRIEF = "docs/requirements/product.brief.md"
 SOURCES = {"brief": "quote", "architect": "quote", "standard": "standard"}  # by -> the field it needs
-VERIFY = ("alint", "review")
+VERIFY = ("alint", "review", "operator")
 
 
 def text(x):
@@ -88,6 +94,27 @@ def alint(*args):
     return r.returncode, r.stdout, r.stderr
 
 
+def command_problem(value):
+    """Why a command from app.yaml or code.yaml would not run, read as the runner reads it (a
+    list, or a plain command line), or None."""
+    if not (text(value) or (isinstance(value, list) and value)):
+        return "is empty"
+    try:
+        run.as_argvs(value)
+    except run.Refused as e:
+        return f"is not a command the runner reads: {e}. Write it as a list of words, e.g. [bash, scripts/x.sh]"
+    return None
+
+
+def single_problem(value):
+    """Why a start command is not one command (a start runs for the app's whole life, so it
+    cannot be an `&&` chain), or None."""
+    try:
+        return None if len(run.as_argvs(value)) == 1 else "is an `&&` chain; a start is one command"
+    except run.Refused:
+        return None  # command_problem says why
+
+
 def lint_block(doc, p, form_only):
     lint = doc.get("lint")
     if not isinstance(lint, dict):
@@ -102,10 +129,13 @@ def lint_block(doc, p, form_only):
             p(f"lint.config: {f} is not a path inside the repository")
         elif not form_only and not os.path.isfile(f):
             p(f"lint.config: {f} is not on disk")
-    if not text(lint.get("command")):
-        p("lint.command must say what runs the linter (exits 0 when clean, run from the repository root)")
-    if "install" in lint and not text(lint.get("install")):
-        p("lint.install, when given, must say what the command needs installed first")
+    why = command_problem(lint.get("command"))
+    if why:
+        p(f"lint.command must say what runs the linter (exits 0 when clean, run from the repository root): it {why}")
+    if "install" in lint:
+        why = command_problem(lint.get("install"))
+        if why:
+            p(f"lint.install, when given, must say what the command needs installed first: it {why}")
 
 
 def tests_block(doc, p):
@@ -129,23 +159,51 @@ def app_spec(path, problems):
     doc = load(path, p)
     if doc is None:
         return
+    v = appform.version(doc)
+    if v is None:
+        return p(f"version must be 1 or 2 (it is {doc.get('version')!r}); a new foundation writes version 2")
+    if v == 2:
+        for line in appform.problems_v2(doc, "."):
+            p(line)
+        reference_spec(doc, p)
+        return
     app = doc.get("app")
     if not isinstance(app, dict):
         return p("no `app`: how the gates start the work being built")
-    if not text(app.get("start")):
-        p("app.start must be the command that serves the app on $PORT")
+    why = command_problem(app.get("start")) or single_problem(app.get("start"))
+    if why:
+        p(f"app.start must be the command that serves the app on $PORT: it {why}")
     if not (isinstance(app.get("ready"), str) and app["ready"].startswith("/")):
         p("app.ready must be a path (starting with /) that answers 2xx once the app is up")
-    for key in ("cwd", "reset", "stop"):
-        if key in app and not text(app[key]):
-            p(f"app.{key}, when given, must not be empty")
+    if "cwd" in app and not text(app["cwd"]):
+        p("app.cwd, when given, must not be empty")
+    elif "cwd" in app and (os.path.isabs(str(app["cwd"])) or ".." in str(app["cwd"]).split("/")):
+        p("app.cwd must be a folder inside the repository (relative, no '..')")
+    for key in ("reset", "stop"):
+        if key in app:
+            why = command_problem(app[key])
+            if why:
+                p(f"app.{key}, when given, {why}")
+    reference_spec(doc, p)
+
+
+def reference_spec(doc, p):
     ref = doc.get("reference")
     if ref is not None:
         if not isinstance(ref, dict):
             p("reference must say how to start the source the work copies, or its url")
-        elif not text(ref.get("url")) and not (text(ref.get("start")) and isinstance(ref.get("ready"), str)
+        elif not text(ref.get("url")) and not (ref.get("start") and isinstance(ref.get("ready"), str)
                                                  and ref["ready"].startswith("/")):
             p("reference needs `start` and `ready` (a path), or a `url`")
+        elif ref.get("start"):
+            why = command_problem(ref["start"]) or single_problem(ref["start"])
+            if why:
+                p(f"reference.start {why}")
+            for key in ("reset", "stop"):
+                if key in ref:
+                    why = command_problem(ref[key])
+                    if why:
+                        p(f"reference.{key}, when given, {why}")
 
 
 def check(path, seen, links, problems, form_only, settled):
@@ -210,8 +268,13 @@ def check(path, seen, links, problems, form_only, settled):
             settled.update(settles)
         v = d.get("verify")
         keys = list(v) if isinstance(v, dict) else []
-        if len(keys) != 1 or keys[0] not in VERIFY:
-            p(f"{where}: verify must have exactly one key, alint (a rule id of {ALINT}) or review (how a reviewer checks it)")
+        if len(keys) > 1:
+            # A flow-style `{review: a, b}` parses as two keys (`b` with no value): the decision
+            # would fall out of the order's `review` list without a word.
+            p(f"{where}: verify has {len(keys)} keys ({', '.join(map(repr, keys))}), not one: alint, review or operator;"
+              " in a `{...}` mapping, quote a value that holds a comma")
+        elif len(keys) != 1 or keys[0] not in VERIFY:
+            p(f"{where}: verify must have exactly one key: alint (a rule id of {ALINT}), review (how a reviewer checks it) or operator (what a person observes after deployment)")
         elif not text(v[keys[0]]):
             p(f"{where}: verify.{keys[0]} is empty")
         elif keys[0] == "alint":

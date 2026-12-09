@@ -1,0 +1,101 @@
+name: archon-pr
+description: |
+  Push the committed work on the current branch and publish its pull request: continue the one
+  the caller names, reuse an open one for the branch, or open one (a draft by default) from the
+  caller's title and body file. Pushes and verifies by reading the pull request back. When its
+  caller allows it and the run wrote a non-empty pr-description.md, it also publishes that as a
+  marked section of the description, and reads it back. It runs no validation and merges no
+  base. Never sweeps unrelated changes, never rebases and never force-pushes. A script only:
+  everything it needs is what its caller holds (bdd v4: the model step that judged it is gone).
+
+  Use when: bdd-deliver's round publishes its head.
+  NOT for: implementing (implement), reviewing (review), or merging (always human).
+
+inputs:
+  repo:
+    default: ""
+    description: >-
+      The repository, `<host>/<owner>/<name>`; empty reads it from the checkout's `origin`
+      (Archon's own workflows include archon-pr without it, and this pack's archon-pr shadows theirs).
+  pull_request:
+    default: ""
+    description: The number of an open pull request to continue; empty when the caller names none.
+  branch:
+    default: ""
+    description: The branch to push and open from; empty is the checkout's branch.
+  base:
+    default: ""
+    description: The base of a new pull request; empty is the run's $BASE_BRANCH.
+  title:
+    default: ""
+    description: The title of a new pull request (only when none is named or open).
+  body:
+    default: ""
+    description: The body file of a new pull request, a file name in $ARTIFACTS_DIR.
+  draft:
+    default: "true"
+    description: '"true" opens a new pull request as a draft; anything else opens it ready for review.'
+  publish_description:
+    default: "false"
+    description: >-
+      "true" lets the run publish a non-empty pr-description.md as a marked section of the
+      description, on any pull request it opens or continues.
+
+returns: publish
+
+nodes:
+  - id: publish
+    script: publish-pr
+    runtime: bun
+    # pushHead owns retries; rerunning this node would restart its two-push budget.
+    timeout: 180000
+    with:
+      repo: "$INPUTS.repo"
+      pull_request: "$INPUTS.pull_request"
+      branch: "$INPUTS.branch"
+      base: "$INPUTS.base"
+      title: "$INPUTS.title"
+      body: "$INPUTS.body"
+      draft: "$INPUTS.draft"
+      publish_description: "$INPUTS.publish_description"
+    output_type: pull-request
+    output_format:
+      type: object
+      properties:
+        schemaVersion: { type: integer, enum: [1] }
+        repo:
+          type: object
+          properties:
+            host: { type: string }
+            path: { type: string }
+          required: [host, path]
+        number: { type: integer }
+        url: { type: string }
+        head: { type: string }
+        base: { type: string }
+        is_draft: { type: boolean }
+        state: { type: string, enum: [open, closed, merged] }
+        head_repo:
+          type: [object, 'null']
+          properties:
+            host: { type: string }
+            path: { type: string }
+          required: [host, path]
+        head_revision: { type: [string, 'null'] }
+        base_revision: { type: [string, 'null'] }
+        maintainer_can_modify: { type: [boolean, 'null'] }
+      required:
+        [
+          schemaVersion,
+          repo,
+          number,
+          url,
+          head,
+          base,
+          is_draft,
+          state,
+          head_repo,
+          head_revision,
+          base_revision,
+          maintainer_can_modify,
+        ]

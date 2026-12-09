@@ -2,33 +2,39 @@
 """The next sprint, chosen and packed by script alone (bdd-split).
 
     sprint.py choose <product_dir>
-    sprint.py sections <product_dir> <out_dir> [--foundation] <feature> [<feature>]
+    sprint.py sections <product_dir> <out_dir> --kind foundation|coding --pack product|features
+                       [<feature>...]
 
-Run from the root of a checkout of the default branch. <product_dir> holds the files the
-product ticket carries, at their repository paths.
+Run from the root of a checkout of the default branch (as fetched from the remote now).
+<product_dir> holds the files the product ticket carries, at their repository paths.
+
+Two kinds of sprint: the `foundation`, a product's first, carries no feature (the
+architecture and the running skeleton every feature is built on; bdd-foundation-ship builds it);
+a `coding` sprint carries one to three features (bdd-sprint-ship builds it).
 
 `choose` prints JSON: {path, features, delivered, remaining, missing}.
 - A feature is delivered when its docs/requirements/<feature>.yaml is on the default
   branch: only a merged sprint puts it there.
-- The foundation is delivered when docs/frozen.json is on the default branch: every merged
-  sprint records it. `missing` lists, for people, the product's quality files the default
-  branch lacks.
-- path `complete` when no feature is left; otherwise the first feature, in the order of
-  docs/requirements/plan/features.yaml, whose dependencies are all delivered. Before the
-  foundation the sprint is the `foundation`: that one feature and every other file of the
-  product ticket. After it (`slice`) up to two more join it, the next features in that order
-  whose dependencies are delivered or in this sprint before them (up to three in all; each
-  feature keeps its own caps, checked when its requirements are written).
-It exits 1, saying why, when features are left and none of them is ready.
+- The foundation is delivered when docs/foundation.json is on the default branch: only the
+  foundation's own merge writes it. `missing` lists, for people, the product's files the
+  default branch lacks.
+- path `complete` when no feature is left. Otherwise it exits 1, saying why, when no
+  feature left has all its dependencies delivered. Otherwise, while the foundation is not
+  delivered, path `foundation` with no feature; after it (`slice`) the first feature, in the
+  order of docs/requirements/plan/features.yaml, whose dependencies are all delivered, and up
+  to two more, the next features in that order whose dependencies are delivered or in this
+  sprint before them (up to three in all; each feature keeps its own caps, checked when its
+  requirements are written).
 
 `sections` writes <out_dir>/sections.json, a list of {path, kind, file}, and the files:
-- for each feature (one to three), every product file of it (docs/requirements/<feature>.* and
+- `--kind foundation` takes no feature; `--kind coding` one to three;
+- for each feature, every product file of it (docs/requirements/<feature>.* and
   docs/requirements/<feature>.design/);
-- with --foundation, every other file of <product_dir> that is no feature's (the product's
-  own documents; the architecture, .alint.yml and the linter's files a sprint's
-  requirements added or changed). bdd-split passes it for every sprint with the product
+- `--pack product` adds every other file of <product_dir> that is no feature's (the
+  product's own documents; the architecture, .alint.yml and the linter's files a sprint's
+  requirements added or changed). bdd-split packs every sprint so, with the product
   ticket's files, and bdd-sprint-requirements with only what its run changed, so a file the
-  default branch has as it is never goes;
+  default branch has as it is never goes. `--pack features` packs the features' files only;
 - a file the default branch has as it is is left out, and so is YAML that differs only
   in formatting. A YAML file is a `delta`: its whole
   content when the default branch lacks it, otherwise only what is added or changed (the
@@ -48,6 +54,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from delta import drop, id_list, merge  # noqa: E402  (the one way a delta is applied)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+# Written by the foundation sprint's own merge (bdd-foundation-ship): the foundation is delivered.
+FOUNDATION = "docs/foundation.json"
+KINDS = ("foundation", "coding")
+PACKS = ("product", "features")
 
 
 def load_yaml(path):
@@ -95,8 +105,8 @@ def choose(product):
     if not ready:
         print(f"features are left ({', '.join(remaining)}) and none has all its dependencies delivered", file=sys.stderr)
         sys.exit(1)
-    if not os.path.isfile("docs/frozen.json"):
-        return {**out, "path": "foundation", "features": [ready[0]]}
+    if not os.path.isfile(FOUNDATION):
+        return {**out, "path": "foundation", "features": []}
     chosen = [ready[0]]
     for i in remaining:
         if len(chosen) == 3:
@@ -170,6 +180,9 @@ def text_or_bytes(path):
 def pack(path, product, out_dir, n):
     """One section for `path`, or None when the default branch has it as it is."""
     src = os.path.join(product, path)
+    if os.path.islink(src) or not os.path.isfile(src):
+        print(f"sprint.py sections: {path} is no regular file (a link?): a sprint carries files only", file=sys.stderr)
+        sys.exit(1)
     text, raw = text_or_bytes(src)
     on_main = os.path.isfile(path)
     if on_main:
@@ -200,10 +213,10 @@ def pack(path, product, out_dir, n):
     return {"path": path, "kind": kind, "file": file}
 
 
-def sections(product, out_dir, features, foundation):
+def sections(product, out_dir, features, with_product):
     os.makedirs(out_dir, exist_ok=True)
     paths = [p for feature in features for p in feature_files(product, feature)]
-    if foundation:
+    if with_product:
         owned = {p for f in product_features(product) for p in feature_files(product, f["id"])}
         paths += [p for p in product_files(product) if p not in owned and p not in paths]
     out = []
@@ -216,19 +229,54 @@ def sections(product, out_dir, features, foundation):
     return out
 
 
+def sections_args(rest):
+    """(kind, pack, features) from `--kind <k> --pack <p> [<feature>...]`, or a reason."""
+    opts, features = {}, []
+    i = 0
+    while i < len(rest):
+        a = rest[i]
+        if a in ("--kind", "--pack"):
+            if i + 1 >= len(rest) or a in opts:
+                return f"{a} takes one value, once"
+            opts[a] = rest[i + 1]
+            i += 2
+        elif a.startswith("-"):
+            return f"unknown option {a}"
+        else:
+            features.append(a)
+            i += 1
+    kind, pack = opts.get("--kind"), opts.get("--pack")
+    if kind not in KINDS:
+        return f"--kind is one of {', '.join(KINDS)}"
+    if pack not in PACKS:
+        return f"--pack is one of {', '.join(PACKS)}"
+    if len(set(features)) != len(features):
+        return "a feature is named twice"
+    if kind == "foundation" and (features or pack != "product"):
+        return "the foundation sprint carries no feature, only the product's files (--pack product)"
+    if kind == "coding" and not 1 <= len(features) <= 3:
+        return "a coding sprint carries one to three features"
+    return kind, pack, features
+
+
 def main():
     args = sys.argv[1:]
     if len(args) == 2 and args[0] == "choose":
         print(json.dumps(choose(args[1])))
         return 0
-    if len(args) >= 4 and args[0] == "sections":
-        product, out_dir, rest = args[1], args[2], args[3:]
-        foundation = "--foundation" in rest
-        features = [a for a in rest if a != "--foundation"]
-        if not 1 <= len(features) <= 3:
-            print("a sprint carries one to three features", file=sys.stderr)
+    if len(args) >= 3 and args[0] == "sections":
+        product, out_dir = args[1], args[2]
+        parsed = sections_args(args[3:])
+        if isinstance(parsed, str):
+            print(f"sprint.py sections: {parsed}", file=sys.stderr)
             return 2
-        got = sections(product, out_dir, features, foundation)
+        _kind, pack_mode, features = parsed
+        known = {f["id"] for f in product_features(product)}
+        unknown = [f for f in features if f not in known]
+        if unknown:
+            print(f"sprint.py sections: the feature list has no {', '.join(unknown)}", file=sys.stderr)
+            return 2
+        got = sections(product, out_dir, features, pack_mode == "product")
         print(json.dumps({"sections": len(got), "paths": [s["path"] for s in got]}))
         return 0
     print(__doc__)

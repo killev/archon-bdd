@@ -1,0 +1,248 @@
+name: bdd-foundation-ship
+description: |
+  The bdd package's build of the foundation sprint, a product's first, with no feature: the
+  running skeleton every feature is built on (every service the architecture names in Docker, a
+  standard framework install in an empty configuration, the lifecycle scripts, the deploy files),
+  from the sprint order its requirements workflow published (C4).
+
+  The same steps as bdd-sprint-ship, each either doing its job or saying "none" (design,
+  section 4): take the order (whole, a foundation, this sprint's own, on a base whose order files
+  did not move) → commit and freeze its files and docs/foundation.json → the draft pull request →
+  base check: none (a foundation has no base) → provision (the test environment, when the
+  architecture names one; docs/deploy.json committed) → tests: none (a foundation has no
+  examples) → bdd-deliver (the rounds of write, check, review, ask) → seal (the deploy files and
+  the lifecycle scripts, which this sprint wrote, frozen) → the snapshot (the kept copy and the
+  test environment serve the sealed head) → merge. Ends `merged`; a run-ended binding starts
+  bdd-split on the product.
+
+  Use when: bdd-foundation-requirements ends `ready` on the sprint (a run-ended binding on the
+  sprint item).
+  NOT for: a feature sprint (bdd-sprint-ship builds those; taking the order refuses one).
+
+inputs:
+  number:
+    default: ""
+    description: The sprint issue's number, when the run is on no item `issue-<n>`.
+  repo_host:
+    default: ""
+    description: The forge host; empty reads it from the checkout's remote.
+  repo_path:
+    default: ""
+    description: The owner/name path; empty reads it from the checkout's remote.
+
+returns: { node: merge, outcome: outcome, ends: [merged] }
+
+model: ['@bdd-writer', large]
+
+nodes:
+  # 1. The order (C4), from the sprint ticket into the checkout, checked whole: a foundation, this
+  #    sprint's own, every file as hashed, on a base whose order files did not move.
+  - id: take
+    script: sprint-claim
+    runtime: bun
+    display: { label: "Take the order" }
+    with:
+      kind: "foundation"
+    output_format:
+      type: object
+      properties:
+        number: { type: integer }
+        url: { type: string }
+        repo: { type: string }
+        title: { type: string }
+        product: { type: integer }
+        features: { type: array, items: { type: string } }
+        feature_list: { type: string }
+        kind: { type: string, enum: [foundation] }
+        base: { type: string }
+        order: { type: string }
+        revision: { type: integer }
+        unseal: { type: array, items: { type: string } }
+        mutate: { type: string }
+      required: [number, url, repo, title, product, features, feature_list, kind, base, order, revision, unseal, mutate]
+
+  # 2. The order's files committed and frozen first (the foundation's history requires the
+  #    architecture before any implementation): docs/foundation.json, the frozen set recorded but
+  #    for the files the foundation writes before its seal; pushed at once. Run again, it commits
+  #    nothing twice.
+  - id: freeze
+    depends_on: [take]
+    display: { label: "Commit and freeze the order" }
+    bash: |
+      exec 3>&1 1>&2
+      set -euo pipefail
+      product=$take.output.product
+      sprint=$take.output.number
+      base=$take.output.base
+      repo=$take.output.repo
+      title=$take.output.title
+      printf '{\n  "base": "%s",\n  "kind": "foundation",\n  "product": %s,\n  "sprint": %s,\n  "version": 1\n}\n' \
+        "$base" "$product" "$sprint" > docs/foundation.json.tmp
+      mv docs/foundation.json.tmp docs/foundation.json
+      git -c core.hooksPath=/dev/null add -A -- .
+      python3 "$PACK_DIR/.shared/gates/frozen.py" record --unsealed >&2
+      git -c core.hooksPath=/dev/null add -- docs/frozen.json
+      python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" commit --staged \
+        -m "architecture: $title" -m "The sprint order and the foundation's architecture, frozen in docs/frozen.json; docs/foundation.json." >&2
+      python3 -I -c 'import json, sys; print(json.dumps({"head": sys.argv[1]}))' "$(git rev-parse HEAD)" >&3
+    output_format:
+      type: object
+      properties:
+        head: { type: string }
+      required: [head]
+
+  # 3. The draft pull request, at the first commit.
+  - id: open_pr
+    depends_on: [freeze]
+    script: sprint-open-pr
+    runtime: bun
+    with:
+      title: $take.output.title
+      kind: "foundation"
+      create: "true"
+    output_format:
+      type: object
+      properties:
+        number: { type: integer }
+        url: { type: string }
+        opened: { type: boolean }
+      required: [number, url, opened]
+
+  # 4. The base check: none. A foundation has no base to stand on.
+  - id: base_check
+    depends_on: [open_pr]
+    display: { label: "Base check: none" }
+    bash: |
+      exec 3>&1 1>&2
+      set -euo pipefail
+      echo '{"checked": false, "why": "a foundation has no base to stand on"}' >&3
+    output_format:
+      type: object
+      properties:
+        checked: { type: boolean }
+        why: { type: string }
+      required: [checked, why]
+
+  # 5. The test environment, when the architecture names one: read back first, only what is
+  #    missing created; docs/deploy.json committed. A deterministic step, never retried.
+  - id: provision
+    depends_on: [take, base_check]
+    display: { label: "Provision the test environment" }
+    bash: |
+      exec 3>&1 1>&2
+      set -euo pipefail
+      repo=$take.output.repo
+      base=$take.output.base
+      python3 "$PACK_DIR/.shared/deploy/ship_provision.py" --kind foundation --base "$base" --repo "$repo" >&3
+    output_format:
+      type: object
+      properties:
+        provisioned: { type: boolean }
+        reason: { type: string }
+        detail: { type: string }
+      required: [provisioned, reason, detail]
+
+  - id: deploy_note
+    depends_on: [provision]
+    when: "$provision.output.provisioned == 'true'"
+    script: deploy-note
+    runtime: bun
+    with:
+      provision: "$provision.output.detail"
+      product: "$take.output.product"
+    output_format:
+      type: object
+      properties:
+        comment: { type: string }
+        created: { type: integer }
+      required: [comment, created]
+
+  # 6. The tests: none. A foundation has no examples.
+  - id: tests
+    depends_on: [provision, deploy_note]
+    trigger_rule: none_failed_min_one_success
+    display: { label: "Tests: none" }
+    bash: |
+      exec 3>&1 1>&2
+      set -euo pipefail
+      python3 -I -c 'import json, sys; print(json.dumps({"outcome": "none", "head": sys.argv[1], "summary": "a foundation has no examples"}))' "$(git rev-parse HEAD)" >&3
+    output_format:
+      type: object
+      properties:
+        outcome: { type: string, enum: [none] }
+        head: { type: string }
+        summary: { type: string }
+      required: [outcome, head, summary]
+
+  # 7. The delivery: rounds of write, check, review and ask, until the pull request is ready.
+  - id: deliver
+    depends_on: [take, open_pr, tests]
+    include: bdd-deliver
+    with:
+      order: "$take.output.order"
+      repo: "$take.output.repo"
+      pull_request: "$open_pr.output.number"
+      base: "$take.output.base"
+      since: "$tests.output.head"
+      mutate: "$take.output.mutate"
+
+  # 8. The seal: from here the deploy files, the lifecycle scripts and docs/deploy.json are frozen
+  #    like the architecture (a later change needs its `requirements:` line in tests/changes.md).
+  - id: seal
+    depends_on: [take, deliver]
+    display: { label: "Seal the deploy files" }
+    bash: |
+      exec 3>&1 1>&2
+      set -euo pipefail
+      repo=$take.output.repo
+      python3 "$PACK_DIR/.shared/gates/frozen.py" record >&2
+      paths="docs/frozen.json"
+      [ -f docs/deploy.json ] && paths="$paths docs/deploy.json"
+      # shellcheck disable=SC2086  # the paths are words on purpose
+      python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" commit \
+        -m "seal: the foundation's deploy files" -m "The lifecycle scripts, the deploy files and docs/deploy.json frozen in docs/frozen.json." -- $paths >&2
+      echo '{"sealed": true, "why": "the deploy files and the lifecycle scripts this sprint wrote"}' >&3
+    output_format:
+      type: object
+      properties:
+        sealed: { type: boolean }
+        why: { type: string }
+      required: [sealed, why]
+
+  # 9. The snapshot: the sealed head kept running here and deployed to the test environment.
+  - id: snapshot
+    depends_on: [take, open_pr, seal]
+    include: bdd-snapshot
+    with:
+      repo: { from: "$take.output.repo" }
+      product: { from: "$take.output.product" }
+      sprint: { from: "$take.output.number" }
+      pr: { from: "$open_pr.output.number" }
+      kind: "foundation"
+
+  # 10. The merge, only at the head both copies serve and the full validation passed.
+  - id: merge
+    depends_on: [snapshot]
+    script: sprint-merge
+    runtime: bun
+    with:
+      product: "$take.output.product"
+      pr: "$open_pr.output.number"
+      kind: "foundation"
+    output_format:
+      type: object
+      properties:
+        outcome: { type: string, enum: [merged] }
+        number: { type: integer }
+        pr: { type: integer }
+        url: { type: string }
+        commit: { type: string }
+      required: [outcome, number, pr, url, commit]
+
+  - id: labels
+    depends_on: [merge]
+    trigger_rule: all_done
+    script: sprint-labels
+    runtime: bun
+    with:
+      kind: "foundation"

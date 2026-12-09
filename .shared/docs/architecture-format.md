@@ -19,6 +19,7 @@ decisions:
     verify:                     # how it is held, exactly one key
       alint: core-does-not-import-adapters   # a rule id in .alint.yml
       # review: "the code review checks that every outside call has a timeout"
+      # operator: "after deployment, a person opens the admin from a phone and signs in"
 ```
 
 - A decision answers one question in plain words, one to three sentences a reader can
@@ -33,14 +34,22 @@ decisions:
   (`bdd pack: .shared/docs/architecture-standards.md, T1`), with no `settles`.
 - A question of the catalogue that is not architecture (what the platform decides by
   default, how a number is checked, how the product is operated) goes to
-  `no-decision.yaml` as `Qn: not architecture: <why>`, unless the architect answered it.
+  `no-decision.yaml` as `Qn: not architecture: <why>`, unless the architect answered it
+  (`Qn: none` excepted, see `settles`).
 - `verify.review` says how a reviewer checks it; the delivery's review reports each such
-  decision a change touches as met or not met.
+  decision this sprint adds or changes as met or not met.
+- `verify.operator` says what a person observes after deployment, when only a person can
+  observe it (a hosted provider's setting, a physical device, what exists only on the live
+  deployment). It is built like any other decision; only that observation is left to the person,
+  listed in the pull request. It never blocks the delivery and is never a question. Missing
+  tools or a check no one wrote do not make a decision one: it stays `review`.
 - `settles` lists the questions of the architecture's catalogue
   (`docs/architecture/interview/questions.yaml`) the decision answers. A question whose
   answer is that the work has none of it is settled by a decision saying so. Only a
   question that truly needs no decision goes in `docs/architecture/interview/no-decision.yaml`
-  as `Qn: <why>`. The gate checks that every question of the catalogue is in one of them.
+  as `Qn: <why>`. A question the architect answers `Qn: none` (nothing is fixed; the base
+  and the framework's default hold) goes there too, with the architect's words, and makes
+  no decision. The gate checks that every question of the catalogue is in one of them.
 
 ## Areas
 
@@ -85,17 +94,118 @@ costs:                              # estimated seconds per example, by kind (st
 
 `feasibility.py` holds every feature to these: its examples × their cost within its
 budget, and no example that needs another environment (a key, a secret, another start)
-unless its rule is `verify: review`.
+unless its rule is `verify: review`. It reads a feature's requirements, so it is a gate of
+every feature sprint, never of a foundation (which has no feature). The pack runs it there
+without being told: no decision names `feasibility.py`. A decision on the budget or the costs
+has a `verify.review` line that says only what a reviewer reads: the numbers of `tests.yaml`
+against `docs/requirements/plan/features.yaml` (the budget) or against the decision (the costs).
 
-## `app.yaml`: how the gates start the app
+## `app.yaml`: how the gates build, start, check and stop the app
+
+A new product's foundation writes **version 2**; an older product keeps version 1 (below).
+
+```yaml
+version: 2
+app:
+  cwd: .                         # its folder, from the repository root (default .)
+  compose: compose.yaml          # the Compose file, from the repository root
+  services: [web, db]            # every service the app runs, each in Docker
+  web: { service: web, container_port: 3000 }   # the service that answers, and its port inside
+  build: [bash, ops/build.sh]    # builds the images; run before every start of a new tree
+  start: [bash, ops/start.sh]    # brings every service up DETACHED and exits 0
+                                 # (docker compose -p "$NAME" -f "$COMPOSE_FILE" -f "$BDD_COMPOSE_OVERRIDE" up -d)
+  stop: [bash, ops/stop.sh]      # required: the only teardown (containers, networks, volumes)
+  reset: [bash, ops/reset.sh]    # puts the data back as the tests expect it
+  dirty: [bash, ops/dirty.sh]    # changes the data, so the reset has something to undo
+  fingerprint: [bash, ops/fingerprint.sh]   # prints one line that changes when the data does
+  ready: { path: /__bdd/ready, timeout_seconds: 180 }   # answers 2xx once everything is up
+  revision: /__bdd/revision      # answers the 40-character commit the app was built from
+  helpers: [ops/lib.py, web/Dockerfile]   # optional: other files the commands rely on (frozen with them)
+  probes:                        # what the launch check asks; each answer must hold `contains`
+    - { path: /, status: 200, contains: "<a marker the framework's page holds>" }
+    - { path: /admin, status: 200, contains: "<a marker of the admin>" }
+    - { path: /__bdd/ready, status: 200, contains: '"database":"ok"', needs: [db] }
+deploy:                          # absent: the product has no deploy target
+  provider: vercel
+  project: <the wished project name>   # lower case, digits, . _ -
+  resources: [{ id: db, integration: neon, plan: <plan id or name>, region: <optional, e.g. fra1> }]
+  secret_names: [DATABASE_URL, APP_SECRET]   # names only; the values live with the provider
+  build: vercel                  # the build runs on the provider, never here
+  seed: { endpoint: /__bdd/seed }   # the deployment loads its test content itself
+  files: [vercel.json, app/__bdd/seed/route.ts, content/seed.json]   # the deploy files
+  probes:
+    - { path: /, status: 200, contains: "<a marker>" }
+reference:                       # optional, as in version 1
+  url: https://example.com
+```
+
+- **Every command is a list of words** (`[bash, ops/start.sh]`); a string is refused. The script
+  a command runs, the Compose file, the `cwd` and each helper are paths inside the repository
+  (relative, no `..`, no link).
+- **The start contract.** With `services`, `start` brings every service up detached (`docker
+  compose up -d`) and exits 0; a non-zero exit is the failure. The gates then wait for
+  `ready.path` to answer 2xx for at most `ready.timeout_seconds`. `stop` is the only teardown:
+  it removes the project's containers, networks and volumes (`docker compose down -v`). Without
+  `services`, `start` serves on `$PORT` in the foreground, as in version 1.
+- **The commands' variables.** Each command runs with `$NAME` and `$COMPOSE_PROJECT_NAME` (the
+  Compose project, a name no other run uses: pass it as `-p "$NAME"`), `$COMPOSE_FILE` (the
+  declared Compose file; every service must be started from it) and `$BDD_COMPOSE_OVERRIDE` (the
+  gates' own Compose file: every `docker compose` call passes it after the declared one,
+  `-f "$COMPOSE_FILE" -f "$BDD_COMPOSE_OVERRIDE"`; it labels the containers, and in the mutation
+  step mounts the mutation switch into them; the launch check fails a service started without
+  it). `build` alone also gets `$BDD_REVISION`: the commit the tree is at, or, when the tree
+  differs from its commit (a mutant's patch, the instrumented code), a key of the tree as it is:
+  build it into the image (a build argument), so `revision` answers exactly what the running
+  images were built from; the gates refuse an app that answers anything else, an app with
+  services that names no `revision`, and a container of a service the Compose file builds that
+  runs an image not built for this run (Compose labels what it builds with the project). Nothing else,
+  never a secret. Without `services` the commands reach no Docker.
+- **Ports.** Only the web service publishes a port, on `127.0.0.1` only, and Docker chooses it
+  (`ports: ["127.0.0.1::3000"]`); the gates read it back. A fixed host port is refused: two
+  copies of the app run side by side.
+- **Probes.** Each answers `status` with `contains` in its body: a 200 alone proves nothing. A
+  probe that `needs` a service fails while that service is stopped and passes once it is
+  started again.
+- **Reset.** `fingerprint`, `dirty`, the fingerprint differs, `reset`, the fingerprint is as
+  before; `dirty` on one copy leaves another copy's fingerprint as it was.
+- **`deploy`.** Only what the architecture decides: the provider, the wished project name, the
+  resources and plans, the secrets' names, the seed endpoint, the probes, and `files`: the deploy
+  files, what the deployment needs beyond the app (the provider's configuration, the seed
+  endpoint's code and the content it loads). They are the only files a deploy repair may change;
+  the foundation writes them after its architecture and they are frozen at its seal. The seed
+  endpoint answers a POST carrying `Authorization: Bearer $BDD_SEED_KEY` (a provider secret the
+  pack sets) with JSON `{"loaded": <how many items>}`; the deployment answers `revision` with
+  `$BDD_REVISION`, which the pack gives its build. The deploy and the seed are safe to run twice for one commit: an
+  answer lost on the way is followed by the same call again. The provider's ids,
+  the team and the real address are not architecture: `docs/deploy.json` holds them, written
+  by the provision step, never by an agent. `launch.py form` refuses any other key.
+- **Frozen.** The files `app.yaml` names (the Compose file, each command's script and every
+  file it sources, the helpers) are frozen with the architecture (`frozen.py`), as are
+  `docs/foundation.json` and `docs/deploy.json` once there: a later change to one needs its
+  `requirements:` line in `tests/changes.md`, like a change to `docs/`.
+- **A sealed file a sprint's data needs changed.** When a feature sprint adds data the seed must
+  load or the reset must put back, the lifecycle scripts or the deploy files that do it must
+  change, and they are sealed. The architecture interview names each such file, once, in
+  `docs/architecture/interview/unseal.yaml`, with the decision that needs it:
+  `- {path: ops/reset.sh, decision: A57, why: "the history table is emptied with the counts"}`.
+  Only a sealed file (`frozen.py unsealed`) and a decision this sprint adds or changes may be
+  named (`order.py unsealed` checks it). The sprint's order lists the file under `files` as
+  `{path, unseal: <decision id>}`: the ship lets that one file change, and nobody is asked.
+- A foundation's `app.yaml` gives every part above but `helpers`, `deploy` and `reference`
+  (`python3 <pack>/.shared/gates/launch.py form`); each lifecycle command runs a script in the
+  repository (`[bash, ops/<name>.sh]`), and every service but the web one is named in some
+  probe's `needs` (standards D5). The launch check also wants `restart: unless-stopped` on
+  every service (D2).
+
+**Version 1** (no `version`), read as before for older products:
 
 ```yaml
 app:                       # the work being built
   cwd: app                 # its folder, from the repository root
-  start: "<command>"       # serves on $PORT; $NAME is a name no other run uses
+  start: [bash, scripts/start.sh]  # serves on $PORT; $NAME is a name no other run uses
   ready: /                 # a path that answers 2xx once it is up
-  reset: "<command>"       # optional: puts the data back as the tests expect it
-  stop: "<command>"        # optional: what the process group does not cover
+  reset: [bash, scripts/reset.sh]  # optional: puts the data back as the tests expect it
+  stop: [bash, scripts/stop.sh]    # optional: what the process group does not cover
 reference:                 # optional: the source the work copies, started the same way, or url:
   cwd: reference
   start: "<command>"
@@ -110,11 +220,32 @@ Everything a writer needs from the gates is here; their source is not to be read
   whitespace becomes one space, `**` and backticks are dropped, case is ignored, ends are
   trimmed. `by: brief` must be a part of `docs/requirements/product.brief.md`; `by: architect`
   a part of an answer (the text under `### Answered`) in `architecture.owner.md`.
-- **`app.yaml`.** The gates run `start` through the shell, in `cwd` (from the repository
-  root), with `$PORT` and `$NAME` replaced and also set as the environment variables `PORT`
-  and `NAME`. They ask for `ready` every half second until it answers 2xx, for at most
+- **`app.yaml` version 2.** The test gates (`serve.py`) allocate a Compose project name and
+  record it, run `build`, then `start`, read back the port Docker chose, wait for `ready`, check
+  that `revision` answers what the build was given (the tree's commit or key), run `reset`
+  before the tests, and at the end run `stop` and remove every container, network, volume and
+  image carrying that project's label (`com.docker.compose.project`), and only those. For a
+  product with a foundation a failed start, reset or stop fails the test gates; there is no
+  blank page. A coding sprint starts only on a working foundation: `launch.py base` checks
+  that the base it is pinned to holds `docs/foundation.json` and passes `launch.py local` in a
+  checkout of that commit apart from the sprint's. When a sprint's architecture adds a deploy
+  target, resource or secret name, `launch.py deploy-delta` says so (`provision`), and the
+  deterministic provision operation creates it before the snapshot deploys; no agent does. The launch check (`launch.py local`) runs two copies side by side (A and B) and checks
+  everything the list above says, the Tailscale address included, and that after each copy's
+  own `stop` nothing of it is left. Every command runs as the next item says.
+- **`app.yaml`.** A command is a list of words (`[bash, scripts/start.sh]`); an older plain
+  string is accepted when it is a plain command line (words, quotes, `$PORT`, `$NAME`, `&&`
+  between commands), and anything else (`;`, a pipe, a redirect, another variable, `$(…)`)
+  is refused. No shell reads it: the gates run it through `<pack>/.shared/gates/run.py`, in
+  `cwd` (from the repository root), with `$PORT` and `$NAME` replaced and set as the variables
+  `PORT`, `NAME` and `COMPOSE_PROJECT_NAME`, and nothing else from the environment but `PATH`,
+  `LANG`, the account's own `HOME` and `TMPDIR` (in the bdd Archon container) and the Docker
+  endpoint the gates use (`DOCKER_HOST`, `DOCKER_CONTEXT`, `DOCKER_CONFIG`, when set). A bash
+  script runs as `bash -euo pipefail`: a variable it reads that is not set stops it, as does a
+  failing command. The gates ask for `ready` every half second until it answers 2xx, for at most
   `app_start_seconds` of `<pack>/.shared/gates/settings.yaml` (180), and stop the whole process
-  group at the end. `reset` runs before every run of the tests.
+  group at the end. `reset` runs before every run of the tests. `lint.command` and
+  `lint.install` in `code.yaml` are read and run the same way.
 - **`tests.yaml`.** `feasibility.py` adds up each feature's browser-checked examples at the
   cost of their `kind` (else `default`) and refuses a total over `budget.suite_seconds`.
   `test_seconds` is the timeout of one test. The pack's standard checks (`tests.py final`)

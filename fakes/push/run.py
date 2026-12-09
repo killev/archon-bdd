@@ -1,0 +1,222 @@
+"""Every commit of a sprint is pushed right after it, by a direct command (publish.py), never a hook:
+the owner's rule. Runs inside fakes/run's wall, with a bare repository as GitHub."""
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.environ["FAKES"], "lib"))
+from fake import *  # noqa: E402,F403
+
+P = f"{G}/publish.py"
+W = os.path.join(FAKE_ROOT, "push")
+CO = f"{W}/co"
+os.makedirs(W)
+must(["git", "init", "-q", "--bare", f"{W}/remote.git"])
+git("clone", "-q", f"{W}/remote.git", CO)
+git("commit", "-q", "--allow-empty", "-m", "base", cwd=CO)
+must(["git", "push", "-q", "origin", "HEAD:refs/heads/main"], cwd=CO)
+must(["git", "switch", "-q", "-c", "sprint"], cwd=CO)
+must(["git", "config", "user.email", "f@f"], cwd=CO)
+must(["git", "config", "user.name", "f"], cwd=CO)
+
+
+def g(*args):
+    """Plain git in the checkout; its stdout, stripped."""
+    return run(["git", *args], cwd=CO).out.strip()
+
+
+def there():
+    out = run(["git", "ls-remote", "origin", "refs/heads/sprint"], cwd=CO).out
+    return out.split("\t")[0].strip() if out.strip() else ""
+
+
+def head():
+    return g("rev-parse", "HEAD")
+
+
+def pub(*args):
+    r = run(["python3", P, *args], cwd=CO, merge=True)
+    r.out = r.out.rstrip("\n")
+    return r
+
+
+def put(rel, text):
+    write(os.path.join(CO, rel), text)
+
+
+# 1. commit -- <paths>: committed and on the remote at once.
+put("docs/a.txt", "a\n")
+r = pub("commit", "-m", "requirements: x", "--", "docs/a.txt")
+if r.rc == 0 and there() == head():
+    ok(f"a commit is on the remote at once ({r.out})")
+else:
+    fail(f"commit: exit {r.rc}: {r.out}")
+
+# 2. A commit a stopped run made and did not push: the next call pushes it first, commits nothing twice.
+put("docs/b.txt", "b\n")
+g("add", "docs/b.txt")
+git("commit", "-q", "-m", "made, never pushed", cwd=CO)
+before = g("rev-list", "--count", "HEAD")
+r = pub("commit", "--staged", "-m", "again")
+if r.rc == 0 and there() == head() and g("rev-list", "--count", "HEAD") == before:
+    ok("a resumed commit node pushes what was left and commits nothing twice")
+else:
+    fail(f"resume: exit {r.rc}: {r.out}")
+
+# 3. Hooks never run: they would run with the pack's rights.
+os.makedirs(f"{CO}/.git/hooks", exist_ok=True)
+for h in ("pre-commit", "post-commit", "pre-push"):
+    write(f"{CO}/.git/hooks/{h}", f'#!/bin/sh\ntouch "{W}/hook-{h}-ran"\n', mode=0o755)
+put("docs/c.txt", "c\n")
+r = pub("commit", "-m", "with hooks planted", "--", "docs/c.txt")
+ran = "\n".join(sorted(f for f in os.listdir(W) if f.startswith("hook-")))
+if r.rc == 0 and not ran:
+    ok("planted git hooks did not run (pre-commit, post-commit, pre-push)")
+else:
+    fail(f"hooks: exit {r.rc}, ran: {ran}")
+for h in ("pre-commit", "post-commit", "pre-push"):
+    os.remove(f"{CO}/.git/hooks/{h}")
+
+# 4. A pushed commit rewritten (an amend): refused, nothing forced.
+git("commit", "-q", "--amend", "-m", "rewritten", cwd=CO)
+held = there()
+r = pub("push")
+if r.rc != 0 and there() == held and "does not descend" in r.out:
+    ok("a rewritten history is refused, the remote unchanged")
+else:
+    fail(f"rewrite: exit {r.rc}: {r.out}")
+g("reset", "-q", "--hard", held)
+
+# 5. verify: says how many commits the remote lacks.
+put("docs/d.txt", "d\n")
+g("add", "docs/d.txt")
+git("commit", "-q", "-m", "local", cwd=CO)
+r = pub("verify")
+if r.rc == 1 and "lacks 1 commit" in r.out:
+    ok("verify finds a commit the remote lacks (exit 1)")
+else:
+    fail(f"verify: exit {r.rc}: {r.out}")
+must(["python3", P, "push"], cwd=CO)
+
+# 6. Several remotes: the one whose URL names the repository (--repo), not a name.
+must(["git", "init", "-q", "--bare", f"{W}/fork.git"])
+g("remote", "add", "fork", f"{W}/fork.git")
+put("docs/f.txt", "f\n")
+r = pub("--repo", f"file:{W}/remote.git", "commit", "-m", "to the sprint's repository", "--", "docs/f.txt")
+if r.rc == 0 and there() == head() and not run(["git", "ls-remote", f"{W}/fork.git", "refs/heads/sprint"], cwd=CO).out.strip():
+    ok("--repo pushes to the named repository only (the other remote untouched)")
+else:
+    fail(f"--repo: exit {r.rc}: {r.out}")
+r = pub("--repo", "github.com/acme/shop", "verify")
+if r.rc == 2 and "no remote of this checkout names github.com/acme/shop" in r.out:
+    ok("a repository no remote names is refused (exit 2)")
+else:
+    fail(f"unknown --repo: exit {r.rc}: {r.out}")
+g("config", "remote.origin.pushurl", f"{W}/fork.git")
+r = pub("--repo", f"file:{W}/remote.git", "push")
+if r.rc == 2 and "pushes to another repository" in r.out:
+    ok("a push URL naming another repository is refused")
+else:
+    fail(f"pushurl: exit {r.rc}: {r.out}")
+g("config", "--unset", "remote.origin.pushurl")
+g("remote", "remove", "fork")
+
+# 6b. Named paths: anything else staged is refused, nothing committed.
+put("docs/g.txt", "g\n")
+put("docs/h.txt", "h\n")
+g("add", "docs/h.txt")
+before = head()
+r = pub("commit", "-m", "only g", "--", "docs/g.txt")
+if r.rc == 2 and head() == before and "docs/h.txt" in r.out:
+    ok("a stray staged file refuses a named-path commit")
+else:
+    fail(f"stray: exit {r.rc}: {r.out}")
+g("reset", "-q")
+g("add", "docs/g.txt", "docs/h.txt")
+must(["python3", P, "commit", "--staged", "-m", "g and h"], cwd=CO)
+
+# 6c. verify: 3 for another history.
+git("commit", "-q", "--amend", "-m", "rewritten again", cwd=CO)
+r = pub("verify")
+if r.rc == 3:
+    ok("verify: another history is exit 3")
+else:
+    fail(f"verify diverged: exit {r.rc}: {r.out}")
+g("reset", "-q", "--hard", there())
+
+# 6d. A merge is finished through publish.py (started with --no-commit --no-ff).
+g("switch", "-q", "-c", "side")
+put("docs/s.txt", "s\n")
+g("add", "docs/s.txt")
+git("commit", "-q", "-m", "side", cwd=CO)
+g("switch", "-q", "sprint")
+run(["git", "merge", "-q", "--no-commit", "--no-ff", "side"], cwd=CO)
+r = pub("commit", "--staged", "-m", "merge side")
+if r.rc == 0 and len(g("rev-list", "--parents", "-1", "HEAD").split()) == 3 and there() == head():
+    ok("a merge started with --no-commit is committed and pushed by publish.py")
+else:
+    fail(f"merge: exit {r.rc}: {r.out}")
+
+# 7. The workflow nodes themselves: their bash, as Archon runs it, with the pack's paths.
+NODE_BASH = '''import sys, yaml
+doc = yaml.safe_load(open(sys.argv[1]))
+def walk(o):
+    if isinstance(o, dict):
+        if o.get("id") == sys.argv[2] and "bash" in o:
+            return o["bash"]
+        for v in o.values():
+            r = walk(v)
+            if r: return r
+    elif isinstance(o, list):
+        for v in o:
+            r = walk(v)
+            if r: return r
+body = walk(doc)
+# Archon single-quotes a small node output it substitutes into bash (variables.md, "Shell quoting").
+repo = "'file:" + sys.argv[4] + "'"
+print(body.replace("$PACK_DIR", sys.argv[3]).replace("$take.output.title", "'Sprint fake'").replace("$INPUTS.features", "'Sprint fake'")
+      .replace("$take.output.repo", repo).replace("$INPUTS.repo", repo)
+      # bdd-tests' commit_tests reads its loop's end (rc.6): a done round, as a delivered run has.
+      .replace("$rounds.output.done", "'true'"))
+'''
+
+
+def node_bash(yaml_file, node, out):
+    """The node's bash, with $PACK_DIR and the claim's title, written to `out`."""
+    write(out, must(["python3", "-", yaml_file, node, PACK, f"{W}/remote.git"], input=NODE_BASH))
+
+
+def subject():
+    return g("log", "-1", "--format=%s")
+
+
+put("docs/requirements/f.yaml", "x: 1\n")
+os.makedirs(f"{CO}/docs/architecture", exist_ok=True)
+node_bash(f"{PACK}/bdd-sprint-ship/bdd-sprint-ship.yaml", "freeze", f"{W}/commit_requirements.sh")
+r = run(["bash", f"{W}/commit_requirements.sh"], cwd=CO, merge=True)
+if r.rc == 0 and there() == head() and subject().startswith("requirements: Sprint fake"):
+    ok("freeze (the order committed and frozen) commits and pushes")
+else:
+    fail(f"freeze: exit {r.rc}: {r.out.rstrip()}")
+r = run(["bash", f"{W}/commit_requirements.sh"], cwd=CO, merge=True)
+if r.rc == 0 and "nothing to commit" in r.out:
+    ok("freeze run again commits nothing")
+else:
+    fail(f"freeze again: exit {r.rc}: {r.out.rstrip()}")
+put("tests/a.spec.ts", "test\n")
+node_bash(f"{PACK}/bdd-tests/bdd-tests.yaml", "commit_tests", f"{W}/commit_tests.sh")
+r = run(["bash", f"{W}/commit_tests.sh"], cwd=CO, merge=True)
+if r.rc == 0 and there() == head() and subject().startswith("tests: Sprint fake"):
+    ok("commit_tests commits and pushes")
+else:
+    fail(f"commit_tests: exit {r.rc}: {r.out.rstrip()}")
+put("docs/e.txt", "e\n")
+g("add", "docs/e.txt")
+git("commit", "-q", "-m", "the implementer forgot to push", cwd=CO)
+node_bash(f"{PACK}/bdd-deliver/bdd-deliver.yaml", "published", f"{W}/published.sh")
+r = run(["bash", f"{W}/published.sh"], cwd=CO, merge=True)
+if r.rc == 0 and there() == head() and "left commits unpushed" in r.out:
+    ok("published finds the implementer's unpushed commit and pushes it")
+else:
+    fail(f"published: exit {r.rc}: {r.out.rstrip()}")
+
+finish()

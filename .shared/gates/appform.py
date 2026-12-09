@@ -1,0 +1,320 @@
+#!/usr/bin/env python3
+"""The form of docs/architecture/app.yaml version 2 (format: <pack>/.shared/docs/architecture-format.md):
+how the gates build, start, probe, reset and stop the app, and the optional deploy target.
+
+Version 1 (no `version`, or `version: 1`) is the older form, still read for older products
+(architecture.py checks it). A new foundation writes version 2, where every command is a list of
+words. `complete` (launch.py form, for a foundation) also requires everything the launch check
+runs: services with a Compose file and the web service, build, start, stop, reset, dirty,
+fingerprint, ready, revision and at least one probe.
+
+As a module: version, problems_v2, paths_v2, deploy_files, path_problem.
+"""
+import os
+import re
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import run  # noqa: E402
+
+APP_YAML = "docs/architecture/app.yaml"
+COMMANDS = ("build", "start", "stop", "reset", "dirty", "fingerprint")
+APP_KEYS = {"cwd", "compose", "services", "web", "ready", "revision", "probes", "helpers", *COMMANDS}
+DEPLOY_KEYS = {"provider", "project", "resources", "secret_names", "build", "seed", "probes", "files"}
+PROVIDERS = ("vercel",)
+_SERVICE = re.compile(r"^[a-z0-9][a-z0-9_.-]*$")
+_SECRET_NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")
+_PROJECT = re.compile(r"^[a-z0-9][a-z0-9._-]{0,99}$")
+_RESOURCE = re.compile(r"^[a-z][a-z0-9_-]*$")
+
+
+def version(doc):
+    """1 or 2, or None when the value is neither."""
+    v = doc.get("version", 1) if isinstance(doc, dict) else None
+    return v if v in (1, 2) and not isinstance(v, bool) else None
+
+
+def _text(x):
+    return isinstance(x, str) and bool(x.strip())
+
+
+def path_problem(p, root, what, base="."):
+    """Why `p` (relative to `base`, itself relative to the repository root) is not a path inside
+    the tree, or None: relative, no '..' as written, and no link on the way to it (a link would
+    let the file change without the path changing)."""
+    if not _text(p):
+        return f"{what} must be a path"
+    if os.path.isabs(p) or ".." in p.replace("\\", "/").split("/") or p.startswith("~"):
+        return f"{what} ({p}) must be a path inside the repository: relative, no '..'"
+    rel = os.path.normpath(os.path.join(base, p))
+    parts = rel.replace(os.sep, "/").split("/")
+    real_root = os.path.realpath(root)
+    for i in range(1, len(parts) + 1):
+        here = os.path.join(root, *parts[:i])
+        if os.path.islink(here):
+            real = os.path.realpath(here)
+            if real != real_root and not real.startswith(real_root + os.sep):
+                return f"{what} ({p}) leads outside the repository ({real})"
+            return f"{what} ({p}) is a link (or is reached through one); it must be the file itself"
+        if not os.path.lexists(here):
+            break
+    return None
+
+
+def _probe(p, i, where, services, problems, needs_ok):
+    if not isinstance(p, dict):
+        problems.append(f"{where}.probes[{i}] must be a mapping {{path, status, contains}}")
+        return
+    extra = set(p) - {"path", "status", "contains"} - ({"needs"} if needs_ok else set())
+    if extra:
+        problems.append(f"{where}.probes[{i}] has unknown keys: {', '.join(sorted(extra))}")
+    if not (isinstance(p.get("path"), str) and p["path"].startswith("/")):
+        problems.append(f"{where}.probes[{i}].path must be a path starting with /")
+    st = p.get("status")
+    if not (isinstance(st, int) and not isinstance(st, bool) and 100 <= st <= 599):
+        problems.append(f"{where}.probes[{i}].status must be an HTTP status (100-599)")
+    if not _text(p.get("contains")):
+        problems.append(f"{where}.probes[{i}].contains must be text the answer holds (a 200 alone proves nothing)")
+    if needs_ok and "needs" in p:
+        n = p["needs"]
+        if not isinstance(n, list) or not n or not all(isinstance(x, str) for x in n):
+            problems.append(f"{where}.probes[{i}].needs must be a list of services")
+        else:
+            for x in n:
+                if x not in services:
+                    problems.append(f"{where}.probes[{i}].needs names {x}, which is not in app.services")
+
+
+def problems_v2(doc, root=".", complete=False):
+    """Every problem of an app.yaml version 2 document, as lines."""
+    out = []
+    extra = set(doc) - {"version", "app", "deploy", "reference"}
+    if extra:
+        out.append(f"unknown top-level keys: {', '.join(sorted(extra))} (version 2 holds app, deploy, reference)")
+    app = doc.get("app")
+    if not isinstance(app, dict):
+        return out + ["no `app`: how the gates build, start and stop the work being built"]
+    extra = set(app) - APP_KEYS
+    if extra:
+        out.append(f"app has unknown keys: {', '.join(sorted(extra))}")
+    cwd = app.get("cwd", ".")
+    why = path_problem(cwd, root, "app.cwd") if cwd != "." else None
+    if not isinstance(cwd, str):
+        why = "app.cwd must be a path"
+    if why:
+        out.append(why)
+        cwd = "."
+    services = app.get("services")
+    docker = services is not None
+    if docker:
+        if not isinstance(services, list) or not services or not all(isinstance(s, str) and _SERVICE.match(s) for s in services):
+            out.append("app.services must be a list of Compose service names (lower case, digits, . _ -)")
+            services = []
+        elif len(set(services)) != len(services):
+            out.append("app.services names a service twice")
+    else:
+        services = []
+    for key in COMMANDS:
+        if key not in app:
+            continue
+        cmd = app[key]
+        if not isinstance(cmd, list):
+            out.append(f"app.{key} must be a list of words (version 2), e.g. [bash, ops/{key}.sh]")
+            continue
+        try:
+            argvs = run.as_argvs(cmd)
+        except run.Refused as e:
+            out.append(f"app.{key} is not a command the runner reads: {e}")
+            continue
+        if docker and any("@@PORT@@" in a for a in argvs[0]):
+            out.append(f"app.{key} uses $PORT: with services, Docker chooses the port and the gates read it back")
+        script = _script(argvs[0])
+        if script is not None:
+            why = path_problem(script, root, f"app.{key}'s script", base=cwd)
+            if why:
+                out.append(why)
+        elif complete and docker:
+            out.append(f"app.{key} must run a script in the repository ([bash, ops/{key}.sh]), "
+                       "so it is frozen with the architecture")
+    for key in ("start", "stop"):
+        if key not in app:
+            out.append(f"app.{key} is required (the stop is the only teardown)" if key == "stop"
+                       else "app.start is required")
+    have = [k for k in ("reset", "dirty", "fingerprint") if k in app]
+    if any(k in have for k in ("dirty", "fingerprint")) and len(have) != 3:
+        out.append("app.dirty and app.fingerprint come with app.reset, all three: fingerprint, dirty, "
+                   "fingerprint differs, reset, fingerprint as before")
+    ready = app.get("ready")
+    if not isinstance(ready, dict) or not (isinstance(ready.get("path"), str) and ready["path"].startswith("/")):
+        out.append("app.ready must be {path: /<path that answers 2xx once up>, timeout_seconds: <n>}")
+    else:
+        t = ready.get("timeout_seconds")
+        if set(ready) - {"path", "timeout_seconds"}:
+            out.append(f"app.ready has unknown keys: {', '.join(sorted(set(ready) - {'path', 'timeout_seconds'}))}")
+        if not (isinstance(t, int) and not isinstance(t, bool) and 1 <= t <= 1800):
+            out.append("app.ready.timeout_seconds must be seconds, 1 to 1800")
+    if "revision" in app and not (isinstance(app["revision"], str) and app["revision"].startswith("/")):
+        out.append("app.revision must be a path that answers the commit the app was built from")
+    if docker:
+        why = path_problem(app.get("compose"), root, "app.compose") if "compose" in app else \
+            "app.compose is required with services: the Compose file, from the repository root"
+        if why:
+            out.append(why)
+        web = app.get("web")
+        if not isinstance(web, dict) or set(web) - {"service", "container_port"}:
+            out.append("app.web must be {service: <one of services>, container_port: <port inside the container>}")
+        else:
+            if web.get("service") not in services:
+                out.append(f"app.web.service ({web.get('service')}) must be one of app.services")
+            cp = web.get("container_port")
+            if not (isinstance(cp, int) and not isinstance(cp, bool) and 1 <= cp <= 65535):
+                out.append("app.web.container_port must be a port number")
+        compose = app.get("compose")
+        if isinstance(compose, str) and not path_problem(compose, root, "") and os.path.isfile(os.path.join(root, compose)):
+            try:
+                import yaml
+                cdoc = yaml.safe_load(open(os.path.join(root, compose))) or {}
+                declared = set((cdoc.get("services") or {}).keys()) if isinstance(cdoc, dict) else set()
+                for s in services:
+                    if s not in declared:
+                        out.append(f"app.services names {s}, which {compose} does not declare")
+            except Exception as e:  # a broken Compose file: said once, the launch check says more
+                out.append(f"app.compose ({compose}) is not readable YAML: {e}")
+    elif "compose" in app or "web" in app:
+        out.append("app.compose and app.web come with app.services")
+    probes = app.get("probes", [])
+    if not isinstance(probes, list):
+        out.append("app.probes must be a list of {path, status, contains, needs}")
+        probes = []
+    for i, p in enumerate(probes):
+        _probe(p, i, "app", services, out, needs_ok=True)
+    helpers = app.get("helpers", [])
+    if not isinstance(helpers, list):
+        out.append("app.helpers must be a list of files the lifecycle commands use")
+    else:
+        for h in helpers:
+            why = path_problem(h, root, "app.helpers entry", base=cwd) if isinstance(h, str) else \
+                f"app.helpers entry {h!r} must be a path"
+            if why:
+                out.append(why)
+    if complete:
+        need = [k for k in ("services", "compose", "web", "build", "start", "stop", "reset", "dirty",
+                            "fingerprint", "ready", "revision") if k not in app]
+        if need:
+            out.append(f"a foundation's app.yaml gives every part the launch check runs; missing: {', '.join(need)}")
+        if not probes:
+            out.append("a foundation's app.yaml gives at least one probe (app.probes)")
+        web_svc = (app.get("web") or {}).get("service") if isinstance(app.get("web"), dict) else None
+        needed = {n for p in probes if isinstance(p, dict) and isinstance(p.get("needs"), list) for n in p["needs"]}
+        for svc in services:
+            if svc != web_svc and svc not in needed:
+                out.append(f"a foundation's probes prove every service: no probe `needs: [{svc}]` (standards D5)")
+    if "deploy" in doc:
+        deploy_problems(doc["deploy"], out, root)
+    return out
+
+
+def deploy_problems(d, out, root="."):
+    if not isinstance(d, dict):
+        out.append("deploy must be a mapping (or absent: no deploy target)")
+        return
+    extra = set(d) - DEPLOY_KEYS
+    if extra:
+        out.append(f"deploy has unknown keys: {', '.join(sorted(extra))} (the provider's ids, team and real "
+                   "address are not architecture: docs/deploy.json holds them, written by the provision step)")
+    if d.get("provider") not in PROVIDERS:
+        out.append(f"deploy.provider must be one of: {', '.join(PROVIDERS)}")
+    if not (isinstance(d.get("project"), str) and _PROJECT.match(d["project"]) and "---" not in d["project"]):
+        out.append("deploy.project must be the wished project name: lower case letters, digits, . _ -, at most 100")
+    if d.get("build") != "vercel":
+        out.append("deploy.build must be `vercel`: the build runs on the provider, never here")
+    res = d.get("resources", [])
+    if not isinstance(res, list):
+        out.append("deploy.resources must be a list of {id, integration, plan[, region]}")
+    else:
+        ids = []
+        for i, r in enumerate(res):
+            if not isinstance(r, dict) or not ({"id", "integration", "plan"} <= set(r) <= {"id", "integration", "plan", "region"}) \
+                    or not all(_text(r.get(k)) for k in r):
+                out.append(f"deploy.resources[{i}] must be {{id, integration, plan[, region]}}, each text")
+                continue
+            if not _RESOURCE.match(r["id"]):
+                out.append(f"deploy.resources[{i}].id must be lower case letters, digits, _ -")
+            ids.append(r["id"])
+        if len(set(ids)) != len(ids):
+            out.append("deploy.resources names an id twice")
+    names = d.get("secret_names", [])
+    if not isinstance(names, list) or not all(isinstance(n, str) and _SECRET_NAME.match(n) for n in names):
+        out.append("deploy.secret_names must be a list of variable names (UPPER_CASE): names only, never values")
+    elif len(set(names)) != len(names):
+        out.append("deploy.secret_names names a variable twice")
+    if "seed" in d:
+        s = d["seed"]
+        if not isinstance(s, dict) or set(s) != {"endpoint"} or not (isinstance(s.get("endpoint"), str) and s["endpoint"].startswith("/")):
+            out.append("deploy.seed must be {endpoint: /<path the deployment loads its test content at>}")
+    files = d.get("files")
+    if not isinstance(files, list) or not files:
+        out.append("deploy.files must list the files the deployment needs beyond the app (the provider's "
+                   "configuration, the seed endpoint's code and content): the only files a deploy repair may change")
+    else:
+        for f in files:
+            why = path_problem(f, root, "deploy.files entry") if isinstance(f, str) else f"deploy.files entry {f!r} must be a path"
+            if why:
+                out.append(why)
+            elif isinstance(f, str) and (os.path.normpath(f).replace(os.sep, "/").split("/")[0].lower() in ("docs", ".git", ".archon", "tests")
+                                         or f.endswith("/") or os.path.normpath(f) in (".alint.yml", ".", "")):
+                out.append(f"deploy.files entry {f} must be a file of the product, not under docs/, tests/, .git/ or .archon/")
+        if len({os.path.normpath(f) for f in files if isinstance(f, str)}) != len(files):
+            out.append("deploy.files names a file twice")
+    probes = d.get("probes")
+    if not isinstance(probes, list) or not probes:
+        out.append("deploy.probes must list at least one {path, status, contains} the deployment answers")
+    else:
+        for i, p in enumerate(probes):
+            _probe(p, i, "deploy", [], out, needs_ok=False)
+
+
+def _script(argv):
+    """The file a command runs, or None (a program found on PATH)."""
+    if os.path.basename(argv[0]) in ("bash", "sh"):
+        i = run._script_index(argv)
+        return argv[i] if i is not None else None
+    return argv[0] if "/" in argv[0] else None
+
+
+def deploy_files(doc):
+    """The files app.yaml's deploy section names (repository-relative, normalised); [] without one."""
+    d = doc.get("deploy") if isinstance(doc, dict) else None
+    files = d.get("files") if isinstance(d, dict) else None
+    if not isinstance(files, list):
+        return []
+    return list(dict.fromkeys(os.path.normpath(f).replace(os.sep, "/") for f in files if isinstance(f, str) and f.strip()))
+
+
+def paths_v2(doc):
+    """The files (repository-relative) an app.yaml version 2 names: the Compose file, the script of
+    each command, the helpers. Only those it names; whether they are there is the caller's."""
+    app = doc.get("app") if isinstance(doc, dict) else None
+    if not isinstance(app, dict):
+        return []
+    cwd = app.get("cwd", ".") if isinstance(app.get("cwd", "."), str) else "."
+    out = []
+    if isinstance(app.get("compose"), str):
+        out.append(app["compose"])
+    for key in COMMANDS:
+        cmd = app.get(key)
+        if isinstance(cmd, list) and cmd and all(isinstance(a, str) and a for a in cmd):
+            s = _script(cmd)
+            if s and "$" not in s:
+                out.append(os.path.join(cwd, s))
+    for h in app.get("helpers") or []:
+        if isinstance(h, str):
+            out.append(os.path.join(cwd, h))
+    seen, clean = set(), []
+    for p in out:
+        n = os.path.normpath(p).replace(os.sep, "/")
+        if n not in seen:
+            seen.add(n)
+            clean.append(n)
+    return clean

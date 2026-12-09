@@ -19,6 +19,8 @@
  */
 
 import { createHash } from 'node:crypto';
+import { lstatSync } from 'node:fs';
+import { isAbsolute, normalize, sep } from 'node:path';
 import { forge, input, item } from 'archon:script';
 import type { QualifiedPr } from '../.shared/identity.ts';
 import { viewIssue } from '../.shared/issue.ts';
@@ -73,6 +75,68 @@ export interface Section {
   readonly kind: Kind;
   /** The content: text for `file` and `delta`, the raw bytes for `file64`. */
   readonly content: string | Uint8Array;
+}
+
+/**
+ * The two kinds of sprint (the pack's .shared/docs/README.md, "Two kinds of sprint"): the
+ * `foundation`, a product's first, carries no feature (bdd-foundation-ship builds it); a `coding`
+ * sprint carries one to three features (bdd-sprint-ship builds it).
+ */
+export type SprintKind = 'foundation' | 'coding';
+
+export interface SprintMarker {
+  readonly product: number;
+  readonly kind: SprintKind;
+  /** The sprint's features in order; empty for the foundation. */
+  readonly features: readonly string[];
+}
+
+const FEATURE_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const FOUNDATION_WORD = '@foundation';
+
+/**
+ * The marker a sprint ticket's body begins with: `<!-- bdd:sprint <product> @foundation -->`
+ * for the foundation, `<!-- bdd:sprint <product> <feature>+<feature> -->` for a coding sprint.
+ * The one writer of the marker (bdd-split) and its readers go through this file.
+ */
+export function sprintMarkerText(marker: SprintMarker): string {
+  if (!Number.isInteger(marker.product) || marker.product <= 0) throw new Error(`a sprint marker names a product number, not ${marker.product}`);
+  if (marker.kind === 'foundation') {
+    if (marker.features.length !== 0) throw new Error('the foundation sprint carries no feature');
+    return `<!-- bdd:sprint ${marker.product} ${FOUNDATION_WORD} -->`;
+  }
+  if (marker.kind !== 'coding') throw new Error(`unknown sprint kind ${String(marker.kind)}`);
+  checkFeatures(marker.features);
+  return `<!-- bdd:sprint ${marker.product} ${marker.features.join('+')} -->`;
+}
+
+function checkFeatures(features: readonly string[]): void {
+  if (features.length === 0 || features.length > 3) throw new Error(`a coding sprint carries one to three features, not ${features.length}`);
+  for (const feature of features) {
+    if (!FEATURE_ID.test(feature)) throw new Error(`the sprint names ${JSON.stringify(feature)}, which is no feature id`);
+  }
+  const twice = features.find((feature, index) => features.indexOf(feature) !== index);
+  if (twice !== undefined) throw new Error(`the sprint names ${twice} twice`);
+}
+
+/**
+ * The sprint a ticket body's first line names, or null when the body does not begin with a
+ * sprint marker (the issue is no sprint). A marker of the foundation reads as kind
+ * `foundation` with no feature; a marker naming features reads as `coding`, also on a ticket
+ * filed before the two kinds existed (its first sprint carried the foundation and a feature).
+ * A marker that begins as a sprint's and says anything else is refused.
+ */
+export function sprintMarker(body: string): SprintMarker | null {
+  const first = lf(body).split('\n', 1)[0];
+  if (!first.startsWith('<!-- bdd:sprint ')) return null;
+  // The line exactly as the writer wrote it, as the forge's recovery by marker compares it.
+  const match = /^<!-- bdd:sprint ([1-9]\d*) (\S+) -->$/.exec(first);
+  if (match === null) throw new Error(`the sprint marker ${JSON.stringify(first)} names no product and sprint`);
+  const product = Number(match[1]);
+  if (match[2] === FOUNDATION_WORD) return { product, kind: 'foundation', features: [] };
+  const features = match[2].split('+');
+  checkFeatures(features);
+  return { product, kind: 'coding', features };
 }
 
 /** The issue this run is on: its item `issue-<n>`, or the `number` input when it is on no item. */
@@ -245,10 +309,56 @@ function comments(issue: QualifiedPr) {
   return forge('workitem.comments', { subject: { kind: 'issue', ref: issue } }).comments;
 }
 
-/** Every section the issue's manifest lists, read from its comments and checked against the manifest. */
+/**
+ * A path a ticket may name: relative, its parts as written plain names (no empty part, no `.` or
+ * `..`), inside the checkout, never under .git/ or .archon/ in any letter case (the checkout's
+ * file system may not tell cases apart). The path comes from issue comments, so it is checked
+ * before anything is written there.
+ */
+export function safePath(path: string): string {
+  if (typeof path !== 'string' || path === '' || path.includes('\0') || path.includes('\\')) {
+    throw new Error(`the ticket names an empty or malformed path ${JSON.stringify(path)}`);
+  }
+  const parts = path.split('/');
+  if (isAbsolute(path) || parts.some(part => part === '' || part === '.' || part === '..')) {
+    throw new Error(`the ticket names ${path}, which is not a plain path inside the checkout`);
+  }
+  const top = parts[0].toLowerCase();
+  if (top === '.git' || top === '.archon') {
+    throw new Error(`the ticket names ${path}, which is outside the checkout's own files`);
+  }
+  return normalize(path);
+}
+
+/**
+ * `safePath`, and nothing on the way to it in the checkout (cwd) is a link or not a folder: a
+ * link could lead the write outside the checkout. A path not there yet is fine; any other error
+ * reading it is not.
+ */
+export function checkoutPath(path: string): string {
+  const p = safePath(path);
+  const parts = p.split(sep);
+  for (let i = 1; i <= parts.length; i += 1) {
+    const at = parts.slice(0, i).join(sep);
+    let st;
+    try {
+      st = lstatSync(at);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') break; // not there yet: nothing below it either
+      throw new Error(`the ticket names ${path}, and ${at} cannot be read: ${(error as Error).message}`);
+    }
+    if (st.isSymbolicLink()) throw new Error(`the ticket names ${path}, and ${at} in the checkout is a link`);
+    if (i < parts.length && !st.isDirectory()) throw new Error(`the ticket names ${path}, and ${at} is not a folder`);
+  }
+  return p;
+}
+
+/** Every section the issue's manifest lists, read from its comments and checked against the
+ * manifest. A manifest naming an unsafe path is refused whole. */
 export function read(issue: QualifiedPr): Section[] {
   const entries = manifestOf(retriedRead(() => viewIssue(issue).body));
   if (entries === null) return [];
+  for (const entry of entries) safePath(entry.path);
   return readEntries(issue, entries);
 }
 

@@ -1,0 +1,482 @@
+name: bdd-tests
+description: |
+  The UI tests of one feature sprint, before any code: rounds of write -> check -> review -> ask,
+  until every browser-checked example of the sprint's features has a test that fails first on the
+  working foundation, the gates pass and the review of the other provider has no finding open.
+  Then the tests are committed and pushed. Included by bdd-sprint-ship after the order is
+  committed and frozen and the draft pull request is open, before bdd-deliver.
+
+  A round after the owner's answer starts with the amendment, the same steps and scripts as
+  bdd-deliver's (C6, plan R7): record the answer word for word in the owner's log -> apply it to
+  the order's files -> check by script -> write the order again (revision + 1) -> save it into the
+  sprint ticket -> commit and push. A finding on an example goes to the owner at once; from the
+  third round on, every open finding does. A test that fails on the reference is a finding like
+  any other: the source was checked once, in the feature interview. At most 3 rounds; each answer
+  permits one more.
+
+  Use when: bdd-sprint-ship includes it with its order.
+  NOT for: a foundation (it has no examples); running by hand.
+
+model: ['@bdd-writer', large]
+
+inputs:
+  features:
+    description: The sprint's features, comma-separated, as the order lists them.
+  base:
+    description: >-
+      The commit the sprint is pinned to (the ship's base check): each new or changed test must
+      fail first on the working foundation there.
+  repo:
+    description: >-
+      The sprint's repository, `<host>/<owner>/<name>`: every commit is pushed there at once
+      (publish.py).
+
+returns: { node: commit_tests, outcome: outcome, summary: summary }
+
+nodes:
+  - id: rounds
+    loop_group:
+      # 3 rounds; each answer to the terminal wait permits one more (the engine's rule for a wait
+      # that ends a loop's body). Running out fails the run: a technical stop.
+      max_iterations: 3
+      on_exhausted: fail
+      until_bash: |
+        set -euo pipefail
+        done=$round.output.done
+        [ "$done" = true ]
+      nodes:
+        # The round's number.
+        - id: start
+          display: { label: "Start the round" }
+          # The number comes from the last round, as bdd-deliver's start takes it: a resumed round
+          # (Archon 0.18 runs it again in full) gets the same number.
+          bash: |
+            exec 3>&1 1>&2
+            set -euo pipefail
+            prev=$LOOP_PREV.start.output.round
+            python3 -I -c 'import json, sys; p = sys.argv[1]; print(json.dumps({"round": int(p) + 1 if p else 1}))' "$prev" >&3
+          output_format:
+            type: object
+            properties:
+              round: { type: integer, minimum: 1 }
+            required: [round]
+
+        # --- The amendment (C6, plan R7), only in a round after the owner's answer: the same
+        # scripts as bdd-deliver's, each safe to run twice (plan E1).
+
+        # 1. The answer, word for word, into the owner's log of each feature it is about.
+        - id: record
+          depends_on: [start]
+          when: "$LOOP_PREV.round.output.ask == 'true'"
+          script: amend-record
+          runtime: bun
+          display: { label: "Record the answer" }
+          with:
+            stage: "tests"
+            answer: "$LOOP_PREV.ask.output.text"
+            questions: "$LOOP_PREV.round.output.questions"
+            asks: "$LOOP_PREV.round.output.asks"
+            kind: "coding"
+            features: "$INPUTS.features"
+            round: "$start.output.round"
+          output_format:
+            type: object
+            properties:
+              key: { type: string, minLength: 1 }
+              committed: { type: boolean }
+              logged: { type: array, items: { type: string } }
+            required: [key, committed, logged]
+
+        # 2. The answer applied to the examples it changes, and nothing else.
+        - id: apply
+          depends_on: [record]
+          when: "$record.output.committed == 'false'"
+          display: { label: "Apply the answer" }
+          output_format:
+            type: object
+            properties:
+              summary: { type: string }
+            required: [summary]
+          prompt: |
+            The product owner answered on the UI tests of this sprint; the answer is logged, word
+            for word, in $record.output.logged (the last round of each log). What they were asked:
+
+            $LOOP_PREV.round.output.questions
+
+            Their answer:
+
+            $LOOP_PREV.ask.output.text
+
+            Where the answer changes what an example says, or moves a promise to review
+            (`Tn: by review`), change `docs/requirements/<feature>.yaml` exactly so, as the
+            requirements format says (bdd pack: `.shared/docs/requirements-format.md`, at
+            $PACK_DIR in this run only): quote the owner's words from the log (`by: owner`); a
+            promise moved to review becomes a rule with `verify: review` and `how`, without the
+            examples it had; a part of that check only a person can make (a sound, a screen
+            reader's speech, a physical device) is a rule of its own, an operator check after
+            deployment. Where the answer is only about how a test checks an example, or keeps the
+            test as it is, change nothing: the log already holds it, and the test writer follows it.
+
+            This step may be running again after an interruption: read `git diff` first. What the
+            answer decides may already be in the files; then it is not applied twice.
+
+            Change only `docs/requirements/<feature>.yaml` of the features the answer is about.
+            Never touch the answer logs, `docs/order.yaml`, `docs/frozen.json`, `tests/` or any
+            other file (a script after you refuses the change otherwise and the run stops). Do not
+            commit. Reply with `summary`: what you changed, by file and id, or that the answer
+            changes no text.
+
+        # 3. Checked by script: only the order's files and the logs; the requirements' form; the
+        #    frozen record written again. The tests in progress are the writer's: left as they are.
+        - id: check
+          depends_on: [record, apply]
+          when: "$record.output.committed == 'false'"
+          display: { label: "Check the amendment" }
+          bash: |
+            exec 3>&1 1>&2
+            set -euo pipefail
+            n=$start.output.round
+            python3 "$PACK_DIR/.shared/gates/amend.py" check --kind coding --round "$n" --stage tests >&3
+          output_format:
+            type: object
+            properties:
+              changed: { type: array, items: { type: string } }
+              reopened: { type: array, items: { type: string } }
+            required: [changed, reopened]
+
+        # 4. The order written again: revision + 1 over the committed one, new hashes.
+        - id: reorder
+          depends_on: [check]
+          when: "$record.output.committed == 'false'"
+          display: { label: "Write the order again" }
+          bash: |
+            exec 3>&1 1>&2
+            set -euo pipefail
+            n=$start.output.round
+            python3 "$PACK_DIR/.shared/gates/amend.py" order --round "$n" --stage tests >&3
+          output_format:
+            type: object
+            properties:
+              amended: { type: boolean }
+              revision: { type: integer }
+              reopened: { type: array, items: { type: string } }
+              paths: { type: array, items: { type: string } }
+              paths_text: { type: string }
+            required: [amended, revision, reopened, paths, paths_text]
+
+        # 5. Saved into the sprint ticket before the commit (C6); the ticket stays complete.
+        - id: save
+          depends_on: [reorder]
+          when: "$reorder.output.amended == 'true'"
+          script: amend-save
+          runtime: bun
+          display: { label: "Save the amendment" }
+          with:
+            paths: "$reorder.output.paths_text"
+
+        # 6. Committed and pushed at once, with the answer's key, which marks it done.
+        - id: commit
+          depends_on: [record, reorder, save]
+          when: "$reorder.output.amended == 'true'"
+          display: { label: "Commit the amendment" }
+          bash: |
+            set -euo pipefail
+            repo=$INPUTS.repo
+            key=$record.output.key
+            paths=$reorder.output.paths_text
+            # shellcheck disable=SC2086 # the paths are words: the order's files, with no space
+            python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" commit \
+              -m "clarification: the owner's answer on the tests, applied to the sprint order" \
+              -m "bdd-amendment: $key" -- $paths
+
+        # --- The tests.
+        - id: write
+          depends_on: [start, commit]
+          trigger_rule: none_failed_min_one_success
+          display: { label: "Write the tests" }
+          output_format:
+            type: object
+            required: [replies, summary]
+            properties:
+              replies:
+                type: array
+                items:
+                  type: object
+                  required: [id, done, why]
+                  properties:
+                    id: { type: string }
+                    done: { type: string, enum: [fixed, declined] }
+                    why: { type: string }
+              summary: { type: string }
+          prompt: |
+            Write the UI tests of this sprint's features ($INPUTS.features): one or more for every
+            browser-checked example of their `docs/requirements/<feature>.yaml`, and nothing else.
+            The tests format (bdd pack: `.shared/docs/tests-format.md`, at $PACK_DIR in this run
+            only) is the contract; read it first. When `tests/` does not exist yet, set it up as it
+            says.
+
+            The product's foundation is built and works: the gates start the real app (every
+            service of docs/architecture/app.yaml, its data reset), and every new or changed test
+            must fail first on that working foundation, on a check: an assertion of what its
+            example's `then` says, not a page that does not load, a connection refused, a server
+            error or the test's own error. A test that passes there asks for nothing the sprint
+            builds; one that fails for any other reason proves nothing.
+
+            Read only this checkout's `docs/`, the pack's `.shared/docs/` and `tests/`. Never read
+            the source of the pack's `.shared/gates/`: run `bash $PACK_DIR/.shared/gates/validate.sh
+            tests` and read what it prints. Change nothing outside `tests/`, and work only in this
+            checkout: never build or start the app, or anything standing in for it.
+
+            On a later round, what the gates said of the last round:
+
+            $LOOP_PREV.validate.output.output
+
+            and what the review found (a finding of kind `test` is yours to settle; one of kind
+            `example` is the owner's):
+
+            $LOOP_PREV.review.output
+
+            The owner's answers stand; they are the last rounds of each feature's owner log
+            (`docs/requirements/<feature>.owner.md`). When an answer changed an example or moved
+            its promise to review, the requirements already say so: rewrite or remove its tests.
+            A test of an example marked `on_reference` that fails on the reference follows the
+            example as it stands; it is never loosened below its example to pass there.
+
+            Fix what the gates report. Settle each open finding of kind `test`: fix the test, or
+            decline the finding, saying why, when the test already checks what the example's `then`
+            says and asks for nothing more. Change nothing that no finding, answer or gate names.
+            An example a test cannot check as written is never bent to fit: name it in your
+            summary. Do not commit. Reply with `replies`, one per open finding of kind `test`: its
+            `id`, `done` (fixed or declined) and `why`; and `summary`: what you wrote or changed.
+
+        # The tests' gates: their form, the source's examples on the reference, each new or changed
+        # test failing first on the working foundation.
+        - id: validate
+          depends_on: [write]
+          display: { label: "Check the tests" }
+          bash: |
+            exec 3>&1 1>&2
+            set -euo pipefail
+            base=$INPUTS.base
+            # A failing gate is the writer's next round, not this step's failure: its exit is kept.
+            rc=0; out="$(bash "$PACK_DIR/.shared/gates/validate.sh" tests --base "$base" 2>&1)" || rc=$?
+            printf '%s\n' "$out" > "$ARTIFACTS_DIR/tests-gate.txt"
+            python3 -I -c 'import json, sys; t = open(sys.argv[1], encoding="utf-8", errors="replace").read(); print(json.dumps({"verdict": "pass" if sys.argv[2] == "0" else "fail", "output": t[-6000:]}))' \
+              "$ARTIFACTS_DIR/tests-gate.txt" "$rc" >&3
+          output_format:
+            type: object
+            properties:
+              verdict: { type: string, enum: [pass, fail] }
+              output: { type: string }
+            required: [verdict, output]
+
+        # tests/ and the requirements as the review reads them this round, kept per round, with a
+        # manifest (each path, whether it may run, where a link points); the review of a later
+        # round gets what changed since the last. A round run again after a crash replaces its own
+        # copy and never the one before.
+        - id: snapshot_round
+          depends_on: [validate]
+          display: { label: "Keep the round's tests" }
+          bash: |
+            set -euo pipefail
+            n=$start.output.round
+            snap="$ARTIFACTS_DIR/tests-round-$n"; prev="$ARTIFACTS_DIR/tests-round-$((n - 1))"
+            safe() { python3 $PACK_DIR/.shared/gates/safe.py "$@"; }
+            tmp="$snap.partial"; safe remove "$tmp"; mkdir -p "$tmp"
+            git ls-files -co --exclude-standard -- tests 'docs/requirements/*.yaml' ':!tests/node_modules' ':!tests/test-results' ':!tests/playwright-report' |
+              while IFS= read -r f; do
+                if [ -L "$f" ]; then
+                  printf 'link %s -> %s\n' "$f" "$(readlink "$f")" >> "$tmp/MANIFEST"
+                elif [ -f "$f" ]; then
+                  mkdir -p "$tmp/$(dirname "$f")"; cp "$f" "$tmp/$f"
+                  if [ -x "$f" ]; then m=exec; else m=file; fi
+                  printf '%s %s\n' "$m" "$f" >> "$tmp/MANIFEST"
+                fi
+              done
+            touch "$tmp/MANIFEST"
+            # The old snapshot stays until the new one is in place.
+            if [ -e "$snap" ]; then mv "$snap" "$snap.old"; fi
+            mv "$tmp" "$snap"
+            safe remove "$snap.old" --root "$ARTIFACTS_DIR"
+            if [ -d "$prev" ]; then
+              rc=0; (cd "$ARTIFACTS_DIR" && diff -ruN "tests-round-$((n - 1))" "tests-round-$n") > "$snap.diff" || rc=$?
+              [ "$rc" -le 1 ] || { echo "the comparison of the rounds' tests failed ($rc)" >&2; exit 1; }
+              echo "Round $n. What changed in tests/ and in the requirements since your last review (MANIFEST lists every path): $snap.diff"
+            else
+              echo "Round 1: review every test."
+            fi
+
+        - id: review
+          depends_on: [snapshot_round]
+          model: ['@review-tests', medium]
+          mutates_checkout: false
+          display: { label: "Review the tests" }
+          output_format:
+            type: object
+            required: [reviewed, not_reviewed_reason, findings]
+            properties:
+              reviewed: { type: boolean }
+              not_reviewed_reason: { type: string }
+              findings:
+                type: array
+                items:
+                  type: object
+                  required: [id, kind, example_id, example, test, what]
+                  properties:
+                    id: { type: string }
+                    kind: { type: string, enum: [test, example] }
+                    example_id: { type: string }
+                    example: { type: string }
+                    test: { type: string }
+                    what: { type: string }
+          prompt: |
+            Review the UI tests under `tests/` against the examples of
+            `docs/requirements/<feature>.yaml` for the features $INPUTS.features, and the tests
+            format (bdd pack: `.shared/docs/tests-format.md`, at $PACK_DIR in this run only). Read
+            every file you need, with any command that only reads (cat, sed -n, grep, ls, git show,
+            git diff); change no file, and run nothing that writes, installs, builds or starts
+            anything. Reply `reviewed: true` when you read the tests and the examples; when you
+            could not, `reviewed: false` with `not_reviewed_reason` (empty when you reviewed),
+            never an empty list of findings for a review you did not do.
+
+            What the gates (`validate.sh tests`) said:
+
+            $validate.output.output
+
+            $snapshot_round.output
+
+            On a later round, your findings of the last round:
+
+            $LOOP_PREV.review.output
+
+            the writer's reply to each of kind `test`:
+
+            $write.output
+
+            The owner's answers stand: the last rounds of each feature's owner log
+            (`docs/requirements/<feature>.owner.md`).
+
+            Report only what is open now. A finding the writer fixed is gone. One the writer
+            declined is gone unless you show, for question 1, how a page that breaks the example
+            in a way a user would notice passes the test, or, for question 2, how a page that keeps
+            every example fails it. One the owner answered goes as the answer says. A finding still
+            open keeps its id; a new one takes the next free `T<n>`. On a later round, raise a new
+            finding only on what changed since your last completed review (when the last round
+            says `reviewed: false`, review everything), in the tests or in the examples (an answer
+            of the owner may change an example).
+
+            Answer only these, each finding naming in `example_id` the example it is about
+            (`R3.a`), quoting in `example` the `then` it rests on and in `test` the line of the
+            test:
+            1. Does each test check what the `then` of every example it names says, at the
+               boundaries the example states: not something else and not less, so that a page
+               breaking the example in a way a user would notice could pass?
+            2. Does a test ask for something its example does not say, so that a page keeping
+               every example could fail it?
+            3. Does a test meet the page in a way the tests format does not allow and the gates did
+               not catch?
+            These are of kind `test`. An example no test can check as written (it states nothing a
+            check could hold, a test cannot set up its `given` or take its `when`, or, for an
+            example marked `on_reference` whose test checks exactly what its `then` says, the
+            gates show the source does something else) is one finding of kind `example`, naming
+            it: the owner decides it. A test that fails on the reference because it checks more
+            or other than its example is of kind `test`, not this.
+
+            Not a finding: what the gates check (an example without a test, the ways of meeting
+            the page `tests.py static` refuses, failing first, the time budgets); whether a
+            cleverly broken page could still pass (the mutation step tries realistic mistakes in
+            the real code once it is written); a check sturdier than needed that asks for nothing
+            more; wording, structure or helpers; anything no user would notice. No findings is a
+            valid result.
+
+        # The round's ending: done (the gates pass, no finding open), another round, or the
+        # owner asked. A finding of kind `example` goes to the owner at once; from the third
+        # round on, every open finding does. Fixable work outranks a question until then.
+        - id: round
+          depends_on: [start, validate, write, review]
+          display: { label: "Decide the round" }
+          bash: |
+            exec 3>&1 1>&2
+            set -euo pipefail
+            n=$start.output.round
+            r=$review.output
+            w=$write.output
+            v=$validate.output.verdict
+            printf '%s' "$r" > "$ARTIFACTS_DIR/tests-review.json"
+            printf '%s' "$w" > "$ARTIFACTS_DIR/tests-replies.json"
+            python3 -B "$PACK_DIR/.shared/gates/tests_round.py" --round "$n" --verdict "$v" \
+              --features "$INPUTS.features" --review "$ARTIFACTS_DIR/tests-review.json" \
+              --replies "$ARTIFACTS_DIR/tests-replies.json" --gate "$ARTIFACTS_DIR/tests-gate.txt" >&3
+          output_format:
+            type: object
+            properties:
+              done: { type: boolean }
+              ask: { type: boolean }
+              open_count: { type: integer }
+              questions: { type: string }
+              asks: { type: string }
+            required: [done, ask, open_count, questions, asks]
+
+        # Asked last, only when the round has a question for the owner. The next round begins
+        # with the amendment.
+        - id: ask
+          depends_on: [round]
+          when: "$round.output.ask == 'true'"
+          wait:
+            form: message
+            attention: |
+              The UI tests of this sprint need your answer on these findings. Answer one line per
+              finding, by its id.
+              On a test (`test`): `T3: keep` (the test stands as written), `T3: change` (change
+              the test as the finding says), or your own words.
+              On an example (`example`): how a test should check it, `T4: by review` (the promise
+              is checked by review, not by a test), or what the example should say.
+              The next round follows your answer.
+
+              $round.output.questions
+
+  # The tests committed and pushed: the tests before any code.
+  - id: commit_tests
+    depends_on: [rounds]
+    display: { label: "Commit the tests" }
+    bash: |
+      exec 3>&1 1>&2
+      set -euo pipefail
+      repo=$INPUTS.repo
+      features=$INPUTS.features
+      # Only a done round commits the tests, as bdd-deliver's report delivers only a delivered one
+      # (E3): a loop that ended any other way (a dry run's one iteration, a resume past the bound)
+      # must not leave its tests committed (exec smoke 7: a red round's tests were committed).
+      done=$rounds.output.done
+      if [ "$done" != "true" ]; then
+        echo "bdd-tests: the rounds ended without a done round (done: ${done:-none}); nothing is committed" >&2
+        exit 1
+      fi
+      # What the test runner leaves behind is never committed, whatever the repository ignores.
+      # A sprint whose every promise is held by review may have no tests/ at all.
+      if [ -d tests ]; then
+        [ -f tests/.gitignore ] || printf 'node_modules/\ntest-results/\nplaywright-report/\n' > tests/.gitignore
+      fi
+      # Only the amendment changes docs/; anything else there is a fault, not a test.
+      if [ -n "$(git status --porcelain -- docs)" ]; then
+        echo "docs/ changed outside an amendment: $(git status --porcelain -- docs | tr '\n' ' ')" >&2
+        exit 1
+      fi
+      [ ! -d tests ] || git -c core.hooksPath=/dev/null add -A -- tests
+      if git diff --cached --quiet; then
+        python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" push >&2
+        summary="nothing new under tests/: every promise of this sprint is checked by review"
+      else
+        python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" commit --staged \
+          -m "tests: $features" -m "The UI tests of the sprint's examples, failing first." >&2
+        summary="the UI tests of the sprint's examples committed and pushed"
+      fi
+      head="$(git rev-parse HEAD)"
+      python3 -I -c 'import json, sys; print(json.dumps({"outcome": "committed", "head": sys.argv[1], "summary": sys.argv[2]}))' "$head" "$summary" >&3
+    output_format:
+      type: object
+      properties:
+        outcome: { type: string, enum: [committed] }
+        head: { type: string }
+        summary: { type: string }
+      required: [outcome, head, summary]

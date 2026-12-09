@@ -1,0 +1,252 @@
+name: bdd-sprint-ship
+description: |
+  The bdd package's delivery of one feature sprint, in BDD order (requirements, then UI tests,
+  then code), from the sprint order its requirements workflow published (C4).
+
+  The same steps as bdd-foundation-ship, each either doing its job or saying "none" (design,
+  section 4): take the order (whole, a feature sprint, this sprint's own, on a base whose order
+  files did not move) → commit and freeze its files → the draft pull request → base check (the
+  foundation on the base still launches) → provision (what the order adds to the test
+  environment; docs/deploy.json committed) → bdd-tests (the UI tests, failing first, reviewed,
+  committed) → bdd-deliver (the rounds of write, check, review, ask) → seal: none, unless the
+  order unsealed a sealed file for this sprint's data (then that file is sealed again) → the
+  snapshot (the kept copy and the test environment serve the head) → merge. Ends `merged`; a
+  run-ended binding starts bdd-split on the product.
+
+  Use when: bdd-sprint-requirements ends `ready` on the sprint (a run-ended binding on the sprint
+  item).
+  NOT for: the foundation sprint (bdd-foundation-ship builds it; taking the order refuses it).
+
+inputs:
+  number:
+    default: ""
+    description: The sprint issue's number, when the run is on no item `issue-<n>`.
+  repo_host:
+    default: ""
+    description: The forge host; empty reads it from the checkout's remote.
+  repo_path:
+    default: ""
+    description: The owner/name path; empty reads it from the checkout's remote.
+
+returns: { node: merge, outcome: outcome, ends: [merged] }
+
+model: ['@bdd-writer', large]
+
+nodes:
+  # 1. The order (C4), from the sprint ticket into the checkout, checked whole: a feature sprint,
+  #    this sprint's own, every file as hashed, on a base whose order files did not move.
+  - id: take
+    script: sprint-claim
+    runtime: bun
+    display: { label: "Take the order" }
+    with:
+      kind: "coding"
+    output_format:
+      type: object
+      properties:
+        number: { type: integer }
+        url: { type: string }
+        repo: { type: string }
+        title: { type: string }
+        product: { type: integer }
+        features: { type: array, items: { type: string } }
+        feature_list: { type: string }
+        kind: { type: string, enum: [coding] }
+        base: { type: string }
+        order: { type: string }
+        revision: { type: integer }
+        unseal: { type: array, items: { type: string } }
+        mutate: { type: string }
+      required: [number, url, repo, title, product, features, feature_list, kind, base, order, revision, unseal, mutate]
+
+  # 2. The order's files committed and frozen: the requirements and the architecture before any
+  #    test or code; pushed at once. Run again, it commits nothing twice.
+  - id: freeze
+    depends_on: [take]
+    display: { label: "Commit and freeze the order" }
+    bash: |
+      exec 3>&1 1>&2
+      set -euo pipefail
+      repo=$take.output.repo
+      title=$take.output.title
+      git -c core.hooksPath=/dev/null add -A -- .
+      python3 "$PACK_DIR/.shared/gates/frozen.py" record >&2
+      git -c core.hooksPath=/dev/null add -- docs/frozen.json
+      python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" commit --staged \
+        -m "requirements: $title" -m "The sprint order, its requirements and architecture, frozen in docs/frozen.json." >&2
+      python3 -I -c 'import json, sys; print(json.dumps({"head": sys.argv[1]}))' "$(git rev-parse HEAD)" >&3
+    output_format:
+      type: object
+      properties:
+        head: { type: string }
+      required: [head]
+
+  # 3. The draft pull request, at the first commit.
+  - id: open_pr
+    depends_on: [freeze]
+    script: sprint-open-pr
+    runtime: bun
+    with:
+      title: $take.output.title
+      kind: "coding"
+      create: "true"
+    output_format:
+      type: object
+      properties:
+        number: { type: integer }
+        url: { type: string }
+        opened: { type: boolean }
+      required: [number, url, opened]
+
+  # 4. The base check: a feature is built on a working foundation. The base the sprint is pinned
+  #    to (the commit this checkout was cut from, before the order's commit) holds
+  #    docs/foundation.json and passes the launch check, in a checkout of exactly that commit apart
+  #    from this one; the quality files are here. Never retried: it starts Docker projects (each
+  #    removed by its own label, whatever happens).
+  - id: base_check
+    depends_on: [take, open_pr]
+    timeout: 14400000
+    display: { label: "Check the base" }
+    bash: |
+      exec 3>&1 1>&2
+      set -euo pipefail
+      base=$take.output.base
+      missing=""
+      for p in docs/architecture/code.yaml docs/architecture/tests.yaml docs/architecture/app.yaml .alint.yml; do
+        [ -f "$p" ] || missing="$missing $p"
+      done
+      if [ -f docs/architecture/code.yaml ]; then
+        config="$(python3 "$PACK_DIR/.shared/gates/frozen.py" lint-value config)"
+        missing="$missing$(printf '%s' "$config" | python3 -I -c 'import json, os, sys; t = sys.stdin.read().strip(); l = json.loads(t) if t else []; print("".join(" " + p for p in ([l] if isinstance(l, str) else l) if not os.path.isfile(p)))')"
+      fi
+      if [ -n "$missing" ]; then echo "the quality files are missing:$missing" >&2; exit 1; fi
+      echo "the quality files are here" >&2
+      python3 "$PACK_DIR/.shared/gates/launch.py" base --base "$base" --record "$ARTIFACTS_DIR/pinned-base" >&2
+      echo '{"checked": true, "why": "the foundation on the base launches"}' >&3
+    output_format:
+      type: object
+      properties:
+        checked: { type: boolean }
+        why: { type: string }
+      required: [checked, why]
+
+  # 5. What the order adds to the test environment: read back first, only what is missing
+  #    created; docs/deploy.json committed (with the frozen record it is part of). A deterministic
+  #    step, never retried.
+  - id: provision
+    depends_on: [take, base_check]
+    display: { label: "Provision the test environment" }
+    bash: |
+      exec 3>&1 1>&2
+      set -euo pipefail
+      repo=$take.output.repo
+      base=$take.output.base
+      python3 "$PACK_DIR/.shared/deploy/ship_provision.py" --kind coding --base "$base" --repo "$repo" >&3
+    output_format:
+      type: object
+      properties:
+        provisioned: { type: boolean }
+        reason: { type: string }
+        detail: { type: string }
+      required: [provisioned, reason, detail]
+
+  - id: deploy_note
+    depends_on: [provision]
+    when: "$provision.output.provisioned == 'true'"
+    script: deploy-note
+    runtime: bun
+    with:
+      provision: "$provision.output.detail"
+      product: "$take.output.product"
+    output_format:
+      type: object
+      properties:
+        comment: { type: string }
+        created: { type: integer }
+      required: [comment, created]
+
+  # 6. The UI tests of the sprint's examples, before any code.
+  - id: tests
+    depends_on: [take, provision, deploy_note]
+    trigger_rule: none_failed_min_one_success
+    include: bdd-tests
+    with:
+      features: "$take.output.feature_list"
+      base: "$take.output.base"
+      repo: "$take.output.repo"
+
+  # 7. The delivery: rounds of write, check, review and ask, until the pull request is ready.
+  - id: deliver
+    depends_on: [take, open_pr, tests]
+    include: bdd-deliver
+    with:
+      order: "$take.output.order"
+      repo: "$take.output.repo"
+      pull_request: "$open_pr.output.number"
+      base: "$take.output.base"
+      since: "$tests.output.head"
+      mutate: "$take.output.mutate"
+
+  # 8. The seal: none, unless the order unsealed a sealed file (`unseal`) for this sprint's data;
+  #    then that file, as the delivery left it, is frozen again.
+  - id: seal
+    depends_on: [take, deliver]
+    display: { label: "Seal: none, or what the order unsealed" }
+    bash: |
+      exec 3>&1 1>&2
+      set -euo pipefail
+      repo=$take.output.repo
+      unsealed="$(python3 "$PACK_DIR/.shared/gates/order.py" unseals)"
+      if [ "$unsealed" = "[]" ]; then
+        echo '{"sealed": false, "why": "a feature sprint writes no deploy files and the order unsealed none"}' >&3
+        exit 0
+      fi
+      python3 "$PACK_DIR/.shared/gates/frozen.py" record >&2
+      python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" commit \
+        -m "seal: what this sprint's order unsealed" -m "Sealed again in docs/frozen.json: $unsealed" -- docs/frozen.json >&2
+      python3 -I -c 'import json, sys; print(json.dumps({"sealed": True, "why": "sealed again: " + sys.argv[1]}))' "$unsealed" >&3
+    output_format:
+      type: object
+      properties:
+        sealed: { type: boolean }
+        why: { type: string }
+      required: [sealed, why]
+
+  # 9. The snapshot: the head the delivery ended with, kept running here and deployed to the test
+  #    environment, both serving exactly it, before the merge.
+  - id: snapshot
+    depends_on: [take, open_pr, seal]
+    include: bdd-snapshot
+    with:
+      repo: { from: "$take.output.repo" }
+      product: { from: "$take.output.product" }
+      sprint: { from: "$take.output.number" }
+      pr: { from: "$open_pr.output.number" }
+      kind: "coding"
+
+  # 10. The merge, only at the head both copies serve and the full validation passed.
+  - id: merge
+    depends_on: [snapshot]
+    script: sprint-merge
+    runtime: bun
+    with:
+      product: "$take.output.product"
+      pr: "$open_pr.output.number"
+      kind: "coding"
+    output_format:
+      type: object
+      properties:
+        outcome: { type: string, enum: [merged] }
+        number: { type: integer }
+        pr: { type: integer }
+        url: { type: string }
+        commit: { type: string }
+      required: [outcome, number, pr, url, commit]
+
+  - id: labels
+    depends_on: [merge]
+    trigger_rule: all_done
+    script: sprint-labels
+    runtime: bun
+    with:
+      kind: "coding"

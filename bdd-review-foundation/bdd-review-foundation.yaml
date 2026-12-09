@@ -1,0 +1,338 @@
+name: bdd-review-foundation
+description: |
+  The foundation reviewer (design 1.2): says whether the skeleton the writer was asked for
+  works, and shows where it does not. Included by bdd-deliver for a foundation sprint, after the
+  validation passed and the pull request was published.
+
+  pin (the round's head and inputs) -> review (one agent, the seven principles; runs the
+  skeleton through skeleton.py) -> verify (one agent, only when a finding for the writer is
+  open: repeats each) -> settle (a script computes the verdict from the findings) -> publish
+  (the report on the pull request, kept as the next round's memory).
+
+  The reviewer is given exactly what design 1.1 lists, and nothing else as a source of
+  requirements. The verdict: any finding for the writer, correct; else any for a person, ask;
+  else ready.
+
+model: ['@review-code', '@reviewer', large]
+
+inputs:
+  validation:
+    description: >-
+      The path of the validation's output at the head under review (`validate.sh` in the order's
+      `done` mode), written by bdd-deliver before it includes this review.
+  order:
+    default: "docs/order.yaml"
+    description: The sprint order (C4) the ship froze, from the checkout's root.
+  since:
+    default: ""
+    description: >-
+      The commit the writer started from (after the ship froze the order). A first review reads
+      the change from it to the head; empty: the order's base.
+  answers:
+    default: ""
+    description: >-
+      The path of the writer's answers to the findings the last report left open (plan R2), or
+      empty.
+  reopened:
+    default: "[]"
+    description: The ids an amendment changed since the last round, as a JSON list (C6).
+  pr:
+    default: ""
+    description: >-
+      The pull request record bdd-deliver's archon-pr returned; the report is published on it.
+      Empty: nothing is published on the forge (a dry run).
+
+returns: { node: publish, outcome: verdict, summary: summary }
+
+nodes:
+  # The head, the head judged last, and every thing the reviewer is given, copied into the
+  # round's folder; the principles and the report's form, read from the pack, word for word.
+  - id: pin
+    script: review-pin
+    runtime: bun
+    display: { label: "Pin the round" }
+    with:
+      kind: foundation
+      order: "$INPUTS.order"
+      since: "$INPUTS.since"
+      validation: "$INPUTS.validation"
+      answers: "$INPUTS.answers"
+      reopened: "$INPUTS.reopened"
+    output_format:
+      type: object
+      properties:
+        kind: { type: string, enum: [foundation, coding] }
+        head: { type: string, minLength: 1 }
+        cursor: { type: string }
+        continuation: { type: boolean }
+        unchanged: { type: boolean }
+        rerun: { type: boolean }
+        round: { type: integer, minimum: 1 }
+        dir: { type: string, minLength: 1 }
+        given: { type: string, minLength: 1 }
+        review_ids: { type: array, items: { type: string } }
+        principles: { type: string, minLength: 1 }
+        report_form: { type: string, minLength: 1 }
+        verify_text: { type: string, minLength: 1 }
+      required: [kind, head, cursor, continuation, unchanged, rerun, round, dir, given, review_ids, principles, report_form, verify_text]
+
+  # The two copies the reviewer runs (plan R8): their project names allocated and recorded, owned
+  # by the engine process running this workflow ($PPID), and the head checked out apart. Nothing
+  # keeps running; the agent runs its copies itself.
+  - id: skeleton_open
+    depends_on: [pin]
+    when: "$pin.output.rerun == true"
+    display: { label: "Prepare the skeleton's two copies" }
+    bash: |
+      set -euo pipefail
+      head=$pin.output.head
+      python3 "$PACK_DIR/.shared/gates/skeleton.py" open --session "$ARTIFACTS_DIR/bdd-review/skeleton" --revision "$head" --owner "$PPID"
+
+  - id: review
+    depends_on: [pin, skeleton_open]
+    when: "$pin.output.rerun == true"
+    model: ['@review-code', '@reviewer', large]
+    context: fresh
+    mutates_checkout: false
+    display: { label: "Review the foundation" }
+    output_format:
+      type: object
+      additionalProperties: false
+      required: [findings, answers, review_ids, elsewhere, notes, stopped]
+      properties:
+        findings:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, where, shows, expected, for, ids, smaller]
+            properties:
+              id: { type: string }
+              where: { type: string }
+              shows: { type: string }
+              expected: { type: string }
+              for: { type: string, enum: [writer, person] }
+              ids: { type: array, items: { type: string } }
+              smaller: { type: string }
+        answers:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [finding, writer, state, why]
+            properties:
+              finding: { type: string }
+              writer: { type: string }
+              state: { type: string, enum: [closed, stands] }
+              why: { type: string }
+        review_ids:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, state, saw, finding]
+            properties:
+              id: { type: string }
+              state: { type: string, enum: [met, not met, not due] }
+              saw: { type: string }
+              finding: { type: string }
+        elsewhere:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [check, who, when]
+            properties:
+              check: { type: string }
+              who: { type: string }
+              when: { type: string }
+        notes: { type: array, items: { type: string } }
+        stopped: { type: string }
+    prompt: |
+      $pin.output.principles
+
+      ## What you are given
+
+      Everything named here is in `$pin.output.dir`, but the checkout.
+
+      $pin.output.given
+
+      $pin.output.report_form
+
+      ## How to run the skeleton
+
+      - The checkout (the current folder) is the code at this head: read anything in it,
+        change nothing, commit nothing. Scratch files go under
+        `$ARTIFACTS_DIR/bdd-review/scratch/`.
+      - Two copies of the app at this head, `a` and `b`, are yours to run, only through
+        `python3 $PACK_DIR/.shared/gates/skeleton.py --session $ARTIFACTS_DIR/bdd-review/skeleton <a|b> <command>`:
+        - `build`, `start`, `stop`, `reset`, `dirty`, `fingerprint`: the app's own command,
+          for that copy (`build` before its first `start`);
+        - `url`: its web address; `http <METHOD> <path> [--header "Name: value"] [--data <text>]`:
+          one request to it;
+        - `compose <ps|logs|stop|start|restart|kill|pause|unpause|exec|port|top|images> ...`:
+          Docker Compose for that copy alone (`compose stop db` takes its database away;
+          `compose exec -T db ...` runs a command in that service).
+        Commands may run side by side. Never call `docker` any other way. The pack removes
+        both copies after the review.
+      - Never deploy, never call a provider, never read a credential or anything under
+        `~/.bdd-pack`.
+
+  - id: collect
+    depends_on: [pin, review]
+    trigger_rule: none_failed_min_one_success
+    script: review-collect
+    runtime: bun
+    display: { label: "Read the report" }
+    with:
+      kind: foundation
+      dir: "$pin.output.dir"
+      rerun: "$pin.output.rerun"
+      review_ids: "$pin.output.review_ids"
+      review: { from: "$review.output", if_skipped: "" }
+      use: ""
+      break: ""
+    output_format:
+      type: object
+      properties:
+        joined: { type: string }
+        writer_open: { type: boolean }
+        writer_findings: { type: string }
+      required: [joined, writer_open, writer_findings]
+
+  - id: verify
+    depends_on: [pin, collect]
+    when: "$collect.output.writer_open == true"
+    model: ['@review-verify', '@reviewer', large]
+    context: fresh
+    mutates_checkout: false
+    display: { label: "Repeat each finding" }
+    output_format:
+      type: object
+      additionalProperties: false
+      required: [votes]
+      properties:
+        votes:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, repeated, in_task, saw]
+            properties:
+              id: { type: string }
+              repeated: { type: boolean }
+              in_task: { type: boolean }
+              saw: { type: string }
+    prompt: |
+      $pin.output.verify_text
+
+      The task text, the order and the pack's fixed documents are in `$pin.output.dir`
+      (`task.md`, `order.yaml`, `docs/`); the checkout is the code at this head.
+
+      The findings:
+
+      $collect.output.writer_findings
+
+      Reply with one vote for each finding, by its id.
+
+      ## How to run the skeleton
+
+      - The checkout (the current folder) is the code at this head: read anything in it,
+        change nothing, commit nothing. Scratch files go under
+        `$ARTIFACTS_DIR/bdd-review/scratch/`.
+      - Two copies of the app at this head, `a` and `b`, are yours to run, only through
+        `python3 $PACK_DIR/.shared/gates/skeleton.py --session $ARTIFACTS_DIR/bdd-review/skeleton <a|b> <command>`:
+        - `build`, `start`, `stop`, `reset`, `dirty`, `fingerprint`: the app's own command,
+          for that copy (`build` before its first `start`);
+        - `url`: its web address; `http <METHOD> <path> [--header "Name: value"] [--data <text>]`:
+          one request to it;
+        - `compose <ps|logs|stop|start|restart|kill|pause|unpause|exec|port|top|images> ...`:
+          Docker Compose for that copy alone (`compose stop db` takes its database away;
+          `compose exec -T db ...` runs a command in that service).
+        Commands may run side by side. Never call `docker` any other way. The pack removes
+        both copies after the review.
+      - Never deploy, never call a provider, never read a credential or anything under
+        `~/.bdd-pack`.
+
+  # Both copies go, whatever happened to the review or the verify step: their own stop, then
+  # whatever still carries their label; the records and the apart checkout released.
+  # Runs however the steps before it ended, and reads no output of theirs: a `when:` on a step
+  # that may have failed fails this one too. With no session opened, close says nothing is left.
+  - id: skeleton_close
+    depends_on: [skeleton_open, review, verify]
+    trigger_rule: all_done
+    display: { label: "Remove the skeleton's copies" }
+    bash: |
+      set -euo pipefail
+      python3 "$PACK_DIR/.shared/gates/skeleton.py" close --session "$ARTIFACTS_DIR/bdd-review/skeleton"
+
+  - id: settle
+    depends_on: [pin, collect, verify, skeleton_close]
+    trigger_rule: none_failed_min_one_success
+    script: review-settle
+    runtime: bun
+    display: { label: "Compute the verdict" }
+    with:
+      kind: foundation
+      dir: "$pin.output.dir"
+      round: "$pin.output.round"
+      head: "$pin.output.head"
+      joined: "$collect.output.joined"
+      verify: { from: "$verify.output", if_skipped: "" }
+    output_format:
+      type: object
+      properties:
+        verdict: { type: string, enum: [correct, ask, ready] }
+        summary: { type: string }
+        report_json: { type: string }
+        report_md: { type: string }
+        writer_open: { type: integer }
+        asks:
+          type: array
+          items:
+            type: object
+            properties:
+              finding: { type: string }
+              role: { type: string, enum: [architect, owner] }
+              question: { type: string }
+            required: [finding, role, question]
+        elsewhere: { type: array, items: { type: object } }
+      required: [verdict, summary, report_json, report_md, writer_open, asks, elsewhere]
+
+  # The report on the pull request, and kept as the next round's memory. Its output is this
+  # review's result.
+  - id: publish
+    depends_on: [pin, settle]
+    script: review-publish
+    runtime: bun
+    display: { label: "Publish the report" }
+    with:
+      pr: "$INPUTS.pr"
+      head: "$pin.output.head"
+      verdict: "$settle.output.verdict"
+      summary: "$settle.output.summary"
+      report_json: "$settle.output.report_json"
+      report_md: "$settle.output.report_md"
+      writer_open: "$settle.output.writer_open"
+      asks: "$settle.output.asks"
+      elsewhere: "$settle.output.elsewhere"
+    output_format:
+      type: object
+      properties:
+        verdict: { type: string, enum: [correct, ask, ready] }
+        summary: { type: string }
+        report: { type: string }
+        report_json: { type: string }
+        head: { type: string }
+        writer_open: { type: integer }
+        asks:
+          type: array
+          items:
+            type: object
+            properties:
+              finding: { type: string }
+              role: { type: string, enum: [architect, owner] }
+              question: { type: string }
+            required: [finding, role, question]
+        elsewhere: { type: array, items: { type: object } }
+      required: [verdict, summary, report, report_json, head, writer_open, asks, elsewhere]

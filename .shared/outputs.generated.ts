@@ -3,61 +3,6 @@
 
 /** Each workflow's node outputs, as the node's `output_format` declares them. */
 export interface WorkflowOutputs {
-  'archon-build': {
-    continues: {
-      readonly pull_request: number | null;
-    };
-    report: {
-      readonly delivered: boolean;
-      readonly reason: string;
-      readonly pr_url: string;
-      readonly summary: string;
-    };
-  };
-  'archon-deliver': {
-    'prior-review': {
-      readonly report: string;
-    };
-    'settle-threads': {
-      readonly answers: ReadonlyArray<{
-        readonly thread: string;
-        readonly reply: string;
-      }>;
-      readonly ask: boolean;
-      readonly summary: string;
-    };
-    ci: {
-      readonly state: 'ready' | 'pr_caused' | 'other';
-      readonly summary: string;
-      readonly validation: {
-        readonly head: string;
-        readonly passed: boolean;
-      } | null;
-    };
-    threads: {
-      readonly open: number;
-      readonly summary: string;
-    };
-    round: {
-      readonly done: boolean;
-      readonly ready: boolean;
-      readonly reason: string;
-      readonly pr_url: string;
-      readonly prior_report: string;
-      readonly contract_left: ReadonlyArray<string> | null;
-      readonly summary: string;
-    };
-    'update-pr-body': {
-      readonly changed: boolean;
-      readonly summary: string;
-    };
-    report: {
-      readonly ready: boolean;
-      readonly reason: string;
-      readonly pr_url: string;
-      readonly summary: string;
-    };
-  };
   'archon-implement': {
     implement: {
       readonly done: boolean;
@@ -66,55 +11,7 @@ export interface WorkflowOutputs {
       readonly summary: string;
     };
   };
-  'archon-investigate': {
-    investigate: {
-      readonly verdict: 'rooted' | 'refuted' | 'inconclusive';
-      readonly summary: string;
-      readonly report: {
-        readonly type: 'archon_artifact';
-        readonly run_id: string;
-        readonly path: 'investigation.md';
-      };
-    };
-  };
-  'archon-plan': {
-    plan: {
-      readonly ready: boolean;
-      readonly open_questions: ReadonlyArray<string>;
-      readonly summary: string;
-      readonly report: {
-        readonly type: 'archon_artifact';
-        readonly run_id: string;
-        readonly path: 'plan.md';
-      };
-    };
-  };
   'archon-pr': {
-    prepare: {
-      readonly repo: {
-        readonly host: string;
-        readonly path: string;
-      };
-      readonly head_repo: {
-        readonly host: string;
-        readonly path: string;
-      };
-      readonly head: string;
-      readonly base: string;
-      readonly existing: number | null;
-      readonly title: string;
-      readonly body: {
-        readonly type: 'archon_artifact';
-        readonly run_id: string;
-        readonly path: 'pr-body.md';
-      } | null;
-      readonly description: {
-        readonly type: 'archon_artifact';
-        readonly run_id: string;
-        readonly path: 'pr-description.md';
-      } | null;
-      readonly summary: string;
-    };
     publish: {
       readonly schemaVersion: 1;
       readonly repo: {
@@ -136,205 +33,189 @@ export interface WorkflowOutputs {
       readonly maintainer_can_modify: boolean | null;
     };
   };
-  'archon-review': {
-    mode: {
-      readonly continuation: boolean;
+  'bdd-deliver': {
+    start: {
+      readonly round: number;
+      readonly kind: 'foundation' | 'coding';
+      readonly dir: string;
+      readonly order: string;
+      readonly features: string;
+      readonly amend: boolean;
+      readonly task: string;
+    };
+    record: {
+      readonly key: string;
+      readonly committed: boolean;
+      readonly logged: ReadonlyArray<string>;
+    };
+    apply: {
+      readonly summary: string;
+    };
+    check: {
+      readonly changed: ReadonlyArray<string>;
+      readonly reopened: ReadonlyArray<string>;
+    };
+    reorder: {
+      readonly amended: boolean;
+      readonly revision: number;
+      readonly reopened: ReadonlyArray<string>;
+      readonly paths: ReadonlyArray<string>;
+      readonly paths_text: string;
+    };
+    brief: {
+      readonly work: string;
+      readonly writer: string;
+      readonly reopened: string;
+    };
+    writer: {
+      readonly changed: boolean;
+      readonly answered: boolean;
+      readonly answers: string;
+      readonly conflicts: string;
+      readonly machine: string;
+      readonly unanswered: string;
+    };
+    validate: {
+      readonly verdict: 'pass' | 'repair' | 'stop';
       readonly head: string;
-      readonly cursor: string;
-      readonly risks: string;
-      readonly seams: boolean;
-      readonly code: boolean;
-      readonly tests: boolean;
-      readonly errors: boolean;
-      readonly docs: boolean;
-      readonly ux: boolean;
-      readonly part: {
-        readonly delivers: number;
-        readonly parts: ReadonlyArray<{
-          readonly part: number;
-          readonly items: ReadonlyArray<string>;
-        }>;
-      } | null;
-    };
-    scope: {
-      readonly pr: {
-        readonly repo: {
-          readonly host: string;
-          readonly path: string;
-        };
-        readonly number: number;
-      } | null;
-      readonly report: {
-        readonly type: 'archon_artifact';
-        readonly run_id: string;
-        readonly path: 'review/scope.md';
-      };
-    };
-    route: {
-      readonly seams: boolean;
-      readonly code: boolean;
-      readonly tests: boolean;
-      readonly errors: boolean;
-      readonly docs: boolean;
-      readonly ux: boolean;
       readonly reason: string;
+      readonly output: string;
     };
-    'review-complete': Readonly<Record<string, string>>;
-    synthesize: {
-      readonly ready: boolean;
-      readonly action: 'none' | 'correct' | 'replan' | 'ask';
-      readonly findings_summary: string;
-      readonly report: {
-        readonly type: 'archon_artifact';
-        readonly run_id: string;
-        readonly path: 'review/report.md';
-      };
-      readonly discoveries: ReadonlyArray<{
-        readonly title: string;
-        readonly claim: string;
-        readonly evidence: ReadonlyArray<string>;
-        readonly relation: 'unrelated' | 'scope_conflict' | 'note';
-        readonly source_nodes: ReadonlyArray<string>;
+    'settle-threads': {
+      readonly answers: ReadonlyArray<{
+        readonly thread: string;
+        readonly reply: string;
       }>;
-      readonly contract_left: ReadonlyArray<string>;
-      readonly coverage_gaps: ReadonlyArray<string>;
+      readonly ask: boolean;
+      readonly summary: string;
     };
-    settle: {
+    threads: {
+      readonly open: number;
+      readonly summary: string;
+    };
+    ready: {
       readonly ready: boolean;
-      readonly action: 'none' | 'correct' | 'replan' | 'ask';
-      readonly findings_summary: string;
-      readonly report: {
-        readonly type: 'archon_artifact';
-        readonly run_id: string;
-        readonly path: 'review/report.md';
-      };
-      readonly discoveries: ReadonlyArray<{
-        readonly title: string;
-        readonly claim: string;
-        readonly evidence: ReadonlyArray<string>;
-        readonly relation: 'unrelated' | 'scope_conflict' | 'note';
-        readonly source_nodes: ReadonlyArray<string>;
-      }>;
-      readonly contract_left: ReadonlyArray<string>;
+      readonly head: string;
+      readonly url: string;
+    };
+    round: {
+      readonly done: boolean;
+      readonly ask: boolean;
+      readonly reason: string;
+      readonly summary: string;
+      readonly rounds: number;
+      readonly report: string;
+      readonly report_json: string;
+      readonly validation_red: string;
+      readonly pr_url: string;
+      readonly threads_open: number;
+      readonly verdict: string;
+      readonly questions: string;
+      readonly asks: string;
+      readonly conflicts: string;
+    };
+    'update-pr-body': {
+      readonly changed: boolean;
+      readonly summary: string;
+    };
+    report: {
+      readonly outcome: 'delivered';
+      readonly ready: boolean;
+      readonly reason: string;
+      readonly pr_url: string;
+      readonly summary: string;
+    };
+  };
+  'bdd-foundation-requirements': {
+    facts: {
+      readonly number: number;
+      readonly product: number;
+      readonly kind: 'foundation' | 'coding';
+      readonly features: ReadonlyArray<string>;
+    };
+    restore: {
+      readonly restored: boolean;
+      readonly why: string;
+      readonly files: number;
+      readonly learnt: boolean;
+      readonly features: boolean;
+      readonly architecture: boolean;
+      readonly done: ReadonlyArray<string>;
     };
     publish: {
-      readonly ready: boolean;
-      readonly action: 'none' | 'correct' | 'replan' | 'ask';
-      readonly findings_summary: string;
-      readonly report: {
-        readonly type: 'archon_artifact';
-        readonly run_id: string;
-        readonly path: 'review/report.md';
-      };
-      readonly discoveries: ReadonlyArray<{
-        readonly title: string;
-        readonly claim: string;
-        readonly evidence: ReadonlyArray<string>;
-        readonly relation: 'unrelated' | 'scope_conflict' | 'note';
-        readonly source_nodes: ReadonlyArray<string>;
-      }>;
-      readonly contract_left: ReadonlyArray<string>;
-    };
-  };
-  'archon-simplify': {
-    simplify: {
-      readonly findings: boolean;
-    };
-  };
-  'archon-triage-block': {
-    triage: {
-      readonly decision: {
-        readonly contract: 'READY';
-        readonly route: 'investigate' | 'plan' | 'deliver' | 'split';
-      } | {
-        readonly contract: 'READY';
-        readonly route: 'continue';
-        readonly pull_request: number;
-      } | {
-        readonly contract: 'NEEDS_CONTRACT_WORK';
-        readonly questions: ReadonlyArray<string>;
-      } | {
-        readonly contract: 'BLOCKED';
-        readonly blocked_reason: string;
-        readonly blocked_by: ReadonlyArray<string>;
-      } | {
-        readonly contract: 'NO_ACTION';
-        readonly closure: {
-          readonly kind: 'duplicate';
-          readonly url: string;
-          readonly original: {
-            readonly repo: {
-              readonly host: string;
-              readonly path: string;
-            };
-            readonly number: number;
-          };
-        } | {
-          readonly kind: 'delivered';
-          readonly url: string;
-        };
-      } | {
-        readonly contract: 'NOT_TRIAGED';
-        readonly failed: ReadonlyArray<{
-          readonly op: string;
-          readonly kind: string;
-        }>;
-      };
-      readonly type: {
-        readonly value: 'bug' | 'feature' | 'refactor' | 'maintenance' | 'docs' | 'question';
-        readonly reason: string;
-      };
-      readonly size: {
-        readonly value: 's' | 'm' | 'l';
-        readonly reason: string;
-      };
-      readonly complexity: {
-        readonly value: 'low' | 'medium' | 'high';
-        readonly reason: string;
-      };
-      readonly importance: {
-        readonly value: 'low' | 'medium' | 'high';
-        readonly reason: string;
-      };
-      readonly urgency: {
-        readonly value: 'none' | 'soon' | 'now';
-        readonly reason: string;
-      };
-      readonly item: {
-        readonly repo: {
-          readonly host: string;
-          readonly path: string;
-        };
-        readonly number: number;
-      } | {
-        readonly repo: {
-          readonly host: '';
-          readonly path: '';
-        };
-        readonly number: 0;
-      };
-      readonly area_labels: ReadonlyArray<string>;
-      readonly related: ReadonlyArray<{
-        readonly url: string;
-        readonly relation: string;
-      }>;
-      readonly summary: string;
-      readonly report: {
-        readonly type: 'archon_artifact';
-        readonly run_id: string;
-        readonly path: 'triage.md';
-      };
+      readonly outcome: 'ready';
+      readonly number: number;
+      readonly sections: number;
+      readonly features: number;
     };
     labels: {
-      readonly labels: ReadonlyArray<string>;
       readonly published: boolean;
     };
   };
-  'bdd-architecture': {
+  'bdd-foundation-ship': {
+    take: {
+      readonly number: number;
+      readonly url: string;
+      readonly repo: string;
+      readonly title: string;
+      readonly product: number;
+      readonly features: ReadonlyArray<string>;
+      readonly feature_list: string;
+      readonly kind: 'foundation';
+      readonly base: string;
+      readonly order: string;
+      readonly revision: number;
+      readonly unseal: ReadonlyArray<string>;
+      readonly mutate: string;
+    };
+    freeze: {
+      readonly head: string;
+    };
+    open_pr: {
+      readonly number: number;
+      readonly url: string;
+      readonly opened: boolean;
+    };
+    base_check: {
+      readonly checked: boolean;
+      readonly why: string;
+    };
+    provision: {
+      readonly provisioned: boolean;
+      readonly reason: string;
+      readonly detail: string;
+    };
+    deploy_note: {
+      readonly comment: string;
+      readonly created: number;
+    };
+    tests: {
+      readonly outcome: 'none';
+      readonly head: string;
+      readonly summary: string;
+    };
+    seal: {
+      readonly sealed: boolean;
+      readonly why: string;
+    };
+    merge: {
+      readonly outcome: 'merged';
+      readonly number: number;
+      readonly pr: number;
+      readonly url: string;
+      readonly commit: string;
+    };
+  };
+  'bdd-interview-architecture': {
     baseline: {
       readonly rounds: number;
       readonly catalogue: boolean;
       readonly interviewed: boolean;
+    };
+    subject: {
+      readonly kind: 'foundation' | 'coding';
+      readonly text: string;
+      readonly context: string;
     };
     route: {
       readonly system: boolean;
@@ -404,85 +285,35 @@ export interface WorkflowOutputs {
       readonly questions: string;
       readonly ask: boolean;
     };
+    ids: {
+      readonly decisions: ReadonlyArray<string>;
+      readonly rules: ReadonlyArray<string>;
+      readonly review: ReadonlyArray<string>;
+      readonly operator: ReadonlyArray<string>;
+    };
     review: {
       readonly findings: ReadonlyArray<{
         readonly where: string;
         readonly what: string;
         readonly fix_by: 'writer' | 'architect';
       }>;
+      readonly notes: ReadonlyArray<string>;
+    };
+    tally: {
+      readonly ask: boolean;
+      readonly quiet: number;
+      readonly questions: string;
     };
     result: {
       readonly areas: ReadonlyArray<string>;
       readonly decisions: number;
       readonly alint: number;
       readonly review: number;
+      readonly operator: number;
       readonly notes: number;
     };
   };
-  'bdd-mutate': {
-    needed: {
-      readonly run: boolean;
-      readonly why: string;
-      readonly dir: string;
-      readonly base: string;
-    };
-    write_mutants: {
-      readonly patches: number;
-      readonly ranges: number;
-    };
-    run_mutants: {
-      readonly survived: number;
-      readonly killed: number;
-      readonly not_reached: number;
-      readonly not_judged: number;
-    };
-    harden: {
-      readonly strengthened: number;
-      readonly declined: number;
-      readonly code_fails: ReadonlyArray<string>;
-      readonly summary: string;
-    };
-    result: {
-      readonly ran: boolean;
-      readonly summary: string;
-      readonly code_fails: ReadonlyArray<string>;
-    };
-  };
-  'bdd-requirements': {
-    facts: {
-      readonly number: number;
-      readonly url: string;
-      readonly title: string;
-    };
-    restore: {
-      readonly restored: boolean;
-      readonly why: string;
-      readonly files: number;
-      readonly learnt: boolean;
-      readonly features: boolean;
-      readonly architecture: boolean;
-      readonly done: ReadonlyArray<string>;
-    };
-    propose: {
-      readonly table: string;
-    };
-    feature_list: {
-      readonly ids: ReadonlyArray<string>;
-      readonly text: string;
-      readonly list: ReadonlyArray<{
-        readonly id: string;
-        readonly title: string;
-        readonly depends_on: ReadonlyArray<string>;
-      }>;
-    };
-    publish: {
-      readonly outcome: 'ready';
-      readonly number: number;
-      readonly files: number;
-      readonly features: number;
-    };
-  };
-  'bdd-requirements-feature': {
+  'bdd-interview-feature': {
     baseline: {
       readonly rounds: number;
       readonly briefed: boolean;
@@ -560,6 +391,12 @@ export interface WorkflowOutputs {
         readonly what: string;
         readonly fix_by: 'writer' | 'owner';
       }>;
+      readonly notes: ReadonlyArray<string>;
+    };
+    tally: {
+      readonly ask: boolean;
+      readonly quiet: number;
+      readonly questions: string;
     };
     source_ready: {
       readonly ok: boolean;
@@ -596,113 +433,379 @@ export interface WorkflowOutputs {
       readonly questions_open: number;
     };
   };
-  'bdd-ship': {
-    claim: {
+  'bdd-interview-product': {
+    baseline: {
+      readonly rounds: number;
+    };
+    record: {
+      readonly approved: boolean;
+    };
+    write: {
+      readonly table: string;
+    };
+    review: {
+      readonly findings: ReadonlyArray<{
+        readonly where: string;
+        readonly what: string;
+        readonly fix_by: 'writer' | 'owner';
+      }>;
+      readonly notes: ReadonlyArray<string>;
+    };
+    tally: {
+      readonly quiet: number;
+      readonly ask: boolean;
+      readonly left: string;
+    };
+    result: {
+      readonly features: number;
+    };
+  };
+  'bdd-mutate': {
+    needed: {
+      readonly run: boolean;
+      readonly why: string;
+      readonly dir: string;
+      readonly base: string;
+    };
+    write_mutants: {
+      readonly patches: number;
+      readonly ranges: number;
+    };
+    run_mutants: {
+      readonly survived: number;
+      readonly killed: number;
+      readonly not_reached: number;
+      readonly not_judged: number;
+    };
+    harden: {
+      readonly strengthened: number;
+      readonly declined: number;
+      readonly code_fails: ReadonlyArray<string>;
+      readonly summary: string;
+    };
+    result: {
+      readonly ran: boolean;
+      readonly summary: string;
+      readonly code_fails: ReadonlyArray<string>;
+    };
+  };
+  'bdd-requirements': {
+    facts: {
       readonly number: number;
       readonly url: string;
       readonly title: string;
-      readonly product: number;
-      readonly features: ReadonlyArray<string>;
-      readonly foundation: boolean;
-      readonly deltas: ReadonlyArray<string>;
-      readonly files: ReadonlyArray<string>;
     };
-    push_on_commit: {
-      readonly installed: boolean;
+    restore: {
+      readonly restored: boolean;
       readonly why: string;
-      readonly pushed?: boolean;
+      readonly files: number;
+      readonly learnt: boolean;
+      readonly features: boolean;
+      readonly architecture: boolean;
+      readonly done: ReadonlyArray<string>;
     };
-    pack: {
-      readonly engineering: string;
-      readonly tests_format: string;
-      readonly validate: string;
+    feature_list: {
+      readonly ids: ReadonlyArray<string>;
+      readonly text: string;
+      readonly list: ReadonlyArray<{
+        readonly id: string;
+        readonly title: string;
+        readonly depends_on: ReadonlyArray<string>;
+      }>;
     };
-    fit: {
-      readonly fits: boolean;
-      readonly route: 'deliver';
-    };
-    open_pr: {
+    publish: {
+      readonly outcome: 'ready';
       readonly number: number;
-      readonly url: string;
-      readonly opened: boolean;
+      readonly files: number;
+      readonly features: number;
     };
-    write_tests: {
-      readonly replies: ReadonlyArray<{
-        readonly id: string;
-        readonly done: 'fixed' | 'declined';
-        readonly why: string;
-      }>;
-      readonly summary: string;
+  };
+  'bdd-review-foundation': {
+    pin: {
+      readonly kind: 'foundation' | 'coding';
+      readonly head: string;
+      readonly cursor: string;
+      readonly continuation: boolean;
+      readonly unchanged: boolean;
+      readonly rerun: boolean;
+      readonly round: number;
+      readonly dir: string;
+      readonly given: string;
+      readonly review_ids: ReadonlyArray<string>;
+      readonly principles: string;
+      readonly report_form: string;
+      readonly verify_text: string;
     };
-    source_fails: {
-      readonly count: number;
-      readonly ids: string;
-      readonly lines: string;
-    };
-    source_recheck: {
-      readonly examples: ReadonlyArray<{
-        readonly id: string;
-        readonly verdict: 'holds' | 'differs' | 'not_seen';
-        readonly seen: string;
-        readonly at: string;
-      }>;
-    };
-    source_record: {
-      readonly examples: number;
-      readonly holds: number;
-      readonly differs: number;
-      readonly not_seen: number;
-      readonly missing?: number;
-      readonly unknown?: number;
-    };
-    amend_from_source: {
-      readonly rewritten: ReadonlyArray<string>;
-      readonly unmarked: ReadonlyArray<{
-        readonly id: string;
-        readonly by: string;
-        readonly quote: string;
-      }>;
-      readonly summary: string;
-    };
-    review_tests: {
-      readonly reviewed: boolean;
-      readonly not_reviewed_reason: string;
+    review: {
       readonly findings: ReadonlyArray<{
         readonly id: string;
-        readonly kind: 'test' | 'example';
-        readonly example_id: string;
-        readonly example: string;
-        readonly test: string;
-        readonly what: string;
+        readonly where: string;
+        readonly shows: string;
+        readonly expected: string;
+        readonly for: 'writer' | 'person';
+        readonly ids: ReadonlyArray<string>;
+        readonly smaller: string;
+      }>;
+      readonly answers: ReadonlyArray<{
+        readonly finding: string;
+        readonly writer: string;
+        readonly state: 'closed' | 'stands';
+        readonly why: string;
+      }>;
+      readonly review_ids: ReadonlyArray<{
+        readonly id: string;
+        readonly state: 'met' | 'not met' | 'not due';
+        readonly saw: string;
+        readonly finding: string;
+      }>;
+      readonly elsewhere: ReadonlyArray<{
+        readonly check: string;
+        readonly who: string;
+        readonly when: string;
+      }>;
+      readonly notes: ReadonlyArray<string>;
+      readonly stopped: string;
+    };
+    collect: {
+      readonly joined: string;
+      readonly writer_open: boolean;
+      readonly writer_findings: string;
+    };
+    verify: {
+      readonly votes: ReadonlyArray<{
+        readonly id: string;
+        readonly repeated: boolean;
+        readonly in_task: boolean;
+        readonly saw: string;
       }>;
     };
-    open_findings: {
-      readonly open_count: number;
-      readonly ask: boolean;
-      readonly asked: string;
-      readonly features: string;
+    settle: {
+      readonly verdict: 'correct' | 'ask' | 'ready';
+      readonly summary: string;
+      readonly report_json: string;
+      readonly report_md: string;
+      readonly writer_open: number;
+      readonly asks: ReadonlyArray<{
+        readonly finding: string;
+        readonly role: 'architect' | 'owner';
+        readonly question: string;
+      }>;
+      readonly elsewhere: ReadonlyArray<Readonly<Record<string, unknown>>>;
     };
-    push_tests: {
-      readonly number: number;
-      readonly url: string;
-      readonly opened: boolean;
-    };
-    decide: {
-      readonly done: boolean;
-      readonly ask: boolean;
-      readonly pr: string;
+    publish: {
+      readonly verdict: 'correct' | 'ask' | 'ready';
+      readonly summary: string;
       readonly report: string;
+      readonly report_json: string;
+      readonly head: string;
+      readonly writer_open: number;
+      readonly asks: ReadonlyArray<{
+        readonly finding: string;
+        readonly role: 'architect' | 'owner';
+        readonly question: string;
+      }>;
+      readonly elsewhere: ReadonlyArray<Readonly<Record<string, unknown>>>;
     };
-    question: {
-      readonly question: string;
-      readonly role: 'owner' | 'architect';
-      readonly feature: string;
+  };
+  'bdd-review-sprint': {
+    pin: {
+      readonly kind: 'foundation' | 'coding';
+      readonly head: string;
+      readonly cursor: string;
+      readonly continuation: boolean;
+      readonly unchanged: boolean;
+      readonly rerun: boolean;
+      readonly round: number;
+      readonly dir: string;
+      readonly given: string;
+      readonly review_ids: ReadonlyArray<string>;
+      readonly principles: string;
+      readonly report_form: string;
+      readonly verify_text: string;
     };
-    merge: {
-      readonly outcome: 'merged';
-      readonly number: number;
+    use: {
+      readonly findings: ReadonlyArray<{
+        readonly id: string;
+        readonly where: string;
+        readonly shows: string;
+        readonly expected: string;
+        readonly for: 'writer' | 'person';
+        readonly ids: ReadonlyArray<string>;
+        readonly smaller: string;
+      }>;
+      readonly answers: ReadonlyArray<{
+        readonly finding: string;
+        readonly writer: string;
+        readonly state: 'closed' | 'stands';
+        readonly why: string;
+      }>;
+      readonly review_ids: ReadonlyArray<{
+        readonly id: string;
+        readonly state: 'met' | 'not met' | 'not due';
+        readonly saw: string;
+        readonly finding: string;
+      }>;
+      readonly elsewhere: ReadonlyArray<{
+        readonly check: string;
+        readonly who: string;
+        readonly when: string;
+      }>;
+      readonly notes: ReadonlyArray<string>;
+      readonly stopped: string;
+    };
+    break: {
+      readonly findings: ReadonlyArray<{
+        readonly id: string;
+        readonly where: string;
+        readonly shows: string;
+        readonly expected: string;
+        readonly for: 'writer' | 'person';
+        readonly ids: ReadonlyArray<string>;
+        readonly smaller: string;
+      }>;
+      readonly answers: ReadonlyArray<{
+        readonly finding: string;
+        readonly writer: string;
+        readonly state: 'closed' | 'stands';
+        readonly why: string;
+      }>;
+      readonly review_ids: ReadonlyArray<{
+        readonly id: string;
+        readonly state: 'met' | 'not met' | 'not due';
+        readonly saw: string;
+        readonly finding: string;
+      }>;
+      readonly elsewhere: ReadonlyArray<{
+        readonly check: string;
+        readonly who: string;
+        readonly when: string;
+      }>;
+      readonly notes: ReadonlyArray<string>;
+      readonly stopped: string;
+    };
+    collect: {
+      readonly joined: string;
+      readonly writer_open: boolean;
+      readonly writer_findings: string;
+    };
+    verify: {
+      readonly votes: ReadonlyArray<{
+        readonly id: string;
+        readonly repeated: boolean;
+        readonly in_task: boolean;
+        readonly saw: string;
+      }>;
+    };
+    settle: {
+      readonly verdict: 'correct' | 'ask' | 'ready';
+      readonly summary: string;
+      readonly report_json: string;
+      readonly report_md: string;
+      readonly writer_open: number;
+      readonly asks: ReadonlyArray<{
+        readonly finding: string;
+        readonly role: 'architect' | 'owner';
+        readonly question: string;
+      }>;
+      readonly elsewhere: ReadonlyArray<Readonly<Record<string, unknown>>>;
+    };
+    publish: {
+      readonly verdict: 'correct' | 'ask' | 'ready';
+      readonly summary: string;
+      readonly report: string;
+      readonly report_json: string;
+      readonly head: string;
+      readonly writer_open: number;
+      readonly asks: ReadonlyArray<{
+        readonly finding: string;
+        readonly role: 'architect' | 'owner';
+        readonly question: string;
+      }>;
+      readonly elsewhere: ReadonlyArray<Readonly<Record<string, unknown>>>;
+    };
+  };
+  'bdd-snapshot': {
+    target: {
+      readonly head: string;
+      readonly base: string;
+      readonly base_branch: string;
       readonly pr: number;
       readonly url: string;
+      readonly repo: string;
+      readonly kind: string;
+      readonly deploy: boolean;
+    };
+    reserve: {
+      readonly ok: boolean;
+      readonly reservation?: Readonly<Record<string, unknown>>;
+    };
+    provision: {
+      readonly ok: boolean;
+      readonly url: string;
+      readonly created: ReadonlyArray<string>;
+    };
+    begin: {
+      readonly attempt: number;
+      readonly head: string;
+      readonly resumed: boolean;
+      readonly max: number;
+    };
+    local: {
+      readonly ok: boolean;
+      readonly url: string;
+      readonly attempt: number;
+      readonly reason: string;
+    };
+    remote: {
+      readonly verdict: 'pass' | 'repair' | 'stop';
+      readonly attempt: number;
+      readonly class: string;
+      readonly reason: string;
+      readonly url: string;
+      readonly files: ReadonlyArray<string>;
+      readonly max: number;
+    };
+    repair: {
+      readonly summary: string;
+    };
+    scope: {
+      readonly ok: boolean;
+      readonly paths: ReadonlyArray<string>;
+      readonly reason: string;
+    };
+    review: {
+      readonly approve: boolean;
+      readonly findings: string;
+    };
+    commit: {
+      readonly ok: boolean;
+      readonly head: string;
+      readonly paths: ReadonlyArray<string>;
+    };
+    cutover: {
+      readonly ok: boolean;
+      readonly remote: string;
+      readonly local: string;
+      readonly tailscale?: string | null;
+      readonly problems: ReadonlyArray<string>;
+    };
+    evidence: {
+      readonly ok: boolean;
+      readonly head: string;
+      readonly base: string;
+      readonly deploy: boolean;
+    };
+    publish: {
+      readonly issue: string;
+      readonly pr: string;
+      readonly head: string;
+    };
+    report: {
+      readonly passed: boolean;
+      readonly head: string;
+      readonly base: string;
+      readonly deploy: boolean;
+      readonly evidence: string;
     };
   };
   'bdd-split': {
@@ -712,6 +815,7 @@ export interface WorkflowOutputs {
       readonly title: string;
       readonly product: string;
       readonly sprint: string;
+      readonly partial: number | null;
     };
     choose: {
       readonly path: 'complete' | 'foundation' | 'slice';
@@ -725,7 +829,7 @@ export interface WorkflowOutputs {
       readonly paths: ReadonlyArray<string>;
     };
     publish: {
-      readonly outcome: 'filed' | 'complete';
+      readonly outcome: 'foundation' | 'sprint' | 'complete';
       readonly number: number;
       readonly sprint: number | null;
       readonly start: ReadonlyArray<{
@@ -738,8 +842,8 @@ export interface WorkflowOutputs {
     facts: {
       readonly number: number;
       readonly product: number;
+      readonly kind: 'foundation' | 'coding';
       readonly features: ReadonlyArray<string>;
-      readonly foundation: boolean;
     };
     restore: {
       readonly restored: boolean;
@@ -749,10 +853,6 @@ export interface WorkflowOutputs {
       readonly features: boolean;
       readonly architecture: boolean;
       readonly done: ReadonlyArray<string>;
-    };
-    scopes: {
-      readonly ids: ReadonlyArray<string>;
-      readonly text: string;
     };
     publish: {
       readonly outcome: 'ready';
@@ -764,9 +864,118 @@ export interface WorkflowOutputs {
       readonly published: boolean;
     };
   };
+  'bdd-sprint-ship': {
+    take: {
+      readonly number: number;
+      readonly url: string;
+      readonly repo: string;
+      readonly title: string;
+      readonly product: number;
+      readonly features: ReadonlyArray<string>;
+      readonly feature_list: string;
+      readonly kind: 'coding';
+      readonly base: string;
+      readonly order: string;
+      readonly revision: number;
+      readonly unseal: ReadonlyArray<string>;
+      readonly mutate: string;
+    };
+    freeze: {
+      readonly head: string;
+    };
+    open_pr: {
+      readonly number: number;
+      readonly url: string;
+      readonly opened: boolean;
+    };
+    base_check: {
+      readonly checked: boolean;
+      readonly why: string;
+    };
+    provision: {
+      readonly provisioned: boolean;
+      readonly reason: string;
+      readonly detail: string;
+    };
+    deploy_note: {
+      readonly comment: string;
+      readonly created: number;
+    };
+    seal: {
+      readonly sealed: boolean;
+      readonly why: string;
+    };
+    merge: {
+      readonly outcome: 'merged';
+      readonly number: number;
+      readonly pr: number;
+      readonly url: string;
+      readonly commit: string;
+    };
+  };
+  'bdd-tests': {
+    start: {
+      readonly round: number;
+    };
+    record: {
+      readonly key: string;
+      readonly committed: boolean;
+      readonly logged: ReadonlyArray<string>;
+    };
+    apply: {
+      readonly summary: string;
+    };
+    check: {
+      readonly changed: ReadonlyArray<string>;
+      readonly reopened: ReadonlyArray<string>;
+    };
+    reorder: {
+      readonly amended: boolean;
+      readonly revision: number;
+      readonly reopened: ReadonlyArray<string>;
+      readonly paths: ReadonlyArray<string>;
+      readonly paths_text: string;
+    };
+    write: {
+      readonly replies: ReadonlyArray<{
+        readonly id: string;
+        readonly done: 'fixed' | 'declined';
+        readonly why: string;
+      }>;
+      readonly summary: string;
+    };
+    validate: {
+      readonly verdict: 'pass' | 'fail';
+      readonly output: string;
+    };
+    review: {
+      readonly reviewed: boolean;
+      readonly not_reviewed_reason: string;
+      readonly findings: ReadonlyArray<{
+        readonly id: string;
+        readonly kind: 'test' | 'example';
+        readonly example_id: string;
+        readonly example: string;
+        readonly test: string;
+        readonly what: string;
+      }>;
+    };
+    round: {
+      readonly done: boolean;
+      readonly ask: boolean;
+      readonly open_count: number;
+      readonly questions: string;
+      readonly asks: string;
+    };
+    commit_tests: {
+      readonly outcome: 'committed';
+      readonly head: string;
+      readonly summary: string;
+    };
+  };
 }
 
-/** One node's output, for example `NodeOutput<'archon-build', 'continues'>`. */
+/** One node's output, for example `NodeOutput<'archon-implement', 'implement'>`. */
 export type NodeOutput<
   W extends keyof WorkflowOutputs,
   N extends keyof WorkflowOutputs[W],
@@ -779,100 +988,56 @@ export type NodeOutput<
  * is the schema itself.
  */
 export const OUTPUT_ENUMS = {
-  'archon-deliver': {
-    ci: {
-      state: ['ready', 'pr_caused', 'other'],
-    },
-  },
   'archon-implement': {
     implement: {
       red_cause: ['introduced', 'inherited', 'environment', 'incomplete', ''],
     },
   },
-  'archon-investigate': {
-    investigate: {
-      verdict: ['rooted', 'refuted', 'inconclusive'],
-      'report.type': ['archon_artifact'],
-      'report.path': ['investigation.md'],
-    },
-  },
-  'archon-plan': {
-    plan: {
-      'report.type': ['archon_artifact'],
-      'report.path': ['plan.md'],
-    },
-  },
   'archon-pr': {
-    prepare: {
-      'body.type': ['archon_artifact'],
-      'body.path': ['pr-body.md'],
-      'description.type': ['archon_artifact'],
-      'description.path': ['pr-description.md'],
-    },
     publish: {
       schemaVersion: [1],
       state: ['open', 'closed', 'merged'],
     },
   },
-  'archon-review': {
-    scope: {
-      'report.type': ['archon_artifact'],
-      'report.path': ['review/scope.md'],
+  'bdd-deliver': {
+    start: {
+      kind: ['foundation', 'coding'],
     },
-    synthesize: {
-      action: ['none', 'correct', 'replan', 'ask'],
-      'report.type': ['archon_artifact'],
-      'report.path': ['review/report.md'],
-      'discoveries[].relation': ['unrelated', 'scope_conflict', 'note'],
+    validate: {
+      verdict: ['pass', 'repair', 'stop'],
     },
-    settle: {
-      action: ['none', 'correct', 'replan', 'ask'],
-      'report.type': ['archon_artifact'],
-      'report.path': ['review/report.md'],
-      'discoveries[].relation': ['unrelated', 'scope_conflict', 'note'],
-    },
-    publish: {
-      action: ['none', 'correct', 'replan', 'ask'],
-      'report.type': ['archon_artifact'],
-      'report.path': ['review/report.md'],
-      'discoveries[].relation': ['unrelated', 'scope_conflict', 'note'],
+    report: {
+      outcome: ['delivered'],
     },
   },
-  'archon-triage-block': {
-    triage: {
-      'decision.anyOf[0].contract': ['READY'],
-      'decision.anyOf[0].route': ['investigate', 'plan', 'deliver', 'split'],
-      'decision.anyOf[1].contract': ['READY'],
-      'decision.anyOf[1].route': ['continue'],
-      'decision.anyOf[2].contract': ['NEEDS_CONTRACT_WORK'],
-      'decision.anyOf[3].contract': ['BLOCKED'],
-      'decision.anyOf[4].contract': ['NO_ACTION'],
-      'decision.anyOf[4].closure.anyOf[0].kind': ['duplicate'],
-      'decision.anyOf[4].closure.anyOf[1].kind': ['delivered'],
-      'decision.anyOf[5].contract': ['NOT_TRIAGED'],
-      'type.value': ['bug', 'feature', 'refactor', 'maintenance', 'docs', 'question'],
-      'size.value': ['s', 'm', 'l'],
-      'complexity.value': ['low', 'medium', 'high'],
-      'importance.value': ['low', 'medium', 'high'],
-      'urgency.value': ['none', 'soon', 'now'],
-      'item.anyOf[1].repo.host': [''],
-      'item.anyOf[1].repo.path': [''],
-      'item.anyOf[1].number': [0],
-      'report.type': ['archon_artifact'],
-      'report.path': ['triage.md'],
+  'bdd-foundation-requirements': {
+    facts: {
+      kind: ['foundation', 'coding'],
     },
-  },
-  'bdd-architecture': {
-    review: {
-      'findings[].fix_by': ['writer', 'architect'],
-    },
-  },
-  'bdd-requirements': {
     publish: {
       outcome: ['ready'],
     },
   },
-  'bdd-requirements-feature': {
+  'bdd-foundation-ship': {
+    take: {
+      kind: ['foundation'],
+    },
+    tests: {
+      outcome: ['none'],
+    },
+    merge: {
+      outcome: ['merged'],
+    },
+  },
+  'bdd-interview-architecture': {
+    subject: {
+      kind: ['foundation', 'coding'],
+    },
+    review: {
+      'findings[].fix_by': ['writer', 'architect'],
+    },
+  },
+  'bdd-interview-feature': {
     reference: {
       kind: ['url', 'local', 'none'],
     },
@@ -883,24 +1048,60 @@ export const OUTPUT_ENUMS = {
       'examples[].verdict': ['holds', 'differs', 'not_seen'],
     },
   },
-  'bdd-ship': {
-    fit: {
-      route: ['deliver'],
+  'bdd-interview-product': {
+    review: {
+      'findings[].fix_by': ['writer', 'owner'],
     },
-    write_tests: {
-      'replies[].done': ['fixed', 'declined'],
+  },
+  'bdd-requirements': {
+    publish: {
+      outcome: ['ready'],
     },
-    source_recheck: {
-      'examples[].verdict': ['holds', 'differs', 'not_seen'],
+  },
+  'bdd-review-foundation': {
+    pin: {
+      kind: ['foundation', 'coding'],
     },
-    review_tests: {
-      'findings[].kind': ['test', 'example'],
+    review: {
+      'findings[].for': ['writer', 'person'],
+      'answers[].state': ['closed', 'stands'],
+      'review_ids[].state': ['met', 'not met', 'not due'],
     },
-    question: {
-      role: ['owner', 'architect'],
+    settle: {
+      verdict: ['correct', 'ask', 'ready'],
+      'asks[].role': ['architect', 'owner'],
     },
-    merge: {
-      outcome: ['merged'],
+    publish: {
+      verdict: ['correct', 'ask', 'ready'],
+      'asks[].role': ['architect', 'owner'],
+    },
+  },
+  'bdd-review-sprint': {
+    pin: {
+      kind: ['foundation', 'coding'],
+    },
+    use: {
+      'findings[].for': ['writer', 'person'],
+      'answers[].state': ['closed', 'stands'],
+      'review_ids[].state': ['met', 'not met', 'not due'],
+    },
+    break: {
+      'findings[].for': ['writer', 'person'],
+      'answers[].state': ['closed', 'stands'],
+      'review_ids[].state': ['met', 'not met', 'not due'],
+    },
+    settle: {
+      verdict: ['correct', 'ask', 'ready'],
+      'asks[].role': ['architect', 'owner'],
+    },
+    publish: {
+      verdict: ['correct', 'ask', 'ready'],
+      'asks[].role': ['architect', 'owner'],
+    },
+  },
+  'bdd-snapshot': {
+    remote: {
+      verdict: ['pass', 'repair', 'stop'],
     },
   },
   'bdd-split': {
@@ -908,12 +1109,37 @@ export const OUTPUT_ENUMS = {
       path: ['complete', 'foundation', 'slice'],
     },
     publish: {
-      outcome: ['filed', 'complete'],
+      outcome: ['foundation', 'sprint', 'complete'],
     },
   },
   'bdd-sprint-requirements': {
+    facts: {
+      kind: ['foundation', 'coding'],
+    },
     publish: {
       outcome: ['ready'],
+    },
+  },
+  'bdd-sprint-ship': {
+    take: {
+      kind: ['coding'],
+    },
+    merge: {
+      outcome: ['merged'],
+    },
+  },
+  'bdd-tests': {
+    write: {
+      'replies[].done': ['fixed', 'declined'],
+    },
+    validate: {
+      verdict: ['pass', 'fail'],
+    },
+    review: {
+      'findings[].kind': ['test', 'example'],
+    },
+    commit_tests: {
+      outcome: ['committed'],
     },
   },
 } as const;

@@ -20,3 +20,13 @@ mutation: {max_patches: 20, max_logic_mutants: 40, max_logic_lines: 200, instrum
 # Looking at the reference while the requirements are written (look.py): the Playwright version
 # of the pack's own browser, installed apart from the project.
 reference: {playwright: "1.65.2"}
+# The app of an app.yaml version 2 (serve.py, launch.py): how long its build may take, and each
+# of its other commands (start, stop, reset, dirty, fingerprint), in seconds; and whether the
+# launch check also reaches copy A through this machine's Tailscale address (tailscale serve).
+launch: {build_seconds: 1800, command_seconds: 600, tailscale: true}
+# The test environment (.shared/deploy): how long a deployment may take to build on the provider
+# and how often it is asked, each HTTP call's limit, how many attempts a snapshot has (the
+# deploy and its repairs), how long a product's reservation holds before another run may take
+# it over, and whether the kept copy is mapped on this machine's Tailscale address.
+deploy: {build_seconds: 1500, poll_seconds: 3, http_seconds: 60, attempts: 3, reservation_hours: 12,
+         tailscale: true}

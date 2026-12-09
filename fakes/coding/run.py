@@ -1,0 +1,484 @@
+"""Coding sprints on the real foundation (plan step 8), inside fakes/run's wall, against the stand-ins
+for Docker and Tailscale (fakes/lib/docker-shim.py, tailscale-shim.py): the products are folders in
+$FAKE_ROOT, their "containers" processes the shim starts, its world a JSON file.
+
+  - a product with services never meets a blank page: a missing start, a failed start, a bad seed
+    (reset) and a failed stop each fail the red check, by name; an older product without its app
+    still meets the blank page;
+  - the red check tells a check from the rest: a test failing on the harness, a server error, a
+    runner that reports an error or exits otherwise, an app not well after the tests;
+  - a broken base with a working branch fails the foundation check (launch.py base, and
+    bdd-sprint-ship's base_check node as Archon runs it); a base without docs/foundation.json
+    fails it; a working base passes it, in a checkout apart that is removed after;
+  - a stale image is never tested: an image not built from this tree fails the start; a changed
+    tree gets a key of its own, which the app it builds answers;
+  - launch.py deploy-delta asks for provisioning when the architecture adds a resource or a secret
+    name.
+"""
+import json
+import os
+import re
+import sys
+
+sys.path.insert(0, os.path.join(os.environ["FAKES"], "lib"))
+from fake import *  # noqa: E402,F403
+
+DS = f"{FAKE_ROOT}/docker-state.json"
+TS = f"{FAKE_ROOT}/tailscale-state.json"
+REC = f"{FAKE_ROOT}/projects"
+for name, shim, state in (("docker", "docker-shim.py", DS), ("tailscale", "tailscale-shim.py", TS)):
+    write(f"{FAKE_ROOT}/bin/{name}", f'''#!/usr/bin/python3
+import os, sys
+os.execv("/usr/bin/python3", ["/usr/bin/python3", {os.path.join(FAKES, "lib", shim)!r}, "--state", {state!r}, *sys.argv[1:]])
+''', mode=0o755)
+os.environ["PATH"] = f"{FAKE_ROOT}/bin:{os.environ['PATH']}"
+os.environ["GIT_CONFIG_GLOBAL"] = f"{FAKE_ROOT}/gitconfig"
+write(os.environ["GIT_CONFIG_GLOBAL"], "[user]\n\tname = fake\n\temail = fake@example.invalid\n[init]\n\tdefaultBranch = main\n")
+
+
+def left():
+    """What the shim still holds of the gates' projects, "empty" when nothing."""
+    try:
+        st = jload(DS)
+    except OSError:
+        return "empty"
+    out = {}
+    for kind in ("containers", "networks", "volumes", "images"):
+        for k, o in st.get(kind, {}).items():
+            lab = o.get("labels") or o.get("Labels") or {}
+            if lab.get("com.docker.compose.project", "").startswith(("bdd-gate", "bdd-launch")):
+                out.setdefault(kind, []).append(o.get("Name") or k[:12])
+    return json.dumps(out, sort_keys=True) if out else "empty"
+
+
+def records():
+    """The project records left."""
+    try:
+        return sum(1 for f in os.listdir(REC) if f.endswith(".json"))
+    except OSError:
+        return 0
+
+
+APP = '''version: 2
+app:
+  cwd: .
+  compose: compose.yaml
+  services: [web, db]
+  web: {service: web, container_port: 8000}
+  build: [bash, ops/build.sh]
+  start: [bash, ops/start.sh]
+  stop: [bash, ops/stop.sh]
+  reset: [bash, ops/reset.sh]
+  dirty: [bash, ops/dirty.sh]
+  fingerprint: [bash, ops/fingerprint.sh]
+  ready: {path: /__bdd/ready, timeout_seconds: 20}
+  revision: /__bdd/revision
+  probes:
+    - {path: /, status: 200, contains: fake-framework-marker}
+    - {path: /__bdd/ready, status: 200, contains: '"database":"ok"', needs: [db]}
+'''
+COMPOSE = '''{"services": {
+   "web": {"build": {"context": ".", "args": ["BDD_REVISION"]}, "ports": ["127.0.0.1::8000"], "restart": "unless-stopped", "x-fake": {"role": "web"}},
+   "db": {"image": "fake/db", "volumes": ["data:/data"], "restart": "unless-stopped", "healthcheck": {"test": ["CMD", "true"]}, "x-fake": {"role": "db"}}},
+ "volumes": {"data": {}}}
+'''
+COMPOSE_CMD = 'docker compose -p "$NAME" -f compose.yaml -f "$BDD_COMPOSE_OVERRIDE"'
+REPORT = r'''import json, os, sys, urllib.request
+base, out = os.environ["BASE_URL"], os.environ["PLAYWRIGHT_JSON_OUTPUT_FILE"]
+here = os.path.dirname(os.path.abspath(__file__))
+case = json.load(open(os.path.join(here, "case.json"))) if os.path.isfile(os.path.join(here, "case.json")) else {}
+def spec(title, error=None):
+    res = [] if "--list" in sys.argv else [{"duration": 10, "errors": [{"message": error}] if error else []}]
+    return {"title": title, "file": "home.spec.js", "line": 1 + len(title) % 7, "tags": [],
+            "tests": [{"status": "unexpected" if error else "expected", "results": res}]}
+specs = []
+if "--list" in sys.argv:
+    specs.append(spec("the home page shows the feature @R1.a"))
+else:
+    try:
+        body = urllib.request.urlopen(base + "/", timeout=5).read().decode()
+        err = None if "feature-built" in body else (
+            "Error: expect(locator).toContainText(expected)\nExpected substring: \"feature-built\"\nReceived string: " + json.dumps(body[:80]))
+    except OSError as e:
+        err = f"Error: page.goto: net::ERR_CONNECTION_REFUSED at {base}/ ({e})"
+    specs.append(spec("the home page shows the feature @R1.a", err))
+for t in case.get("tests", []):
+    specs.append(spec(t["title"], None if "--list" in sys.argv else t.get("error")))
+if case.get("break") and "--list" not in sys.argv:
+    urllib.request.urlopen(base + "/__fake/break", timeout=5).read()
+json.dump({"suites": [{"title": "home.spec.js", "file": "home.spec.js", "specs": specs, "suites": []}],
+           "errors": [{"message": m} for m in case.get("errors", [])]}, open(out, "w"))
+failed = any(s["tests"][0]["status"] == "unexpected" for s in specs)
+sys.exit(case.get("exit", 1 if failed else 0))
+'''
+
+
+def g(d, *args):
+    """git in the product (the global config of this scenario); stops the scenario on a failure."""
+    return must(["git", *args], cwd=d)
+
+
+def mk(name):
+    """A product with a foundation (app.yaml version 2, docs/foundation.json): web and db through
+    Compose; its UI test runner (tests/run.sh) checks that / holds "feature-built", and does what
+    tests/case.json says besides (more tests failing with a given message, errors of the run, an
+    exit status, breaking the app's dependency before it reports)."""
+    d = f"{FAKE_ROOT}/p/{name}"
+    write(f"{d}/docs/architecture/app.yaml", APP)
+    write(f"{d}/compose.yaml", COMPOSE)
+    write(f"{d}/ops/build.sh", f"#!/usr/bin/env bash\n{COMPOSE_CMD} build\n")
+    write(f"{d}/ops/start.sh", f"#!/usr/bin/env bash\n{COMPOSE_CMD} up -d\n")
+    write(f"{d}/ops/stop.sh", f"#!/usr/bin/env bash\n{COMPOSE_CMD} down -v\n")
+    for c in ("reset", "dirty", "fingerprint"):
+        write(f"{d}/ops/{c}.sh", f"#!/usr/bin/env bash\n{COMPOSE_CMD} exec -T db {c}\n")
+    write(f"{d}/docs/foundation.json", '{"version": 1}\n')
+    write(f"{d}/docs/requirements/home.yaml", "rules:\n  - id: R1\n    examples:\n      - id: R1.a\n      - id: R1.b\n")
+    write(f"{d}/tests/run.sh", '#!/usr/bin/env bash\npython3 "$(dirname "${BASH_SOURCE[0]}")/report.py" "$@"\n')
+    write(f"{d}/tests/report.py", REPORT)
+    g(d, "init", "-q")
+    g(d, "add", "-A")
+    g(d, "commit", "-qm", f"product {name}")
+    return d
+
+
+def red(d, *titles):
+    """The red check of exactly the listed titles, on the tree at d: its problems, or "red: pass"."""
+    return run(["python3", "-", G, *titles], cwd=d, merge=True, input='''import sys
+sys.path.insert(0, sys.argv[1])
+import tests
+problems = []
+tests.red(problems, {("home.spec.js", t) for t in sys.argv[2:]})
+print("\\n".join(problems) if problems else "red: pass")
+''').out.rstrip("\n")
+
+
+def resets():
+    try:
+        return sum(1 for c in jload(DS)["calls"] if c[:1] == ["compose"] and c[-3:] == ["-T", "db", "reset"])
+    except (OSError, ValueError, KeyError):
+        return 0
+
+
+T1 = "the home page shows the feature @R1.a"
+
+# 1. The working foundation: the new test fails on a check there; red passes; nothing is left.
+d = mk("good")
+r0 = resets()
+out = red(d, T1)
+if out == "red: pass" and resets() > r0 and left() == "empty" and records() == 0:
+    ok("a working foundation: the new test fails on a check against the real app (web and db up, reset); nothing is left")
+else:
+    fail(f"red on the working foundation: {out}; left {left()}, records {records()}")
+
+# 2. A product with services never meets a blank page: each failure of its app fails red, by name.
+d = mk("nostart")
+g(d, "rm", "-q", "ops/start.sh")
+g(d, "commit", "-qm", "no start")
+out = red(d, T1)
+if ("the app failed at its start" in out and "ops/start.sh, the file the app's start runs, is not in the tree" in out
+        and "red: pass" not in out and left() == "empty"):
+    ok("a foundation whose start script is missing: red fails at the start (no blank page)")
+else:
+    fail(f"missing start: {out}")
+d = mk("badstart")
+write(f"{d}/ops/start.sh", "#!/usr/bin/env bash\necho broken >&2\nexit 3\n")
+out = red(d, T1)
+if "the app failed at its start, so no test is judged red on it: the app's start failed (exit 3)" in out and left() == "empty" and records() == 0:
+    ok("a foundation whose start fails: red fails at the start; its project removed by label")
+else:
+    fail(f"failed start: {out}; left {left()}")
+d = mk("badseed")
+write(f"{d}/ops/reset.sh", '#!/usr/bin/env bash\necho "seed: no such table" >&2\nexit 4\n')
+out = red(d, T1)
+if "the app failed at its reset (the seed)" in out and "exit 4" in out and left() == "empty":
+    ok("a foundation whose seed (reset) fails: red fails at the reset")
+else:
+    fail(f"bad seed: {out}; left {left()}")
+d = mk("badstop")
+write(f"{d}/ops/stop.sh", f"#!/usr/bin/env bash\n{COMPOSE_CMD} down\n")
+out = red(d, T1)
+if "the app failed at its stop" in out and "the app's stop left {'volume'" in out and left() == "empty" and records() == 0:
+    ok("a foundation whose stop leaves a volume: red fails at the stop (the volume still removed by its label)")
+else:
+    fail(f"failed stop: {out}; left {left()}")
+d = mk("nofolder")
+g(d, "rm", "-q", "docs/architecture/app.yaml")
+g(d, "commit", "-qm", "app.yaml gone")
+out = red(d, T1)
+if "the app failed at its start, so no test is judged red on it: docs/architecture/app.yaml gives no app of version 2, and the product has a foundation" in out:
+    ok("a product with docs/foundation.json and no app in app.yaml: red fails (never a blank page)")
+else:
+    fail(f"foundation without app: {out}")
+d = mk("badapp")
+write(f"{d}/docs/architecture/app.yaml", 'version: 2\napp: "not a mapping"\n')
+g(d, "rm", "-q", "docs/foundation.json")
+g(d, "commit", "-qam", "a broken app.yaml")
+out = red(d, T1)
+if "the app failed at its start, so no test is judged red on it: docs/architecture/app.yaml gives no app of version 2" in out:
+    ok("an app.yaml of version 2 whose app is no mapping (and no docs/foundation.json): red fails, never a blank page")
+else:
+    fail(f"malformed v2: {out}")
+# An older product (app.yaml version 1) whose app folder is not there yet still meets the blank page.
+d = mk("legacy")
+write(f"{d}/docs/architecture/app.yaml", 'app:\n  cwd: app\n  start: "python3 -m http.server $PORT --bind 127.0.0.1"\n  ready: /\n')
+g(d, "rm", "-q", "docs/foundation.json")
+g(d, "add", "-A")
+g(d, "commit", "-qm", "legacy")
+out = red(d, T1)
+if out == "red: pass":
+    ok("an older product (version 1, no foundation) without its app folder: the blank page, red passes on a check")
+else:
+    fail(f"legacy blank: {out}")
+
+# 3. A check told from the rest.
+d = mk("mixed")
+write(f"{d}/tests/case.json", r'''{"tests": [
+  {"title": "the list loads @R1.b", "error": "Error: expect(locator).toBeVisible() failed\n  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1/"},
+  {"title": "the server answers @R1.b", "error": "Error: expect(received).toBe(expected)\nExpected: 200\nReceived: 503"},
+  {"title": "the helper works @R1.b", "error": "TypeError: Cannot read properties of undefined (reading 'x')"},
+  {"title": "the button works @R1.b", "error": "locator.click: Timeout 5000ms exceeded.\nCall log:\n  - waiting for getByRole('button', { name: 'Save' })"}]}
+''')
+g(d, "add", "-A")
+g(d, "commit", "-qm", "mixed")
+out = red(d, T1, "the list loads @R1.b", "the server answers @R1.b", "the helper works @R1.b", "the button works @R1.b")
+if ("'the list loads @R1.b' fails on the harness" in out and "'the server answers @R1.b' fails on a server error" in out
+        and "'the helper works @R1.b' fails on its own code" in out and "'the button works @R1.b' fails on an action that found nothing" in out
+        and T1 not in out and len(out.split("\n")) == 4):
+    ok("a mixed run: the assertion failure counts as red; an assertion with a refused connection is the harness's, a 503 a server error, a TypeError the test's own code, a click that found nothing no assertion")
+else:
+    fail(f"mixed failures: {out}")
+write(f"{d}/tests/case.json", '{"errors": ["Error: globalSetup failed: the seed user could not sign in"]}\n')
+out = red(d, T1)
+if "the runner reported an error besides the tests' own: Error: globalSetup failed" in out:
+    ok("a run whose runner reports an error of its own: no test is judged red, though one failed on a check")
+else:
+    fail(f"runner error: {out}")
+write(f"{d}/tests/case.json", '{"exit": 2}\n')
+out = red(d, T1)
+ok("a runner that exits other than 0 or 1: no test is judged red") if "the runner exited 2" in out else fail(f"runner exit: {out}")
+write(f"{d}/tests/case.json", '{"break": true}\n')
+out = red(d, T1)
+if "the app was not well after the tests (/__bdd/ready answers 503)" in out and left() == "empty":
+    ok("a dependency that broke while the tests ran: the app is not well after them, no failure is judged red")
+else:
+    fail(f"dependency: {out}")
+os.remove(f"{d}/tests/case.json")
+
+# 4. The foundation check on the pinned base, in a checkout apart.
+d = mk("based")
+good_base = g(d, "rev-parse", "HEAD").strip()
+write(f"{d}/ops/stop.sh", f"#!/usr/bin/env bash\n{COMPOSE_CMD} down\n")
+g(d, "commit", "-qam", "a broken stop")
+broken_base = g(d, "rev-parse", "HEAD").strip()
+g(d, "checkout", "-q", "-b", "sprint")
+g(d, "checkout", "-q", good_base, "--", "ops/stop.sh")
+g(d, "commit", "-qm", "the branch repairs it")
+
+
+def worktrees(dd):
+    return sum(1 for l in run(["git", "worktree", "list", "--porcelain"], cwd=dd).out.split("\n") if l.startswith("worktree "))
+
+
+def launch(dd, *args):
+    r_ = run(["python3", f"{G}/launch.py", *args], cwd=dd, merge=True)
+    r_.out = r_.out.rstrip("\n")
+    return r_
+
+
+r = launch(d, "local", "--no-tailscale")
+r2 = launch(d, "base", "--base", broken_base, "--no-tailscale", "--record", f"{FAKE_ROOT}/base.rec")
+if (r.rc == 0 and r2.rc == 1 and "base: launch local: FAIL at B: stopped by its stop" in r2.out
+        and "launch base: FAIL: the base is not a working foundation" in r2.out and not os.path.exists(f"{FAKE_ROOT}/base.rec")
+        and worktrees(d) == 1 and left() == "empty" and records() == 0):
+    ok("a broken base with a working branch: the branch passes launch local, the foundation check on the base fails; its checkout and projects are gone")
+else:
+    fail(f"broken base: {r.rc}/{r2.rc}, worktrees {worktrees(d)}, left {left()}: {r2.out}")
+r = launch(d, "base", "--base", good_base, "--no-tailscale", "--record", f"{FAKE_ROOT}/base.rec")
+if (r.rc == 0 and f"launch base: pass ({good_base})" in r.out and read(f"{FAKE_ROOT}/base.rec", "").rstrip("\n") == good_base
+        and f"base: ok   A: revision: {good_base[:12]}" in r.out and worktrees(d) == 1 and left() == "empty"):
+    ok("a working base: the launch check passes on exactly that commit, the pinned base is recorded, the checkout removed")
+else:
+    fail(f"good base: {r.rc}, worktrees {worktrees(d)}: {r.out}")
+d2 = mk("unfounded")
+g(d2, "rm", "-q", "docs/foundation.json")
+g(d2, "commit", "-qm", "no foundation record")
+r = launch(d2, "base", "--base", "HEAD", "--no-tailscale")
+if r.rc == 1 and "has no docs/foundation.json" in r.out and left() == "empty":
+    ok("a base without docs/foundation.json fails the foundation check before anything starts")
+else:
+    fail(f"unfounded base: {r.rc} {r.out}")
+
+# 4b. bdd-sprint-ship's base_check node, its body as Archon runs it ($PACK_DIR the pack,
+#     $ARTIFACTS_DIR the run's, $take.output.base the commit the sprint was cut from), and the
+#     provision step's script, in the sprint's checkout: cut from main (the commit the sprint is
+#     pinned to), the sprint's files written. Main broken and the working tree repaired: the tree
+#     passes launch local, the node fails (it checks the base apart). Main repaired: it passes,
+#     records the base, and the provision step reads it (nothing to provision).
+must(["python3", "-", f"{PACK}/bdd-sprint-ship/bdd-sprint-ship.yaml", "base_check", f"{FAKE_ROOT}/foundation_check.sh"], input='''import sys, yaml
+wf = yaml.safe_load(open(sys.argv[1]))
+body = next(n for n in wf["nodes"] if n.get("id") == sys.argv[2])["bash"]
+open(sys.argv[3], "w").write(body.replace("$take.output.base", '"$(git rev-parse --verify main)"'))
+''')
+
+
+def base_check(dd, art):
+    """The node's bash, as Archon runs it."""
+    r_ = run(["bash", f"{FAKE_ROOT}/foundation_check.sh"], cwd=dd, merge=True, extra_env={"PACK_DIR": PACK, "ARTIFACTS_DIR": art})
+    r_.out = r_.out.rstrip("\n")
+    return r_
+
+
+def provision_request(dd, art):
+    """The provision step's script, as the ship runs it."""
+    main = run(["git", "rev-parse", "--verify", "main"], cwd=dd).out.strip()
+    r_ = run(["python3", f"{PACK}/.shared/deploy/ship_provision.py", "--kind", "coding", "--base", main, "--repo", "github.com/acme/shop"],
+             cwd=dd, merge=True, extra_env={"PACK_DIR": PACK, "ARTIFACTS_DIR": art})
+    r_.out = r_.out.rstrip("\n")
+    return r_
+
+
+def quality(dd):
+    """The quality files a coding sprint's tree holds."""
+    write(f"{dd}/docs/architecture/code.yaml", "area: code\ndecisions: []\nlint:\n  config: [.lintrc]\n  command: [bash, ops/lint.sh]\n")
+    write(f"{dd}/docs/architecture/tests.yaml", "area: tests\ndecisions: []\n")
+    write(f"{dd}/.alint.yml", "version: 1\n")
+    write(f"{dd}/.lintrc", "rules: none\n")
+
+
+art = f"{FAKE_ROOT}/art-broken"
+write(f"{art}/base/docs/architecture/app.yaml", "version: 2\n")
+g(d, "checkout", "-q", "main")
+quality(d)
+g(d, "add", "-A")
+g(d, "commit", "-qm", "quality files")
+g(d, "checkout", "-q", "-b", "sprint2")
+g(d, "checkout", "-q", good_base, "--", "ops/stop.sh")
+g(d, "reset", "-q")
+r = launch(d, "local", "--no-tailscale")
+if r.rc == 0 and run(["git", "status", "--porcelain", "ops/stop.sh"], cwd=d).out.strip():
+    ok("the sprint's working tree (its deltas, not committed) passes launch local")
+else:
+    fail(f"the working tree: {r.rc} {r.out}")
+r = base_check(d, art)
+if (r.rc != 0 and "the quality files are here" in r.out and "launch base: FAIL: the base is not a working foundation" in r.out
+        and not os.path.exists(f"{art}/pinned-base") and worktrees(d) == 1 and left() == "empty" and records() == 0):
+    ok("the base_check node in a sprint whose base (main) is broken and whose branch works: fails, records no base, leaves nothing")
+else:
+    fail(f"base_check node on a broken base: {r.rc}, worktrees {worktrees(d)}, left {left()}: {r.out}")
+g(d, "checkout", "-q", "--", "ops/stop.sh")
+g(d, "checkout", "-q", "main")
+g(d, "checkout", "-q", good_base, "--", "ops/stop.sh")
+g(d, "commit", "-qam", "main repaired")
+g(d, "checkout", "-q", "-b", "sprint3")
+art = f"{FAKE_ROOT}/art-good"
+write(f"{art}/base/docs/architecture/app.yaml", "version: 2\n")
+main_now = g(d, "rev-parse", "main").strip()
+r = base_check(d, art)
+r2 = provision_request(d, art)
+pinned = read(f"{art}/pinned-base", "").rstrip("\n")
+if (r.rc == 0 and pinned == main_now and "base: ok   A: through this machine's Tailscale address" in r.out
+        and r2.rc == 0 and '"provisioned": false' in r2.out and worktrees(d) == 1 and left() == "empty" and records() == 0):
+    ok("the base_check node on a working base: the launch check (with Tailscale) passes there, the base is recorded; the provision step reads it (nothing to provision)")
+else:
+    fail(f"base_check node on a good base: {r.rc}/{r2.rc}, base {pinned} vs {main_now}: {r.out} | {r2.out}")
+os.remove(f"{d}/.lintrc")
+r = base_check(d, art)
+if r.rc != 0 and "the quality files are missing: .lintrc" in r.out and "pinned base" not in r.out:
+    ok("the base_check node without a quality file: fails before the base is checked")
+else:
+    fail(f"missing quality file: {r.rc} {r.out}")
+g(d, "checkout", "-q", "--", ".lintrc")
+
+# 5. A stale image is never tested; a changed tree gets a key of its own.
+d = mk("stale")
+head = g(d, "rev-parse", "HEAD").strip()
+st = jload(DS)
+st["images"]["sha256:" + "ab" * 32] = {"Id": "sha256:" + "ab" * 32, "RepoTags": ["fake/web:stale"], "Labels": {}, "revision": "1" * 40}
+write(DS, json.dumps(st, indent=1))
+c = jload(f"{d}/compose.yaml")
+c["services"]["web"] = {"image": "fake/web:stale", "ports": ["127.0.0.1::8000"], "restart": "unless-stopped", "x-fake": {"role": "web"}}
+write(f"{d}/compose.yaml", json.dumps(c))
+write(f"{d}/ops/build.sh", '#!/usr/bin/env bash\necho "the image is there already: not built"\n')
+g(d, "commit", "-qam", "a build that skips")
+out = red(d, T1)
+if "the app failed at its start" in out and "the running image was not built from this tree" in out and left() == "empty":
+    ok("an image not built from this tree (a build that skips, an image left from before): the start fails, no test runs on it")
+else:
+    fail(f"stale image: {out}; left {left()}")
+st = jload(DS)
+st["images"].pop("sha256:" + "ab" * 32, None)
+write(DS, json.dumps(st, indent=1))
+d = mk("keyed")
+head = g(d, "rev-parse", "HEAD").strip()
+with open(f"{d}/ops/lib.js", "a") as fh:
+    fh.write("// a mutant's change\n")
+r = run(["python3", "-", G], cwd=d, merge=True, input='''import sys, urllib.request
+sys.path.insert(0, sys.argv[1])
+import serve
+key = serve.tree_key(".")
+with serve.App(serve.spec("app"), strict_stop=True) as a:
+    got = urllib.request.urlopen(a.url + "/__bdd/revision", timeout=5).read().decode()
+    print("key", key, "answered", got, "revision", a.revision)
+''')
+out = r.out.rstrip("\n")
+key = next((l.split()[1] for l in out.split("\n") if l.startswith("key") and len(l.split()) > 1), "")
+if r.rc == 0 and key and key != head and f"answered {key} revision {key}" in out and left() == "empty":
+    ok("a changed tree (a new file not committed): the build gets its own key, not the commit, and the running app answers it")
+else:
+    fail(f"tree key: {r.rc}: {out} (head {head})")
+os.remove(f"{d}/ops/lib.js")
+clean = run(["python3", "-c", 'import sys; sys.path.insert(0, sys.argv[1]); import serve; print(serve.tree_key("."))', G], cwd=d).out.rstrip("\n")
+ok("the tree exactly at its commit: the key is the commit") if clean == head else fail(f"clean key: {clean} != {head}")
+
+# 6. Provisioning asked for when the sprint's architecture adds a resource or a secret name.
+d = mk("deploy")
+with open(f"{d}/docs/architecture/app.yaml", "a") as fh:
+    fh.write('''deploy:
+  provider: vercel
+  project: fake-product
+  resources: [{id: db, integration: neon, plan: free}]
+  secret_names: [DATABASE_URL]
+  build: vercel
+  seed: {endpoint: /__bdd/seed}
+  probes:
+    - {path: /, status: 200, contains: remote-marker}
+''')
+g(d, "commit", "-qam", "deploy target")
+b = g(d, "rev-parse", "HEAD").strip()
+
+
+def delta(base):
+    return run(["python3", f"{G}/launch.py", "deploy-delta", "--base", base], cwd=d).out.rstrip("\n")
+
+
+same = delta(b)
+must(["python3", "-", f"{d}/docs/architecture/app.yaml"], input='''import sys, yaml
+p = sys.argv[1]; doc = yaml.safe_load(open(p))
+doc["deploy"]["resources"].append({"id": "blob", "integration": "vercel-blob", "plan": "free"})
+doc["deploy"]["secret_names"].append("BLOB_READ_WRITE_TOKEN")
+yaml.safe_dump(doc, open(p, "w"), sort_keys=False)
+''')
+more = delta(b)
+if ('"provision": false' in same and '"provision": true' in more and '"added_resources": ["blob"]' in more
+        and '"added_secret_names": ["BLOB_READ_WRITE_TOKEN"]' in more):
+    ok("deploy-delta: nothing to provision on the same target; a new resource and a secret name ask for the provision operation")
+else:
+    fail(f"deploy-delta: {same} | {more}")
+g(d, "checkout", "-q", "--", "docs/architecture/app.yaml")
+must(["python3", "-", f"{d}/docs/architecture/app.yaml"], input='''import sys, yaml
+p = sys.argv[1]; doc = yaml.safe_load(open(p)); del doc["deploy"]["seed"]; yaml.safe_dump(doc, open(p, "w"), sort_keys=False)
+''')
+g(d, "commit", "-qam", "no seed yet")
+b2 = g(d, "rev-parse", "HEAD").strip()
+g(d, "checkout", "-q", "HEAD~1", "--", "docs/architecture/app.yaml")
+seeded = delta(b2)
+if '"provision": true' in seeded and '"added_secret_names": ["BDD_SEED_KEY"]' in seeded:
+    ok("deploy-delta: a seed endpoint added to the target asks for its key (BDD_SEED_KEY)")
+else:
+    fail(f"deploy-delta seed: {seeded}")
+
+if left() == "empty" and records() == 0:
+    ok("at the end: nothing of any check is left, no record")
+else:
+    fail(f"at the end: left {left()}, records {records()}")
+finish()

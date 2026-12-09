@@ -1,0 +1,22 @@
+# fakes/lint-pack.py allow-list: <path> | <rule> | <what> | <reason>. It only shrinks.
+bdd-interview-architecture/bdd-interview-architecture.yaml | bash without set -euo pipefail | asks | pre-existing before the safety step (7 Dec 2026); to be made strict or routed through safe.py
+bdd-interview-architecture/bdd-interview-architecture.yaml | bash without set -euo pipefail | baseline | pre-existing before the safety step (7 Dec 2026); to be made strict or routed through safe.py
+bdd-interview-architecture/bdd-interview-architecture.yaml | bash without set -euo pipefail | catalogue | pre-existing before the safety step (7 Dec 2026); to be made strict or routed through safe.py
+bdd-interview-architecture/bdd-interview-architecture.yaml | bash without set -euo pipefail | keep_catalogue | pre-existing before the safety step (7 Dec 2026); to be made strict or routed through safe.py
+bdd-interview-architecture/bdd-interview-architecture.yaml | bash without set -euo pipefail | merge | pre-existing before the safety step (7 Dec 2026); to be made strict or routed through safe.py
+bdd-interview-architecture/bdd-interview-architecture.yaml | bash without set -euo pipefail | record | pre-existing before the safety step (7 Dec 2026); to be made strict or routed through safe.py
+bdd-mutate/bdd-mutate.yaml | bash without set -euo pipefail | record | pre-existing before the safety step (7 Dec 2026); to be made strict or routed through safe.py
+bdd-mutate/bdd-mutate.yaml | bash without set -euo pipefail | record_none | pre-existing before the safety step (7 Dec 2026); to be made strict or routed through safe.py
+bdd-mutate/bdd-mutate.yaml | bash without set -euo pipefail | result | pre-existing before the safety step (7 Dec 2026); to be made strict or routed through safe.py
+bdd-mutate/bdd-mutate.yaml | bash without set -euo pipefail | run_mutants | pre-existing before the safety step (7 Dec 2026); to be made strict or routed through safe.py
+bdd-interview-feature/bdd-interview-feature.yaml | bash without set -euo pipefail | baseline | pre-existing before the safety step (7 Dec 2026); to be made strict or routed through safe.py
+bdd-interview-feature/bdd-interview-feature.yaml | bash without set -euo pipefail | catalogue | pre-existing before the safety step (7 Dec 2026); to be made strict or routed through safe.py
+bdd-interview-feature/bdd-interview-feature.yaml | bash without set -euo pipefail | merge | pre-existing before the safety step (7 Dec 2026); to be made strict or routed through safe.py
+bdd-interview-feature/bdd-interview-feature.yaml | bash without set -euo pipefail | record | pre-existing before the safety step (7 Dec 2026); to be made strict or routed through safe.py
+bdd-interview-feature/bdd-interview-feature.yaml | bash without set -euo pipefail | reference | pre-existing before the safety step (7 Dec 2026); to be made strict or routed through safe.py
+bdd-interview-feature/bdd-interview-feature.yaml | bash without set -euo pipefail | source_ready | pre-existing before the safety step (7 Dec 2026); to be made strict or routed through safe.py
+bdd-interview-feature/bdd-interview-feature.yaml | bash without set -euo pipefail | source_record | pre-existing before the safety step (7 Dec 2026); to be made strict or routed through safe.py
+bdd-interview-feature/bdd-interview-feature.yaml | bash without set -euo pipefail | source_unmarked | pre-existing before the safety step (7 Dec 2026); to be made strict or routed through safe.py
+bdd-interview-feature/bdd-interview-feature.yaml | bash without set -euo pipefail | sourced | pre-existing before the safety step (7 Dec 2026); to be made strict or routed through safe.py
+bdd-interview-feature/bdd-interview-feature.yaml | until_bash without set -euo pipefail | source | pre-existing before the safety step (7 Dec 2026); to be made strict or routed through safe.py
+bdd-requirements/bdd-requirements.yaml | bash without set -euo pipefail | feature_list | pre-existing before the safety step (7 Dec 2026); to be made strict or routed through safe.py

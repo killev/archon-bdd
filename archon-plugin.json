@@ -4,15 +4,17 @@
   "name": "bdd",
   "description": "From a GitHub issue with a brief to merged, tested code, sprint by sprint: the product split into features with the owner, then for each sprint its architecture and requirements with the architect and the owner, UI tests that fail first and code, each checked by scripts; requirements, architecture, tests and code also by a reviewer of another model provider (with the server's model aliases set).",
   "compatibility": {
-    "archon": ">=0.17.1 <0.18.0"
+    "archon": ">=0.18.0 <0.19.0"
   },
   "document": "README.md",
   "entrypoints": {
     "bdd-requirements": "bdd-requirements/bdd-requirements.yaml",
-    "bdd-requirements-feature": "bdd-requirements-feature/bdd-requirements-feature.yaml",
     "bdd-split": "bdd-split/bdd-split.yaml",
+    "bdd-foundation-requirements": "bdd-foundation-requirements/bdd-foundation-requirements.yaml",
     "bdd-sprint-requirements": "bdd-sprint-requirements/bdd-sprint-requirements.yaml",
-    "bdd-ship": "bdd-ship/bdd-ship.yaml",
+    "bdd-interview-feature": "bdd-interview-feature/bdd-interview-feature.yaml",
+    "bdd-foundation-ship": "bdd-foundation-ship/bdd-foundation-ship.yaml",
+    "bdd-sprint-ship": "bdd-sprint-ship/bdd-sprint-ship.yaml",
     "bdd-validate": "bdd-validate/bdd-validate.yaml"
   }
 }

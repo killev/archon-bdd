@@ -14,7 +14,7 @@ description: |
   resumed run starts the round again: this step then discards what its failed attempt left
   in tests/ and runs again.
 
-  Use when: archon-deliver includes it with its `mutate` input (bdd-ship passes it).
+  Use when: bdd-deliver includes it in a feature sprint, with its `mutate` input (bdd-sprint-ship passes it).
   NOT for: running by hand.
 
 model: ['@bdd-writer', large]
@@ -36,30 +36,40 @@ nodes:
   # artifacts) is discarded: the step runs again.
   - id: needed
     bash: |
-      set -e
+      exec 3>&1 1>&2
+      set -euo pipefail
       python3 $PACK_DIR/.shared/gates/mutate.py restore >&2
-      h="${INPUTS_HEADING}"
+      h="${INPUTS_HEADING:-}"
       d="$ARTIFACTS_DIR/mutants"
       run=true; why="the code passes its tests: the mutation step runs under '## $h'"
       if [ -z "$h" ]; then
         run=false; why="no mutation step was asked for (no heading)"
-      elif git show HEAD:tests/mutations.md 2>/dev/null | grep -qxF "## $h"; then
+      elif git show HEAD:tests/mutations.md 2>/dev/null | grep -xF "## $h" >/dev/null; then  # no -q: with pipefail an early exit fails the pipe
         run=false; why="the committed tests/mutations.md has '## $h': the step ran in this sprint"
       else
         if [ -f "$d/results.first.json" ]; then
           echo "an earlier attempt of the mutation step in this run failed: what it left in tests/ is discarded" >&2
           git checkout -- tests 2>/dev/null || true
+          # git deletes only files it does not track, under tests/ of this checkout (allow-listed)
           git clean -fdq -- tests
         fi
         if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
           run=false; why="the checkout has changes not committed: the step needs the committed code"
+        else
+          # Before a model writes a mutant: a sprint with no browser-checked example, or whose
+          # tests do not pass on the committed code (the baseline), is a skip with its reason.
+          r="$(python3 $PACK_DIR/.shared/gates/mutate.py ready | tail -1)"
+          run="$(printf '%s' "$r" | python3 -c 'import json, sys; print("true" if json.load(sys.stdin)["run"] else "false")')"
+          why="$(printf '%s' "$r" | python3 -c 'import json, sys; print(json.load(sys.stdin)["why"])')"
         fi
       fi
       default="$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || echo origin/main)"
       base="$(git merge-base HEAD "$default" 2>/dev/null || git rev-list --max-parents=0 HEAD | tail -1)"
-      if [ "$run" = true ]; then rm -rf "$d"; mkdir -p "$d"; fi
+      if [ "$run" = true ]; then
+        python3 $PACK_DIR/.shared/gates/safe.py remove "$d" >&2; mkdir -p "$d"
+      fi
       python3 -c 'import json, sys; print(json.dumps({"run": sys.argv[1] == "true", "why": sys.argv[2], "dir": sys.argv[3], "base": sys.argv[4]}))' \
-        "$run" "$why" "$d" "$base"
+        "$run" "$why" "$d" "$base" >&3
     output_format:
       type: object
       properties:
@@ -115,6 +125,7 @@ nodes:
     depends_on: [needed, write_mutants]
     when: "$needed.output.run == true"
     bash: |
+      exec 3>&1 1>&2
       set -e
       d=$needed.output.dir
       python3 $PACK_DIR/.shared/gates/mutate.py patches "$d" >&2
@@ -124,7 +135,7 @@ nodes:
       # What the tests let through before anyone strengthened them, for the record.
       [ -f "$d/results.json" ] || echo '{}' > "$d/results.json"
       cp "$d/results.json" "$d/results.first.json"
-      python3 - "$d/results.json" <<'PY'
+      python3 - "$d/results.json" <<'PY' >&3
       import json, sys
       r = json.load(open(sys.argv[1]))
       n = lambda v: sum(x["verdict"] == v for x in r.values())  # noqa: E731
@@ -197,12 +208,20 @@ nodes:
       set -e
       h="${INPUTS_HEADING}"
       d=$needed.output.dir
+      # Run again after its commit (a push that failed): the record is not written twice; the
+      # commit is pushed, and that is all.
+      if [ "$(git log -1 --format=%s)" = "tests: the mutation step ($h)" ]; then
+        python3 "$PACK_DIR/.shared/gates/publish.py" push >&2
+        git rev-parse --short HEAD
+        exit 0
+      fi
       python3 $PACK_DIR/.shared/gates/mutate.py restore >&2
       outside="$(git status --porcelain --untracked-files=no | grep -v ' tests/' || true)"
       if [ -n "$outside" ]; then
         echo "the test writer changed files outside tests/: $outside" >&2
         exit 1
       fi
+      # The record is the step's even in a sprint with no tests/ (every promise held by review).
       mkdir -p tests
       [ -f tests/mutations.md ] || printf '# Mutation step\n' > tests/mutations.md
       python3 - "$d/results.first.json" "$d/results.json" "$h" <<'PY'
@@ -229,7 +248,8 @@ nodes:
       PY
       python3 $PACK_DIR/.shared/gates/tests.py static >&2
       git add -A -- tests
-      git commit -q -m "tests: the mutation step ($h)" -m "Realistic mistakes put into the code; the tests strengthened against those they let through (tests/mutations.md)."
+      python3 "$PACK_DIR/.shared/gates/publish.py" commit --staged \
+        -m "tests: the mutation step ($h)" -m "Realistic mistakes put into the code; the tests strengthened against those they let through (tests/mutations.md)." >&2
       git rev-parse --short HEAD
 
   # Nothing survived: the record says so, committed, so the step runs once.
@@ -240,7 +260,11 @@ nodes:
       set -e
       h="${INPUTS_HEADING}"
       d=$needed.output.dir
+      # The record is the step's even in a sprint with no tests/ (every promise held by review).
+      mkdir -p tests
       [ -f tests/mutations.md ] || printf '# Mutation step\n' > tests/mutations.md
+      # Appended once: a run again (after a failed push) finds its heading there already.
+      if ! grep -xF "## $h" tests/mutations.md >/dev/null; then
       python3 - "$d/results.json" "$h" >> tests/mutations.md <<'PY'
       import json, sys
       r = json.load(open(sys.argv[1]))
@@ -252,8 +276,10 @@ nodes:
             f"{n('not run')} not run (over the step's limits), {len(r) - n('killed') - n('not reached') - n('not run')} "
             f"not judged, of {len(r)}")
       PY
-      git add -- tests/mutations.md
-      git commit -q -m "tests: the mutation step ($h)" -m "Realistic mistakes put into the code; the tests caught every one (tests/mutations.md)."
+      fi
+      python3 "$PACK_DIR/.shared/gates/publish.py" commit \
+        -m "tests: the mutation step ($h)" -m "Realistic mistakes put into the code; the tests caught every one (tests/mutations.md)." \
+        -- tests/mutations.md >&2
       git rev-parse --short HEAD
 
   # The step's result: only when nothing failed (a failed stage, test writer or record skips
@@ -264,15 +290,16 @@ nodes:
     depends_on: [needed, run_mutants, harden, record, record_none]
     trigger_rule: none_failed_min_one_success
     bash: |
+      exec 3>&1 1>&2
       run=$needed.output.run
       why=$needed.output.why
       d=$needed.output.dir
       hardened=$harden.output
       if [ "$run" != "true" ]; then
-        python3 -c 'import json, sys; print(json.dumps({"ran": False, "summary": sys.argv[1], "code_fails": []}))' "$why"
+        python3 -c 'import json, sys; print(json.dumps({"ran": False, "summary": sys.argv[1], "code_fails": []}))' "$why" >&3
         exit 0
       fi
-      python3 - "$d/results.first.json" "$hardened" <<'PY'
+      python3 - "$d/results.first.json" "$hardened" <<'PY' >&3
       import json, sys
       try:
           r = json.load(open(sys.argv[1]))

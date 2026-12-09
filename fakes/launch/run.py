@@ -1,0 +1,473 @@
+"""The launch check (launch.py) and the version 2 app (serve.App), inside fakes/run's wall, against
+stand-ins for Docker and Tailscale (fakes/lib/docker-shim.py, tailscale-shim.py): the products are
+folders in $FAKE_ROOT, their "containers" processes the shim starts, its world a JSON file."""
+import json
+import os
+import re
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, os.path.join(os.environ["FAKES"], "lib"))
+from fake import *  # noqa: E402,F403
+
+DS = f"{FAKE_ROOT}/docker-state.json"
+TS = f"{FAKE_ROOT}/tailscale-state.json"
+REC = f"{FAKE_ROOT}/projects"
+for name, shim, state in (("docker", "docker-shim.py", DS), ("tailscale", "tailscale-shim.py", TS)):
+    write(f"{FAKE_ROOT}/bin/{name}", f'''#!/usr/bin/python3
+import os, sys
+os.execv("/usr/bin/python3", ["/usr/bin/python3", {os.path.join(FAKES, "lib", shim)!r}, "--state", {state!r}, *sys.argv[1:]])
+''', mode=0o755)
+os.environ["PATH"] = f"{FAKE_ROOT}/bin:{os.environ['PATH']}"
+os.environ["GIT_CONFIG_GLOBAL"] = f"{FAKE_ROOT}/gitconfig"
+write(os.environ["GIT_CONFIG_GLOBAL"], "[user]\n\tname = fake\n\temail = fake@example.invalid\n[init]\n\tdefaultBranch = main\n")
+
+
+def left():
+    """What the shim still holds of the gates' projects (bdd-*), "empty" when nothing."""
+    try:
+        st = jload(DS)
+    except OSError:
+        return "empty"
+    out = {}
+    for kind in ("containers", "networks", "volumes", "images"):
+        for k, o in st.get(kind, {}).items():
+            lab = o.get("labels") or o.get("Labels") or {}
+            if lab.get("com.docker.compose.project", "").startswith(("bdd-gate", "bdd-launch")):
+                out.setdefault(kind, []).append(o.get("Name") or k[:12])
+    return json.dumps(out, sort_keys=True) if out else "empty"
+
+
+def records():
+    try:
+        return sum(1 for f in os.listdir(REC) if f.endswith(".json"))
+    except OSError:
+        return 0
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+        return True
+    except Exception:
+        return False
+
+
+def ts_left():
+    st = jload(TS)
+    fg = [f["port"] for f in (st.get("foreground") or {}).values() if alive(f.get("pid"))]
+    return f"{' '.join(sorted(st['mappings']) + sorted(fg)) or 'none'} {'reset' if st.get('reset_called') else ''}"
+
+
+# A foreign mapping that is no run's: it must survive every check.
+must(["tailscale", "serve", "--bg", "--yes", "--http=39999", "http://127.0.0.1:1"])
+
+APP = '''version: 2
+app:
+  cwd: .
+  compose: compose.yaml
+  services: [web, db]
+  web: {service: web, container_port: 8000}
+  build: [bash, ops/build.sh]
+  start: [bash, ops/start.sh]
+  stop: [bash, ops/stop.sh]
+  reset: [bash, ops/reset.sh]
+  dirty: [bash, ops/dirty.sh]
+  fingerprint: [bash, ops/fingerprint.sh]
+  ready: {path: /__bdd/ready, timeout_seconds: 20}
+  revision: /__bdd/revision
+  probes:
+    - {path: /, status: 200, contains: fake-framework-marker}
+    - {path: /admin, status: 200, contains: fake-admin-marker}
+    - {path: /__bdd/ready, status: 200, contains: '"database":"ok"', needs: [db]}
+'''
+COMPOSE = '''{"services": {
+   "web": {"build": {"context": ".", "args": ["BDD_REVISION"]}, "ports": ["127.0.0.1::8000"], "restart": "unless-stopped", "x-fake": {"role": "web"}},
+   "db": {"image": "fake/db", "volumes": ["data:/data"], "restart": "unless-stopped", "healthcheck": {"test": ["CMD", "true"]}, "x-fake": {"role": "db"}}},
+ "volumes": {"data": {}}}
+'''
+COMPOSE_CMD = 'docker compose -p "$NAME" -f compose.yaml -f "$BDD_COMPOSE_OVERRIDE"'
+
+
+def mk(name):
+    """A product: a web service and a db with a volume, started by ops/ scripts through Compose."""
+    d = f"{FAKE_ROOT}/p/{name}"
+    write(f"{d}/docs/architecture/app.yaml", APP)
+    write(f"{d}/compose.yaml", COMPOSE)
+    write(f"{d}/ops/build.sh", f"#!/usr/bin/env bash\n{COMPOSE_CMD} build\n")
+    write(f"{d}/ops/start.sh", f"#!/usr/bin/env bash\n{COMPOSE_CMD} up -d\n")
+    write(f"{d}/ops/stop.sh", f"#!/usr/bin/env bash\n{COMPOSE_CMD} down -v\n")
+    for c in ("reset", "dirty", "fingerprint"):
+        write(f"{d}/ops/{c}.sh", f"#!/usr/bin/env bash\n{COMPOSE_CMD} exec -T db {c}\n")
+    must(["git", "init", "-q"], cwd=d)
+    must(["git", "add", "-A"], cwd=d)
+    must(["git", "commit", "-qm", f"product {name}"], cwd=d)
+    return d
+
+
+def jset(d, statement):
+    """Change a product's Compose file: a Python statement on `c`."""
+    c = jload(f"{d}/compose.yaml")
+    exec(statement, {"c": c})
+    write(f"{d}/compose.yaml", json.dumps(c))
+
+
+def launch(d, *args):
+    r_ = run(["python3", f"{G}/launch.py", "local", *args], cwd=d, merge=True)
+    r_.out = r_.out.rstrip("\n")
+    return r_
+
+
+def calls():
+    return jload(DS)["calls"]
+
+
+# 1. A good product passes every step; afterwards nothing of it is left anywhere.
+d = mk("good")
+r = launch(d)
+missing = "".join(f" [{w}]" for w in (
+    "ok   form: app.yaml version 2, complete", "ok   A: start, detached", "ok   A: revision",
+    "ok   A: probe /", "ok   A: probe /admin", "ok   A: probe /__bdd/ready needs db",
+    "ok   A: reset (fingerprint", "ok   B: dirty on B leaves A as it was", "ok   A: through this machine's Tailscale address",
+    "ok   B: stopped by its stop", "ok   A: stopped by its stop", "launch local: pass") if w not in r.out)
+if not missing and r.rc == 0 and left() == "empty" and records() == 0 and ts_left() == "39999 ":
+    ok("a good product: every step passes; no container, network, volume or image left; records released; only the foreign Tailscale mapping left")
+else:
+    fail(f"the good product: exit {r.rc}, missing{missing}, left {left()}, records {records()}, tailscale {ts_left()}: {r.out}")
+images_built = sum(1 for c in calls() if c[:2] == ["image", "rm"])
+if images_built >= 2:
+    ok(f"the images built for A and B were removed by their label ({images_built} image rm)")
+else:
+    fail(f"images removed: {images_built}")
+
+# 2. serve.App with version 2 (what the test gates use): build, detached start, the port Docker
+#    chose, reset; afterwards its project is removed by label, images too.
+r = run(["python3", "-", G], cwd=d, merge=True, input='''import sys, urllib.request
+sys.path.insert(0, sys.argv[1])
+import serve
+with serve.App(serve.spec("app"), strict_stop=True) as a:
+    body = urllib.request.urlopen(a.url + "/", timeout=5).read().decode()
+    assert "fake-framework-marker" in body, body
+    a.reset()
+    print("served", a.url, a.name)
+print("stopped")
+''')
+out = r.out.rstrip("\n")
+if r.rc == 0 and re.search(r"^served http://127\.0\.0\.1:[0-9]* bdd-gate-", out, re.M) and left() == "empty" and records() == 0:
+    ok("serve.App (version 2): builds, starts detached, serves on the port Docker chose, resets, and leaves nothing")
+else:
+    fail(f"serve.App v2: exit {r.rc}, left {left()}, records {records()}: {out}")
+
+
+# 3-12. Each misbehaviour fails the check at its step, and the cleanup still leaves nothing.
+def expect_fail(name, stepw, what):
+    r_ = launch(d)
+    lines = r_.out.split("\n")
+    at_step = [l for l in lines if f"FAIL {stepw}" in l]
+    if (r_.rc == 1 and any(what in l for l in at_step) and f"launch local: FAIL at {stepw}" in lines[-1]
+            and left() == "empty" and records() == 0 and ts_left() == "39999 "):
+        ok(f"{name}: fails at '{stepw}' ({what}), and nothing is left")
+    else:
+        fail(f"{name}: exit {r_.rc}, left {left()}, records {records()}, tailscale {ts_left()}: {r_.out}")
+
+
+d = mk("bogus")
+jset(d, 'c["services"]["web"]["x-fake"]["bogus"] = True')
+expect_fail("a bogus 200 (the page without its marker)", "A: probe /:", "does not contain 'fake-framework-marker'")
+d = mk("needless")
+jset(d, 'c["services"]["web"]["x-fake"]["ignore_db"] = True')
+expect_fail("a probe that does not need the service it names", "A: probe /__bdd/ready needs db", "still passes while db is stopped")
+d = mk("noreset")
+write(f"{d}/ops/reset.sh", '#!/usr/bin/env bash\necho "reset: nothing to do"\n')
+expect_fail("an ineffective reset", "A: reset", "does not put the data back")
+d = mk("nodirty")
+write(f"{d}/ops/dirty.sh", "#!/usr/bin/env bash\ntrue\n")
+expect_fail("a dirty that changes nothing", "A: reset", "dirty changed nothing")
+d = mk("unhealthy")
+jset(d, 'c["services"]["db"]["x-fake"]["health"] = "unhealthy"')
+expect_fail("an unhealthy service", "A: every service runs", "service db: unhealthy, not healthy")
+d = mk("fixedport")
+jset(d, 'c["services"]["web"]["ports"] = ["127.0.0.1:18080:8000"]')
+expect_fail("a fixed host port (two copies would collide)", "A: every service runs", "asks for host port 18080")
+d = mk("everyaddr")
+jset(d, 'c["services"]["web"]["ports"] = ["::8000"]')
+expect_fail("the web port on every address", "A: ready", "not on 127.0.0.1 only")
+d = mk("dbport")
+jset(d, 'c["services"]["db"]["ports"] = ["127.0.0.1::5432"]')
+expect_fail("a second published port", "A: every service runs", "service db publishes 5432/tcp on the host")
+d = mk("unclean")
+write(f"{d}/ops/stop.sh", f"#!/usr/bin/env bash\n{COMPOSE_CMD} down\n")
+expect_fail("an unclean stop (its volume left)", "B: stopped by its stop", "the stop left {'volume'")
+d = mk("wrongrev")
+jset(d, 'c["services"]["web"]["x-fake"]["wrong_revision"] = True')
+expect_fail("a revision that is not the commit", "A: revision", "not the commit")
+d = mk("badstart")
+write(f"{d}/ops/start.sh", f"#!/usr/bin/env bash\n{COMPOSE_CMD} up -d\nexit 3\n")
+expect_fail("a start that fails after its first container", "A: start, detached", "failed (exit 3)")
+d = mk("badbuild")
+write(f"{d}/ops/build.sh", "#!/usr/bin/env bash\necho broken >&2\nexit 2\n")
+expect_fail("a failed build", "A: build", "failed (exit 2)")
+d = mk("norestart")
+jset(d, 'del c["services"]["db"]["restart"]')
+expect_fail("a service that does not restart unless stopped (D2)", "A: every service runs", "service db does not restart unless stopped")
+d = mk("othercompose")
+shutil.copyfile(f"{d}/compose.yaml", f"{d}/other.yaml")
+write(f"{d}/ops/start.sh", '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f other.yaml -f "$BDD_COMPOSE_OVERRIDE" up -d\n')
+expect_fail("services started from another Compose file than app.compose", "A: every service runs", "was started from")
+d = mk("nooverride")
+write(f"{d}/ops/start.sh", '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f compose.yaml up -d\n')
+expect_fail("services started without the gates' override (no mutation switch could reach them)", "A: every service runs", "not started with the gates' override")
+d = mk("twolines")
+write(f"{d}/ops/fingerprint.sh", f"#!/usr/bin/env bash\n{COMPOSE_CMD} exec -T db fingerprint\necho second\n")
+expect_fail("a fingerprint of two lines", "A: reset", "must print one line")
+d = mk("oldimage")
+write(f"{d}/ops/build.sh", "#!/usr/bin/env bash\ntrue\n")
+expect_fail("an image not built from this tree (no build: the revision built in is not the commit)", "A: revision", "not the commit")
+
+# 13. A version 1 app.yaml: the launch check and the foundation's form refuse it.
+d = mk("v1")
+write(f"{d}/docs/architecture/app.yaml", 'app:\n  start: "python3 -m http.server $PORT"\n  ready: /\n')
+r = launch(d)
+r2 = run(["python3", f"{G}/launch.py", "form"], cwd=d, merge=True)
+r3 = run(["python3", f"{G}/launch.py", "form", "--kind", "coding"], cwd=d, merge=True)
+if (r.rc == 1 and "needs version 2" in r.out and r2.rc == 1 and "a foundation writes version 2" in r2.out
+        and r3.rc == 0 and len(calls()) > 0):
+    ok("a version 1 app.yaml: refused by launch local and by the foundation's form; accepted as a coding sprint's")
+else:
+    fail(f"version 1: {r.rc}/{r2.rc}/{r3.rc}: {r.out} | {r2.out.rstrip()} | {r3.out.rstrip()}")
+
+# 14. A cancel (SIGTERM) after the first container started: the check stops, cleans up, leaves nothing.
+d = mk("cancel")
+write(f"{d}/ops/start.sh", f"#!/usr/bin/env bash\necho $$ > start.pid\n{COMPOSE_CMD} up -d\nsleep 30\n")
+
+
+def started_container():
+    st = jload(DS)
+    return sum(1 for c in st["containers"].values()
+               if c["labels"]["com.docker.compose.project"].startswith("bdd-launch") and c["state"] == "running")
+
+
+def background(out_file):
+    with open(out_file, "w") as fh:
+        return subprocess.Popen(["python3", f"{G}/launch.py", "local"], cwd=d, stdout=fh, stderr=subprocess.STDOUT)
+
+
+def status(p):
+    """The exit status as a shell's `wait` reports it (128 + the signal when killed by one)."""
+    return p.returncode if p.returncode >= 0 else 128 - p.returncode
+
+
+def wait_started():
+    for _ in range(100):
+        if started_container() > 0:
+            break
+        time.sleep(0.2)
+
+
+lp = background(f"{FAKE_ROOT}/cancel.out")
+wait_started()
+lp.send_signal(signal.SIGTERM)
+lp.wait()
+rc = status(lp)
+if rc == 143 and left() == "empty" and records() == 0 and "launch local: FAIL at stopped" in read(f"{FAKE_ROOT}/cancel.out"):
+    ok("a cancel after the first container started: the check stops its start, runs the stop, removes the project by label")
+else:
+    fail(f"the cancel: exit {rc}, left {left()}, records {records()}: {read(f'{FAKE_ROOT}/cancel.out').rstrip()}")
+
+# 15. A kill (SIGKILL: no cleanup) after the first container started: the record stays; the
+#     janitor finds its owner gone and removes exactly that project.
+lp = background(f"{FAKE_ROOT}/kill.out")
+wait_started()
+lp.send_signal(signal.SIGKILL)
+lp.wait()
+sp = read(f"{d}/start.pid", "").strip()
+
+
+def worker_alive():
+    return "yes" if sp and alive(int(sp)) else "no"
+
+
+before, nrec, wbefore = left(), records(), worker_alive()
+r = run(["python3", f"{G}/launch.py", "janitor"], merge=True)
+if (before != "empty" and nrec == 1 and wbefore == "yes" and r.rc == 0 and "is gone): removed" in r.out
+        and worker_alive() == "no" and left() == "empty" and records() == 0):
+    ok("a killed check leaves its record and its start still running; the janitor ends that recorded command, then removes exactly its project")
+else:
+    fail(f"the janitor after a kill: before {before} ({nrec} records), exit {r.rc}, left {left()}, records {records()}: {r.out.rstrip()}")
+
+# 16. The janitor and process identity: a record whose process number was reused (same number,
+#     another start time) is reclaimed; one whose owner lives is left; a copy no record names
+#     (bdd-live-*) is never touched.
+d = mk("janitor")
+for project in ("bdd-gate-00000000aa", "bdd-gate-00000000bb", "bdd-gate-00000000cc", "bdd-live-owner-repo-12345678"):
+    must(["docker", "compose", "-p", project, "-f", "compose.yaml", "up", "-d"], cwd=d)
+os.makedirs(REC, exist_ok=True)
+must(["python3", "-", REC, str(os.getpid()), G], input='''import json, os, sys
+rec, pid = sys.argv[1], int(sys.argv[2])
+sys.path.insert(0, sys.argv[3])
+import projects
+start = projects.process_start(pid)
+assert start, "no start time for a living process"
+here = "fake-daemon-id@unix:///fake/docker.sock"
+json.dump({"project": "bdd-gate-00000000aa", "kind": "gate", "pid": pid, "pid_start": "1.000000", "daemon": here}, open(os.path.join(rec, "bdd-gate-00000000aa.json"), "w"))
+json.dump({"project": "bdd-gate-00000000bb", "kind": "gate", "pid": pid, "pid_start": start, "daemon": here}, open(os.path.join(rec, "bdd-gate-00000000bb.json"), "w"))
+json.dump({"project": "bdd-gate-00000000cc", "kind": "gate", "pid": 2147483, "pid_start": "1.0", "daemon": "other@unix:///x"}, open(os.path.join(rec, "bdd-gate-00000000cc.json"), "w"))
+''')
+r = run(["python3", f"{G}/launch.py", "janitor"], merge=True)
+
+
+def containers_of(project):
+    return sum(1 for c in jload(DS)["containers"].values() if c["labels"]["com.docker.compose.project"] == project)
+
+
+live, bb = containers_of("bdd-live-owner-repo-12345678"), containers_of("bdd-gate-00000000bb")
+aa, cc = containers_of("bdd-gate-00000000aa"), containers_of("bdd-gate-00000000cc")
+if (r.rc == 1 and aa == 0 and not os.path.isfile(f"{REC}/bdd-gate-00000000aa.json") and bb == 2 and os.path.isfile(f"{REC}/bdd-gate-00000000bb.json")
+        and live == 2 and cc == 2 and os.path.isfile(f"{REC}/bdd-gate-00000000cc.json")
+        and "bdd-gate-00000000cc: recorded on another Docker daemon" in r.out):
+    ok("the janitor: a reused process number is a gone owner (reclaimed); a living owner's project, a record of another daemon and an unrecorded bdd-live copy are untouched")
+else:
+    fail(f"the janitor: exit {r.rc}, aa {aa}, bb {bb}, live {live}: {r.out.rstrip()}")
+for f in ("bdd-gate-00000000bb.json", "bdd-gate-00000000cc.json"):
+    try:
+        os.remove(f"{REC}/{f}")
+    except FileNotFoundError:
+        pass
+must(["docker", "compose", "-p", "bdd-live-owner-repo-12345678", "-f", "compose.yaml", "down", "-v"], cwd=d)
+run(["python3", "-c", 'import sys; sys.path.insert(0, sys.argv[1]); import projects; d = projects.Docker(); '
+     'print(d.purge("bdd-gate-00000000bb"), d.purge("bdd-gate-00000000cc")); d.close()', G])
+
+# 17. A Tailscale mapping on the port the check would use: never taken over, never reset.
+ok("the foreign Tailscale mapping is still there; no reset was ever asked") if ts_left() == "39999 " else fail(f"tailscale: {ts_left()}")
+
+# 18. launch.py remote: the deployment answers the commit and its probes, at the recorded address.
+d = mk("remote")
+sha = must(["git", "rev-parse", "HEAD"], cwd=d).strip()
+with open(f"{d}/docs/architecture/app.yaml", "a") as fh:
+    fh.write('''deploy:
+  provider: vercel
+  project: fake-product
+  resources: [{id: db, integration: neon, plan: free}]
+  secret_names: [DATABASE_URL]
+  build: vercel
+  seed: {endpoint: /__bdd/seed}
+  files: [vercel.json]
+  probes:
+    - {path: /, status: 200, contains: remote-marker}
+''')
+write(f"{d}/site/index.html", "<html>remote-marker</html>\n")
+write(f"{d}/site/__bdd/revision", sha + "\n")
+s = socket.socket()
+s.bind(("127.0.0.1", 0))
+port = s.getsockname()[1]
+s.close()
+hp = subprocess.Popen(["python3", "-m", "http.server", str(port), "--bind", "127.0.0.1", "--directory", f"{d}/site"],
+                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+for _ in range(50):
+    try:
+        socket.create_connection(("127.0.0.1", port), 1).close()
+        break
+    except OSError:
+        time.sleep(0.1)
+write(f"{d}/docs/deploy.json", f'{{"url": "http://127.0.0.1:{port}"}}\n')
+
+
+def remote(*args):
+    r_ = run(["python3", f"{G}/launch.py", "remote", *args], cwd=d, merge=True)
+    r_.out = r_.out.rstrip("\n")
+    return r_
+
+
+r = remote(sha)
+r2 = remote("0" * 39 + "7")
+write(f"{d}/site/index.html", "<html>gone</html>\n")
+r3 = remote(sha)
+r4 = remote(sha, "--url", "http://user:pw@example.com")
+hp.terminate()
+hp.wait()
+if (r.rc == 0 and "launch remote: pass" in r.out and r2.rc == 1 and "FAIL revision" in r2.out
+        and r3.rc == 1 and "FAIL probe /" in r3.out and r4.rc == 1 and "not an https address" in r4.out):
+    ok("launch remote: the right commit and probes pass; another commit, a failed probe and an address with credentials fail")
+else:
+    fail(f"launch remote: {r.rc}/{r2.rc}/{r3.rc}/{r4.rc}: {r.out} | {r2.out} | {r3.out} | {r4.out}")
+
+# 19. validate.sh foundation, end to end: the architecture commit, then the implementation; the
+#     frozen set recorded with the ops files allowed, then sealed. And the same tree with a
+#     feature file fails the foundation's history.
+if shutil.which("alint"):
+    d = f"{FAKE_ROOT}/p/foundation"
+    os.makedirs(d)
+    must(["git", "init", "-q"], cwd=d)
+    write(f"{d}/README.md", "# product\n")
+    must(["git", "add", "-A"], cwd=d)
+    must(["git", "commit", "-qm", "base"], cwd=d)
+    base = must(["git", "rev-parse", "HEAD"], cwd=d).strip()
+    src = mk("foundation-src")
+    os.makedirs(f"{d}/docs/architecture")
+    shutil.copy(f"{src}/docs/architecture/app.yaml", f"{d}/docs/architecture/")
+    write(f"{d}/docs/architecture/code.yaml", "area: code\ndecisions: []\nlint:\n  config: [.lintrc]\n  command: [bash, ops/lint.sh]\n")
+    write(f"{d}/docs/architecture/tests.yaml", '''area: tests
+decisions: []
+environment: "The app starts from app.yaml with the seeded data."
+budget: {suite_seconds: 110, test_seconds: 30}
+costs: {default: 1.5}
+''')
+    write(f"{d}/.alint.yml", '''version: 1
+rules:
+  - id: readme-exists
+    kind: file_exists
+    level: error
+    message: "the README is missing"
+    paths: README.md
+    root_only: true
+''')
+    write(f"{d}/.lintrc", "rules: none\n")
+    write(f"{d}/docs/foundation.json", '{"version": 1}\n')
+    must(["python3", f"{G}/frozen.py", "record", "--allow", "ops/", "--allow", "compose.yaml"], cwd=d)
+    must(["git", "add", "-A"], cwd=d)
+    must(["git", "commit", "-qm", "architecture"], cwd=d)
+    shutil.copytree(f"{src}/ops", f"{d}/ops")
+    shutil.copy(f"{src}/compose.yaml", f"{d}/")
+    write(f"{d}/ops/lint.sh", "#!/usr/bin/env bash\necho linted\n")
+    must(["git", "add", "-A"], cwd=d)
+    must(["git", "commit", "-qm", "implementation"], cwd=d)
+
+    def validate(*args):
+        r_ = run(["bash", f"{G}/validate.sh", *args], cwd=d, merge=True)
+        r_.out = r_.out.rstrip("\n")
+        return r_
+
+    r = validate("foundation", "--base", base, "--allow", "ops/", "--allow", "compose.yaml")
+    must(["python3", f"{G}/frozen.py", "record"], cwd=d)
+    must(["git", "add", "-A"], cwd=d)
+    must(["git", "commit", "-qm", "seal"], cwd=d)
+    r2 = validate("foundation", "--base", base)
+    if (r.rc == 0 and "launch local: pass" in r.out and "foundation history: the architecture at" in r.out
+            and "allowed path(s) differ" in r.out and r2.rc == 0 and "== all gates pass" in r2.out):
+        ok("validate.sh foundation: architecture, form, alint, lint, history, launch check, frozen set (ops allowed before the seal, sealed after)")
+    else:
+        fail(f"validate.sh foundation: {r.rc}/{r2.rc}: {r.out}\n---\n{r2.out}")
+    write(f"{d}/docs/requirements/search.yaml", "rules: []\n")
+    must(["git", "add", "-A"], cwd=d)
+    must(["git", "commit", "-qm", "a feature"], cwd=d)
+    r = validate("foundation", "--base", base)
+    if r.rc == 1 and "writes a feature requirement (docs/requirements/search.yaml)" in r.out and "== a gate fails" in r.out:
+        ok("validate.sh foundation fails a tree with a feature requirement (the foundation's history)")
+    else:
+        fail(f"validate.sh foundation with a feature: exit {r.rc}: {r.out}")
+    r = validate("foundation", "--allow", "x", "requirements")
+    if r.rc == 2 and "one mode only" in r.out:
+        ok("validate.sh takes one mode, bound to the kind the caller names")
+    else:
+        fail(f"validate.sh modes: {r.rc} {r.out}")
+else:
+    fail("alint is not installed: validate.sh foundation was not run")
+if left() == "empty" and records() == 0:
+    ok("at the end: nothing of any check is left, no record")
+else:
+    fail(f"at the end: left {left()}, records {records()}")
+finish()

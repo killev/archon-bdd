@@ -1,19 +1,24 @@
 name: bdd-split
 description: |
   The bdd package's router: files only the next sprint of a product, never all of them. A
-  script reads the product ticket (the product split into features) and the default branch.
-  While the default branch lacks the quality files (the architecture, .alint.yml, the
-  linter's configuration, how the app starts), the next sprint is the foundation, with the
-  first feature only; after it, up to three features in the order of the feature list whose
-  dependencies are delivered or come earlier in the same sprint
-  ($PACK_DIR/.shared/gates/sprint.py, by script alone). The sprint issue carries the product's
-  files the default branch lacks (for the foundation); its marker names its features. It is
-  linked as part of the product, and its run-ended binding starts bdd-sprint-requirements on
-  it, which gathers the sprint's architecture and requirements, then bdd-ship builds it. With
-  no feature left the product ticket is closed. A sprint still open fails the run, saying why
-  on the product ticket. Ends `filed` or `complete`.
+  script reads the product ticket (the product split into features) and the default branch
+  as it is on the remote now ($PACK_DIR/.shared/gates/sprint.py, by script alone). Two kinds
+  of sprint: while the default branch lacks docs/foundation.json, the next sprint is the
+  foundation, a sprint with no feature (the architecture, and the running, deployed
+  skeleton every feature is built on; bdd-foundation-ship builds it); after it, a coding sprint of
+  up to three features in the order of the feature list whose dependencies are delivered or
+  come earlier in the same sprint (bdd-sprint-ship builds it). The first feature is the first page
+  a visitor sees working, built on the foundation. The sprint issue carries the product's
+  files the default branch lacks; its marker names its kind and features. It is linked as
+  part of the product, and its run-ended binding starts the requirements workflow of its kind
+  on it: bdd-foundation-requirements for the foundation, bdd-sprint-requirements for a
+  feature sprint. With no feature left the product
+  ticket is closed. A sprint still open fails the run, saying why on the product ticket; one
+  this router filed only in part (a run stopped half way) is finished instead. Ends
+  `foundation` or `sprint` (the kind of sprint it filed: the chain forks here) or `complete`.
 
-  Use when: bdd-requirements ends `ready`, or bdd-ship ends `merged` (run-ended bindings).
+  Use when: bdd-requirements ends `ready`, or bdd-sprint-ship or bdd-foundation-ship ends `merged`
+  (run-ended bindings).
   NOT for: running by hand on a product whose sprint is open.
 
 inputs:
@@ -41,19 +46,21 @@ nodes:
         title: { type: string }
         product: { type: string }
         sprint: { type: string }
-      required: [number, url, title, product, sprint]
+        partial: { type: [integer, "null"] }
+      required: [number, url, title, product, sprint, partial]
 
   # Which sprint is next, read from the product ticket and the default branch as it is now
   # on the remote (a sprint merged a moment ago is there; this run writes nothing here).
   - id: choose
     depends_on: [facts]
     bash: |
-      set -e
+      exec 3>&1 1>&2
+      set -euo pipefail
       product=$facts.output.product
       dir=$facts.output.sprint
       git fetch -q origin "$BASE_BRANCH"
       git checkout -q --detach FETCH_HEAD
-      python3 $PACK_DIR/.shared/gates/sprint.py choose "$product" | tee "$dir.choice.json"
+      python3 $PACK_DIR/.shared/gates/sprint.py choose "$product" | tee "$dir.choice.json" >&3
     output_format:
       type: object
       properties:
@@ -64,21 +71,30 @@ nodes:
         missing: { type: array, items: { type: string } }
       required: [path, features, delivered, remaining, missing]
 
-  # The sprint's sections: what changes on the default branch, packed by sprint.py.
+  # The sprint's sections: what changes on the default branch, packed by sprint.py. The
+  # packing mode is explicit: the sprint's kind (the foundation carries no feature) and
+  # `--pack product`, the product's files (the feature list, its rules, the brief and what
+  # was learnt) with every sprint whose default branch lacks them as they are (the
+  # foundation; or after the product changed); the sprint's own requirements are gathered on
+  # its ticket.
   - id: pack
     depends_on: [choose]
     when: "$choose.output.path != 'complete'"
     bash: |
-      set -e
+      exec 3>&1 1>&2
+      set -euo pipefail
       product=$facts.output.product
       dir=$facts.output.sprint
+      path=$choose.output.path
+      case "$path" in
+        foundation) kind=foundation ;;
+        slice) kind=coding ;;
+        *) echo "pack: no sprint to pack on path $path" >&2; exit 1 ;;
+      esac
       features=$(python3 -c 'import json, sys; print(" ".join(json.load(open(sys.argv[1]))["features"]))' "$dir.choice.json")
-      # The product's files (the feature list, its rules, the brief and what was learnt) go with
-      # every sprint whose default branch lacks them as they are (the foundation; or after the
-      # product changed); the sprint's own requirements are gathered on its ticket.
-      flag=--foundation
-      rm -rf "$dir"
-      python3 $PACK_DIR/.shared/gates/sprint.py sections "$product" "$dir" $flag $features
+      python3 "$PACK_DIR/.shared/gates/safe.py" remove "$dir" >&2
+      # $features unquoted on purpose: one word per feature, none for the foundation.
+      python3 "$PACK_DIR/.shared/gates/sprint.py" sections "$product" "$dir" --kind "$kind" --pack product $features >&3
     output_format:
       type: object
       properties:
@@ -94,10 +110,11 @@ nodes:
     with:
       choice: { from: "$choose.output" }
       out: "$facts.output.sprint"
+      partial: { from: "$facts.output.partial" }
     output_format:
       type: object
       properties:
-        outcome: { type: string, enum: [filed, complete] }
+        outcome: { type: string, enum: [foundation, sprint, complete] }
         number: { type: integer }
         sprint: { type: [integer, "null"] }
         start:
