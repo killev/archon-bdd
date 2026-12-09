@@ -569,6 +569,14 @@ def standard(problems, url, reports, documents=()):
 def final(problems):
     examples, budgets = requirements()
     suite, each = default_budget()  # for a test that names no feature's example
+    # A sprint whose rules are all held by review has no browser-checked example and may have no
+    # test at all: nothing to run is not a failure (rc2-review 1). With an example, `static` already
+    # refuses a missing test.
+    if not examples:
+        listed = tests_of(playwright(["--list"])[0]) if os.path.isfile(os.path.join("tests", "run.sh")) else []
+        if not listed:
+            print("final: no test and no browser-checked example: nothing to run")
+            return
     entry = serve.spec("app")
     if not entry:
         problems.append(f"final: {serve.APP_YAML} has no app"); return

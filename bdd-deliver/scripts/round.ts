@@ -23,7 +23,7 @@
  *
  * The bound (6 rounds; each answer permits one more) is the loop's own `max_iterations`.
  * Carried to the next round: the last published report (a round with no review keeps the one
- * before) and the failing validation's output.
+ * before), the failing validation's output, and the writer's conflicts not asked yet.
  */
 
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -77,7 +77,12 @@ try {
   const round = Number(input('round'));
   const kind = input('kind');
   const machine = json<string[]>('machine', []);
-  const conflicts = json<{ ids: string[]; why: string }[]>('conflicts', []);
+  const named = json<{ ids: string[]; why: string }[]>('conflicts', []);
+  // A conflict the writer named in an earlier round and that no person was asked about yet is carried
+  // until it is asked; the writer naming it again (the same ids) is the same conflict.
+  const key = (c: { ids: string[] }): string => [...c.ids].sort().join(',');
+  const carriedConflicts = json<{ ids: string[]; why: string }[]>('prev_conflicts', []);
+  const conflicts = [...named, ...carriedConflicts.filter(c => !named.some(n => key(n) === key(c)))];
   const validation = text('validation_verdict');
   // One reviewer ran, the one of the order's kind; the other's inputs arrive null.
   const side = text('foundation_verdict') !== '' ? 'foundation' : 'sprint';
@@ -134,7 +139,7 @@ try {
   const stuck = bool('changed') === false && bool('answered') !== true && !amended;
   let out: { done: boolean; ask: boolean; reason: string; summary: string };
   if (fixable) {
-    if (stuck && conflicts.length === 0) {
+    if (stuck && named.length === 0) {
       throw new Error(
         `round ${String(round)}: the writer changed nothing and answered nothing, and the round still has work ` +
           `(${validation === 'repair' ? 'the validation fails' : review === 'correct' ? 'findings for the writer' : 'open review threads'}); another round would repeat it`
@@ -154,7 +159,8 @@ try {
     throw new Error(`round ${String(round)} ended with nothing to fix, nothing to ask and no ready pull request (review ${JSON.stringify(review)}, ready ${JSON.stringify(text('ready'))})`);
   }
   const asked = out.ask ? questions : [];
-  emit({ ...out, ...carried, questions: render(asked), asks: JSON.stringify(asked) });
+  // Asked conflicts are settled by the answer; those not asked yet wait for the next round.
+  emit({ ...out, ...carried, questions: render(asked), asks: JSON.stringify(asked), conflicts: JSON.stringify(out.ask ? [] : conflicts) });
 } catch (error) {
   refuse(`bdd-deliver round: technical stop: ${error instanceof Error ? error.message : String(error)}`);
 }

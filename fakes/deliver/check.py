@@ -155,7 +155,7 @@ ROUND = dict(round="1", kind="foundation", machine="[]", conflicts="[]", changed
              foundation_verdict="null", foundation_report="null", foundation_report_json="null", foundation_asks="null",
              sprint_verdict="null", sprint_report="null", sprint_report_json="null", sprint_asks="null",
              threads_open="null", settle_ask="null", settle_summary="null", ready="null", pr_url="null",
-             prev_report="", prev_report_json="", prev_pr_url="", prev_threads_open="")
+             prev_report="", prev_report_json="", prev_pr_url="", prev_threads_open="", prev_conflicts="")
 
 
 def decide(**over):
@@ -167,6 +167,23 @@ rc, out, err = decide(foundation_verdict="correct", foundation_report="r.md", fo
                       foundation_asks=ASK_F1, threads_open="0", conflicts=json.dumps([{"ids": ["A3", "A4"], "why": "x"}]))
 check(rc == 0 and out["ask"] is False and out["done"] is False and out["reason"] == "another_round",
       "findings for the writer and a question: another round, nobody is asked (R6)", (rc, out, err))
+
+# Stage 3b, run 00dac1c9: a conflict the writer named in a round where fixes outranked the ask was
+# never asked. It is carried; the next round with nothing fixable asks it; once asked it is not carried.
+carried = out.get("conflicts", "") if out else ""
+check(json.loads(carried or "[]") == [{"ids": ["A3", "A4"], "why": "x"}],
+      "a writer's conflict not asked in its round is carried to the next", (carried,))
+rc, out, err = decide(foundation_verdict="ready", foundation_report="r.md", foundation_report_json=report_json,
+                      foundation_asks="[]", threads_open="0", ready="true", round="2", prev_conflicts=carried)
+asks = json.loads(out["asks"]) if out else []
+check(rc == 0 and out["ask"] is True and out["done"] is False and len(asks) == 1 and asks[0]["ids"] == ["A3", "A4"]
+      and "cannot meet both: x" in asks[0]["question"] and json.loads(out["conflicts"]) == [],
+      "the carried conflict is asked once nothing fixable is left, and is not carried past its ask", (rc, out, err))
+rc, out, err = decide(foundation_verdict="correct", foundation_report="r.md", foundation_report_json=report_json,
+                      foundation_asks="[]", threads_open="0", round="3", prev_conflicts=carried,
+                      conflicts=json.dumps([{"ids": ["A4", "A3"], "why": "x again"}]))
+check(rc == 0 and len(json.loads(out["conflicts"])) == 1,
+      "the writer naming the carried conflict again (the same ids) is the same conflict", (rc, out, err))
 
 rc, out, err = decide(foundation_verdict="ask", foundation_report="r.md", foundation_report_json=report_json,
                       foundation_asks=ASK_F1, threads_open="0", conflicts=json.dumps([{"ids": ["counter/R3"], "why": "y"}]),

@@ -41,6 +41,11 @@ one folder <dir>:
                                   no logic mutant (`does not start`); the patches' verdicts stand.
                                   The files are put back exactly, however it ends
   mutate.py report <dir>          <dir>/survivors.md: what survived, as the test writer reads it
+  mutate.py ready                 whether the step can judge anything, before a model writes a
+                                  mutant: one JSON line {run, why}. Not when the sprint has no
+                                  browser-checked example, or none has a test, or the tests of
+                                  those that have one do not pass on the committed code (the
+                                  baseline): each is a skip with its reason, never a failure
   mutate.py restore               put back what a run stopped by force left in the code (from the
                                   journal every run keeps in the checkout's git folder): the files
                                   a mutant changed, those it created, and any other committed file
@@ -762,8 +767,41 @@ def report(d):
     print("\n".join(lines))
 
 
+def ready():
+    """{run, why}: whether a mutant could be judged here (rc2-review 2)."""
+    examples, _ = T.requirements()
+    if not examples:
+        return {"run": False, "why": "the sprint has no browser-checked example: no test could judge a mutant"}
+    tested = tested_examples()
+    if not tested:
+        return {"run": False, "why": "no browser-checked example has a test: no test could judge a mutant"}
+    entry = serve.spec("app")
+    if not entry:
+        return {"run": False, "why": f"{serve.APP_YAML} has no app: the tests cannot run"}
+    before = dirty()
+    try:
+        with serve.App(entry) as app:
+            app.reset()
+            baseline(app.url, sorted(tested))
+    except Stage as e:
+        return {"run": False, "why": f"the baseline does not pass, so no mutant could be judged: {e}"}
+    except (RuntimeError, FileNotFoundError, subprocess.TimeoutExpired) as e:
+        return {"run": False, "why": f"the app does not start from the committed code, so no mutant could be judged: {e}"}
+    finally:
+        put_back([], (), before)
+    return {"run": True, "why": f"{len(tested)} browser-checked example(s) with tests pass on the committed code"}
+
+
 def main():
     serve._stop_on_term()
+    if len(sys.argv) == 2 and sys.argv[1] == "ready":
+        try:
+            restore()
+            res = ready()
+        except Stage as e:
+            res = {"run": False, "why": f"the step cannot run: {e}"}
+        print(json.dumps(res))
+        return 0
     if len(sys.argv) == 2 and sys.argv[1] == "restore":
         try:
             restore()

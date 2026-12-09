@@ -55,6 +55,12 @@ nodes:
         fi
         if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
           run=false; why="the checkout has changes not committed: the step needs the committed code"
+        else
+          # Before a model writes a mutant: a sprint with no browser-checked example, or whose
+          # tests do not pass on the committed code (the baseline), is a skip with its reason.
+          r="$(python3 $PACK_DIR/.shared/gates/mutate.py ready | tail -1)"
+          run="$(printf '%s' "$r" | python3 -c 'import json, sys; print("true" if json.load(sys.stdin)["run"] else "false")')"
+          why="$(printf '%s' "$r" | python3 -c 'import json, sys; print(json.load(sys.stdin)["why"])')"
         fi
       fi
       default="$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || echo origin/main)"
@@ -216,7 +222,6 @@ nodes:
         echo "the test writer changed files outside tests/: $outside" >&2
         exit 1
       fi
-      mkdir -p tests
       # The record is the step's even in a sprint with no tests/ (every promise held by review).
       mkdir -p tests
       [ -f tests/mutations.md ] || printf '# Mutation step\n' > tests/mutations.md

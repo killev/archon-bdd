@@ -359,13 +359,18 @@ rc0, out0, err0 = py(U, os.path.join(GATES, "frozen.py"), "check")
 check(rc == 0 and rc0 == 1, "during the delivery the opened file may differ from the frozen record (--allow), and only so", (rc, out, rc0, out0))
 ship = yaml.safe_load(open(os.path.join(PACK, "bdd-sprint-ship", "bdd-sprint-ship.yaml")))
 seal = next(n for n in ship["nodes"] if n["id"] == "seal")["bash"]
+seal_bad = seal.replace("$PACK_DIR", PACK).replace("$take.output.repo", f"'file:{ROOT}/no-such-remote.git'")
 seal = seal.replace("$PACK_DIR", PACK).replace("$take.output.repo", f"'file:{BARE}'")
+# The fakes' rule after 3b: a step that fails in the middle (here its push) must not write what makes
+# its own next run refuse. The seal fails once, then runs again and passes below.
+p0 = subprocess.run(["bash", "-c", seal_bad], cwd=U, capture_output=True, text=True, env=GITENV, timeout=120)
+check(p0.returncode != 0, "the seal fails when its push fails", (p0.returncode, p0.stdout[-200:], p0.stderr[-200:]))
 p = subprocess.run(["bash", "-c", seal], cwd=U, capture_output=True, text=True, env=GITENV, timeout=120)
 rc, out, err = py(U, os.path.join(GATES, "frozen.py"), "check")
 pushed = subprocess.run(["git", "--git-dir", BARE, "rev-parse", "main"], capture_output=True, text=True).stdout.strip()
 check(p.returncode == 0 and '"sealed": true' in p.stdout.replace("True", "true") and rc == 0 and pushed == git(U, "rev-parse", "HEAD")
       and git(U, "log", "-1", "--format=%s").startswith("seal:"),
-      "the feature ship's seal seals the opened file again: the frozen record holds it as delivered, committed and pushed",
+      "the feature ship's seal, run again after a failed push, seals the opened file: the frozen record holds it as delivered, committed and pushed",
       (p.returncode, p.stdout[-300:], p.stderr[-300:], rc, out))
 
 # ------------------------------------------------------------------ one base: the ship's, through to the validation
@@ -683,6 +688,24 @@ for name in ("bdd-foundation-ship", "bdd-sprint-ship"):
     last = wf["nodes"][-1]
     check(last["id"] == "labels" and last.get("script") == "sprint-labels" and last.get("trigger_rule") == "all_done",
           f"{name}: the same last step, sprint-labels, runs however the run ended", last)
+
+# rc2-review 1: a sprint whose rules are all held by review has no browser-checked example and no
+# test; the final gate has nothing to run, which is not a failure.
+allrev = os.path.join(ROOT, "all-review")
+os.makedirs(allrev)
+write(allrev, "docs/requirements/counter.yaml",
+      "feature: counter\nrules:\n  - id: R1\n    verify: review\n    examples:\n      - id: R1.a\n")
+rc_, out_, err_ = py(allrev, os.path.join(GATES, "tests.py"), "final")
+check(rc_ == 0 and "nothing to run" in out_, "tests.py final: no test and no browser-checked example is not a failure",
+      (rc_, out_[-300:], err_[-300:]))
+# rc2-review 2: the mutation step's `ready` says skip, with its reason, before a model writes a mutant.
+rc_, out_, err_ = py(allrev, os.path.join(GATES, "mutate.py"), "ready")
+try:
+    got_ = json.loads(out_.splitlines()[-1])
+except (ValueError, IndexError):
+    got_ = {}
+check(rc_ == 0 and got_.get("run") is False and "no browser-checked example" in got_.get("why", ""),
+      "mutate.py ready: a sprint with no browser-checked example is a skip with its reason", (rc_, out_[-300:], err_[-300:]))
 
 print(f"== {fails} failed")
 sys.exit(1 if fails else 0)

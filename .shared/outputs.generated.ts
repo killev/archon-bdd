@@ -112,6 +112,7 @@ export interface WorkflowOutputs {
       readonly verdict: string;
       readonly questions: string;
       readonly asks: string;
+      readonly conflicts: string;
     };
     'update-pr-body': {
       readonly changed: boolean;

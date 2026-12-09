@@ -674,10 +674,14 @@ def alias(d, url):
     url, dep = known_url(api.local, led, url)
     if dep is None:
         raise Refused("alias takes a deployment the pack made, not the permanent address")
-    try:
-        api.call("POST", f"/v2/deployments/{dep['id']}/aliases", body={"alias": led["alias"]})
-    except Failed as e:
-        raise Failed("alias" if e.cls == "script" else e.cls, f"the permanent address was not moved: {e}")
+    # Where the address points is read first: a cutover run again (a resume after a late address)
+    # finds it already moved and makes no second switch (stage 3b, run 221de7a7).
+    st, doc = api.call("GET", f"/v4/aliases/{urllib.parse.quote(led['alias'], safe='')}", ok=(200, 404))
+    if not (st == 200 and (doc or {}).get("deploymentId") == dep["id"]):
+        try:
+            api.call("POST", f"/v2/deployments/{dep['id']}/aliases", body={"alias": led["alias"]})
+        except Failed as e:
+            raise Failed("alias" if e.cls == "script" else e.cls, f"the permanent address was not moved: {e}")
     # The provider moves the address at once but serves it a little later: read it again for a while
     # (stage 3b, run 221de7a7: 404 DEPLOYMENT_NOT_FOUND right after the switch, the new commit a
     # minute on). Only a commit other than the one switched to, or the window running out, fails.

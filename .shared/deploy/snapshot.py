@@ -382,14 +382,16 @@ def cutover(repo, pr):
         moved = now is not None and now == a.get("deployment")
         reason = redacted(repo, (f"the permanent address was switched to {h[:12]}, then failed its check: {e}" if moved else
                                  f"the permanent address was not switched to {h[:12]}: {e}"))
-        update_attempt(repo, pr, a["n"], status="stop", cls=getattr(e, "cls", "alias"), reason=reason, aliased=moved)
+        # The attempt's `status` stays the deploy's verdict (`pass`): a cutover that failed is run
+        # again whole on a resume (stage 3b, run 221de7a7, refused its own `stop` here).
+        update_attempt(repo, pr, a["n"], cls=getattr(e, "cls", "alias"), reason=reason, aliased=moved)
         live.retire(repo, h)
         raise Stop(reason)
     for p in (app_doc().get("deploy") or {}).get("probes") or []:
         why = projects.probe_problem(moved["url"], p)
         if why:
             reason = f"the permanent address serves {h[:12]} but fails its probe: {why}"
-            update_attempt(repo, pr, a["n"], status="stop", cls="alias", reason=reason, aliased=True)
+            update_attempt(repo, pr, a["n"], cls="alias", reason=reason, aliased=True)
             live.retire(repo, h)
             raise Stop(reason)
     with state.locked(repo):
@@ -397,10 +399,17 @@ def cutover(repo, pr):
         st["remote"] = {"url": moved["url"], "deployment": moved["deployment"], "sha": h, "at": state.now(),
                         "run": run_id(), "pr": int(pr)}
         state.save(d, st)
+    # A failed run's report retires this run's candidates; a cutover run again stages its copy
+    # again, as `local` does, before it promotes it.
     pro = live.promote(repo, h)
+    if not pro.get("ok") and str(pro.get("reason", "")).startswith("no staged copy"):
+        res = live.stage(repo, h)
+        if res.get("ok"):
+            update_attempt(repo, pr, a["n"], local={"url": res["copy"]["url"], "project": res["copy"]["project"]})
+            pro = live.promote(repo, h)
     if not pro.get("ok"):
         reason = f"the kept copy was not switched to {h[:12]}: {pro.get('reason')}"
-        update_attempt(repo, pr, a["n"], status="stop", cls="local", reason=reason, aliased=True)
+        update_attempt(repo, pr, a["n"], cls="local", reason=reason, aliased=True)
         live.retire(repo, h)
         raise Stop(reason)
     update_attempt(repo, pr, a["n"], cutover=True, problems=pro.get("problems") or [])

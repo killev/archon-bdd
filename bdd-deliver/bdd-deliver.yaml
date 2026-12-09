@@ -304,7 +304,8 @@ nodes:
         # into the code, the tests strengthened against those they let through.
         - id: mutate
           depends_on: [implement, published]
-          when: "$start.output.kind == 'coding' && $implement.output.green == true"
+          # Not gated on the writer's own `green`: the step's `needed` runs the baseline itself.
+          when: "$start.output.kind == 'coding'"
           include: bdd-mutate
           with:
             heading: "$INPUTS.mutate"
@@ -482,6 +483,9 @@ nodes:
             prev_report_json: "$LOOP_PREV.round.output.report_json"
             prev_pr_url: "$LOOP_PREV.round.output.pr_url"
             prev_threads_open: "$LOOP_PREV.round.output.threads_open"
+            # A writer's conflict named in a round where fixes outranked the ask waits here until it
+            # is asked (stage 3b, run 00dac1c9: named in round 1, never asked).
+            prev_conflicts: "$LOOP_PREV.round.output.conflicts"
           output_format:
             type: object
             properties:
@@ -498,7 +502,8 @@ nodes:
               verdict: { type: string }
               questions: { type: string }
               asks: { type: string }
-            required: [done, ask, reason, summary, rounds, report, report_json, validation_red, pr_url, threads_open, verdict, questions, asks]
+              conflicts: { type: string }
+            required: [done, ask, reason, summary, rounds, report, report_json, validation_red, pr_url, threads_open, verdict, questions, asks, conflicts]
 
         # Asked last, every question at once, only when nothing fixable is left. The next round
         # begins with the amendment.

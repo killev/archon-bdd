@@ -885,6 +885,17 @@ print("ok   a failed alias switch stops the run with the reason" if ok else f"FA
 ok = st["current"]["sha"] == c4 and vs["aliases"]["shop.vercel.app"] == before and h9 not in st["candidates"]
 print("ok   the permanent address and the kept copy stay where they were; the candidate is retired" if ok else f"FAIL after alias failure {st['current']['sha']} {vs['aliases']} {list(st['candidates'])}")
 ''', rc, f"{W}/run-s9-cutover.json", live_state("shop"), C4, H9, VS, before)
+# The fakes' rule after 3b: a step that fails in the middle must not write what makes its own next run
+# refuse. A resume runs the reservation again, skips the passed attempt and runs the cutover again:
+# the attempt is still `pass`, the retired candidate is staged again, the switch is made.
+bare(snap(S, "run-s9", 19, "reserve"))
+rc = snap(S, "run-s9", 19, "cutover")
+judge(r'''import json, sys
+rc, out, st, h9 = sys.argv[1], json.load(open(sys.argv[2])), json.loads(sys.argv[3]), sys.argv[4]
+ok = rc == "0" and out.get("ok") and st["current"]["sha"] == h9 and st["remote"]["sha"] == h9
+print("ok   the cutover run again after its failure switches both copies: it refuses nothing it wrote itself" if ok
+      else f"FAIL cutover again {rc} {out} {st.get('current', {}).get('sha')} {st.get('remote', {}).get('sha')}")
+''', rc, f"{W}/run-s9-cutover.json", live_state("shop"), H9)
 snap(S, "run-s9", 19, "release")
 
 # =============================================================================================
