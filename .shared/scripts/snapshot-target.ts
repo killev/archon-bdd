@@ -8,7 +8,6 @@
  *   (it did not move past the branch), and the base the snapshot is of is their merge base;
  * - whether app.yaml (version 2) names a deploy target: without one there is no kept copy and no
  *   deployment (the launch check of the validation still runs), and the evidence says so.
- * Refuses a run whose environment holds the deploy token.
  */
 
 import { execFileSync, spawnSync } from 'node:child_process';

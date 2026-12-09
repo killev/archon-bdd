@@ -172,7 +172,7 @@ def page(path, sizes, touch=False, out=None):
 
 def run(script, args):
     """Run a script an agent wrote (under $ARTIFACTS_DIR) against the reference, through the
-    runner: in the sandbox, writing only beside the script, with the pack's Playwright."""
+    runner, with the pack's Playwright."""
     pkg = playwright()
     art = os.environ.get("ARTIFACTS_DIR")
     if not art:

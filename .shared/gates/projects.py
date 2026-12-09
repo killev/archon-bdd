@@ -4,7 +4,7 @@
 A gate never finds its Docker objects by a name pattern. Before anything starts it allocates a
 project name no one else uses (`bdd-gate-<hex>`, `bdd-launch-<hex>-a`) and writes a record of it
 (the project, the kind, the process that owns it with that process's start time, the Tailscale
-mapping it adds) in its own folder, outside every product's reach. Its containers, networks,
+mapping it adds) in its own folder (~/.cache/bdd-pack/projects). Its containers, networks,
 volumes and the images Compose built for it all carry the label
 `com.docker.compose.project=<project>`; it removes exactly the objects whose label has exactly
 that value, read back object by object before each removal. No `prune`, no pattern, no other

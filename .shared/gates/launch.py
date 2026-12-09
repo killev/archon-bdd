@@ -50,8 +50,7 @@ commit it should.
   launch.py janitor
       Reconcile the records whose owner is gone (projects.py).
 
-Every command of the app runs through run.py (argument lists, a scan, a sandbox; Docker allowed
-because they are the app's lifecycle commands). Run from the repository root. Exits 1 on a failure.
+Every command of the app runs through run.py (argument lists, strict bash, a short environment). Run from the repository root. Exits 1 on a failure.
 """
 import json
 import os

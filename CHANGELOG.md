@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- **The protections are removed (rc.11).** The pack runs only in the bdd Archon container (the
+  workshop's `docker/archon`, through `docker compose`), and that is the answer to the loss of
+  7 December; walls inside it only got in the way. Gone: the macOS `sandbox-exec` profile and
+  everything that fed it (own `HOME` and `TMPDIR`, per-product caches, private Docker config,
+  the `.git` protection, `--write`, `--caches`, `--docker`), the container flag, the scan of bash
+  scripts for variables they are not given and the refusals of `-c`, `env`, other shells and a
+  script outside the checkout, the credential-name refusal, the guarded deleter (allocation
+  records, adoption, descriptor walks, quarantine; `.shared/safe.ts`), the lint's delete rules,
+  the deploy-token file's link, owner and mode checks and the refusal of a run with
+  `VERCEL_TOKEN` in its environment, the file-by-file export of the kept copy and `state.py`'s
+  folder checks. Fakes: `confine` and `safety` deleted (its old-command-string cases moved to
+  `lifecycle`), `fakes/run` keeps only its disposable root and gains `--all`; 19 fakes.
+  Kept, because they are function: argument lists and the command format, `bash -euo pipefail`,
+  the short environment (now with the real `HOME` and `TMPDIR`; it keeps Archon's `PORT` and
+  `HOST` out of a product), process groups and deadlines, Compose project names with their
+  records, removal by exact label and the janitor, the kept copy, the frozen record's link checks,
+  the lint's strict-bash and no-retry rules, and the token as a file sent only in a header, no
+  redirect followed, everything printed redacted. `run.py` and `fakes/run` stop on a system that
+  is not Linux. `.shared/docs/safety.md` is now "how the pack runs product code".
+
 - **v4: the chain forks at the split, and each kind of sprint has its own requirements, ship and
   reviewer.** Needs Archon 0.18 (`compatibility >=0.18.0 <0.19.0`). Eighteen workflows, each in
   the folder of its name (`.shared/docs/workflows.md`).

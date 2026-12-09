@@ -229,23 +229,19 @@ Everything a writer needs from the gates is here; their source is not to be read
   target, resource or secret name, `launch.py deploy-delta` says so (`provision`), and the
   deterministic provision operation creates it before the snapshot deploys; no agent does. The launch check (`launch.py local`) runs two copies side by side (A and B) and checks
   everything the list above says, the Tailscale address included, and that after each copy's
-  own `stop` nothing of it is left. Every command runs as the next item says, with Docker
-  allowed (they are the app's lifecycle commands).
+  own `stop` nothing of it is left. Every command runs as the next item says.
 - **`app.yaml`.** A command is a list of words (`[bash, scripts/start.sh]`); an older plain
   string is accepted when it is a plain command line (words, quotes, `$PORT`, `$NAME`, `&&`
   between commands), and anything else (`;`, a pipe, a redirect, another variable, `$(…)`)
   is refused. No shell reads it: the gates run it through `<pack>/.shared/gates/run.py`, in
   `cwd` (from the repository root), with `$PORT` and `$NAME` replaced and set as the variables
   `PORT`, `NAME` and `COMPOSE_PROJECT_NAME`, and nothing else from the environment but `PATH`,
-  `LANG` and a `HOME` and `TMPDIR` of its own (one `HOME` from start to stop). A bash script runs
-  as `bash -euo pipefail` and must lie in the repository; a variable it reads that it is not
-  given and does not set, or an empty default such as `${X:-}`, is refused before it runs. It
-  runs in a sandbox (macOS): it writes only in the repository and its own folders, reads no
-  credential, and reaches Docker (its services) only as an app command. The gates ask for
-  `ready` every half second until it answers 2xx, for at most `app_start_seconds` of
-  `<pack>/.shared/gates/settings.yaml` (180), and stop the whole process group at the end.
-  `reset` runs before every run of the tests. `lint.command` and `lint.install` in `code.yaml`
-  are read the same way, without Docker.
+  `LANG` and the account's own `HOME` and `TMPDIR` (in the bdd Archon container). A bash script
+  runs as `bash -euo pipefail`: a variable it reads that is not set stops it, as does a failing
+  command. The gates ask for `ready` every half second until it answers 2xx, for at most
+  `app_start_seconds` of `<pack>/.shared/gates/settings.yaml` (180), and stop the whole process
+  group at the end. `reset` runs before every run of the tests. `lint.command` and
+  `lint.install` in `code.yaml` are read and run the same way.
 - **`tests.yaml`.** `feasibility.py` adds up each feature's browser-checked examples at the
   cost of their `kind` (else `default`) and refuses a total over `budget.suite_seconds`.
   `test_seconds` is the timeout of one test. The pack's standard checks (`tests.py final`)

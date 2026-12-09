@@ -1,10 +1,10 @@
-"""The foundation sprint's own build (plan step 6), inside fakes/run's wall. Three parts (the dry runs
-of both ships' graphs moved to fakes/ships with v4's ships):
+"""The foundation sprint's own build (plan step 6), in fakes/run's disposable root. Three parts
+(the dry runs of both ships' graphs moved to fakes/ships with v4's ships):
 
   A. the shared sprint scripts on a foundation ticket and a coding one, through the fake host
-     (backed by real refs): the claim of each kind refuses the other, refuses a run holding the
-     deploy token; the labels leave another kind's ticket alone; the draft pull request opens
-     from the pushed branch; the fake host refuses what GitHub's adapter refuses;
+     (backed by real refs): the claim of each kind refuses the other; the labels leave another
+     kind's ticket alone; the draft pull request opens from the pushed branch; the fake host
+     refuses what GitHub's adapter refuses;
   B. the seal: the frozen set without the foundation's unsealed files until the seal, the
      deploy files named by the architecture, validate.sh's mode when none is given;
   C. the author's check (author_check.py) with a stand-in validation: a failing gate is for the

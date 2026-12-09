@@ -62,7 +62,7 @@ if r.rc == 0 and there() == head() and g("rev-list", "--count", "HEAD") == befor
 else:
     fail(f"resume: exit {r.rc}: {r.out}")
 
-# 3. Hooks never run: they would run outside the sandbox with the account's rights.
+# 3. Hooks never run: they would run with the pack's rights.
 os.makedirs(f"{CO}/.git/hooks", exist_ok=True)
 for h in ("pre-commit", "post-commit", "pre-push"):
     write(f"{CO}/.git/hooks/{h}", f'#!/bin/sh\ntouch "{W}/hook-{h}-ran"\n', mode=0o755)

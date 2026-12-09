@@ -28,8 +28,7 @@ export function pushHead(target: PushTarget): string {
     ? (findRemote(headRepo) ?? `https://${headRepo.host}/${headRepo.path}.git`)
     : remoteFor(headRepo);
   const ref = `refs/heads/${target.head}`;
-  // No hooks: this runs outside the sandbox, and a hook in the checkout must not run with the
-  // account's rights.
+  // No hooks: a hook in the checkout must not run with the pack's rights.
   const pushed = git('-c', 'core.hooksPath=/dev/null', 'push', destination, `HEAD:${ref}`);
   if (pushed.code !== 0) throw new Error(`git push ${destination} HEAD:${ref} refused: ${pushed.stderr}`);
   const landed = gitOrThrow('ls-remote', destination, ref).split(/\s+/)[0] ?? '';

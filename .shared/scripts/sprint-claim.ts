@@ -6,8 +6,7 @@
  * written.
  *
  * Refuses a closed sprint, one whose requirements are not published yet (the manifest complete
- * with the stage `requirements`), and a run whose environment holds the deploy token (the token
- * lives only in ~/.bdd-pack/deploy.env, read as data by the pack's provider operations). The
+ * with the stage `requirements`). The
  * sprint's marker names its product and features. Every section is a whole file (`file`,
  * `file64`), written to its path in the checkout (an existing tracked file is overwritten: the
  * change shows in the branch's diff and is reviewed there); a ticket from before the order (a

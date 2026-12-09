@@ -12,9 +12,8 @@ Before a commit it reconciles what a stopped run left: a commit made but not pus
 behind it and an ancestor) is pushed first. When nothing is staged (and no merge is in progress)
 nothing is committed, so the node can be run again. A remote that moved elsewhere is refused.
 
-The gates' git commands here run outside the sandbox, so they run with no hooks and no filesystem
-monitor (core.hooksPath=/dev/null, core.fsmonitor=false); the checkout's .git is never writable to
-product commands (run.py), so its config cannot be changed from inside the sandbox.
+The gates' git commands here run with no hooks and no filesystem monitor (core.hooksPath=/dev/null,
+core.fsmonitor=false): a hook in the checkout never runs with the pack's rights.
 
 Usage (from the checkout; options before the command):
   publish.py [--repo <host>/<owner>/<name> | --repo file:<path>] commit -m <subject> [-m <body>]

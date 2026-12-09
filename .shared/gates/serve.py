@@ -65,7 +65,7 @@ import yaml
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import run  # noqa: E402  the one way product commands start (argument lists, scan, sandbox)
+import run  # noqa: E402  the one way product commands start (argument lists, strict bash)
 import projects  # noqa: E402  version 2: the Compose project, owned by record and label
 APP_YAML = os.path.join("docs", "architecture", "app.yaml")
 SETTINGS = yaml.safe_load(open(os.path.join(HERE, "settings.yaml")))
@@ -172,8 +172,8 @@ def answers(url, timeout=2):
 class App:
     """Start an app.yaml entry on a free port; stop its whole process group, and run
     its `stop`, after, however it ends. Every command it runs goes through run.py: an argument
-    list (an old string only when it is a plain command line), a bash script after its scan and
-    with `-euo pipefail`, an environment of exactly PORT, NAME, COMPOSE_PROJECT_NAME and what
+    list (an old string only when it is a plain command line), a bash script with
+    `-euo pipefail`, an environment of exactly PORT, NAME, COMPOSE_PROJECT_NAME and what
     the caller adds."""
 
     def __init__(self, entry, root=".", log=None, env=None, strict_stop=False, mutation=None):

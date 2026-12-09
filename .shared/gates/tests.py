@@ -77,7 +77,7 @@ import yaml
 sys.dont_write_bytecode = True  # no cache folder beside the gates: the pack is a frozen copy
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import serve  # noqa: E402
-import run  # noqa: E402  product commands: argument lists, scan, sandbox
+import run  # noqa: E402  product commands: argument lists, strict bash
 import safe  # noqa: E402  the one deleter
 import frozen  # noqa: E402  the frozen set's named files (the order requirements, tests, code)
 
@@ -538,7 +538,7 @@ def standard(problems, url, reports, documents=()):
     scratch = safe.make("gate-standard")
     try:
         # It loads the product's own Playwright package (tests/node_modules): product code, so it
-        # runs through the runner, in the sandbox, with the browsers the tests' runner installed.
+        # runs through the runner, with the browsers the tests' runner installed.
         # About 3 s a page and size, six at once (standard.mjs), on top of the usual limit.
         p = run.Command(["node", os.path.join(HERE, "standard.mjs")], ROOT, root=ROOT,
                         args=[url, json.dumps(seen_pages), json.dumps(sizes)],
