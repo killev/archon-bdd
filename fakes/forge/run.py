@@ -9,6 +9,8 @@ the pack's real scripts; BDD_FORGE_WAIT_MS=0 (fakes/run) shortens the waits, nev
       one call each, the failure as before;
   C5  threads' pr.thread.reply answered 504 after the write: the thread read back holds the reply,
       no second reply is sent; refused before the write: sent again, one reply, two calls;
+  C8  bdd-split's publish: workitem.create answered 504 after the write fails as before rc.18 (one
+      call); refused with 503, it is sent again (two calls, one issue);
   C7  fakes/lint-pack.py: a script that imports `forge` from `archon:script` itself is a finding.
 
 C4 (pr.create) is in fakes/pr; C6 (pr.merge, never tried again) is fakes/snapshot's "a lost
@@ -131,6 +133,39 @@ if r.rc == 0 and len(replies()) == 1 and n == 2:
     ok("pr.thread.reply refused with 503 (nothing written): sent again, one reply, two calls")
 else:
     fail(f"C5 refused: exit {r.rc}, replies {len(replies())}, calls {n}: {r.err[-500:]}")
+
+# C8: workitem.create through bdd-split's publish, which files the foundation sprint: tried again only
+#     after a refusal (nothing written); an unknown outcome fails as before rc.18, and the resume's
+#     same call recovers the issue by its marker.
+SECTIONS = f"{F}/sections"
+write(f"{SECTIONS}/features.yaml", "features:\n  - id: home\n")
+write(f"{SECTIONS}/sections.json", json.dumps([{"path": "docs/requirements/plan/features.yaml", "kind": "file",
+                                                "file": f"{SECTIONS}/features.yaml"}]))
+CHOICE = json.dumps({"path": "foundation", "features": [], "delivered": [], "remaining": ["home"], "missing": []})
+
+
+def split(name, failure):
+    jdump(STATE, {"failures": [failure], "repos": [{"host": "github.com", "path": "acme/shop",
+                  "issues": [{"number": 3, "title": "A small site", "labels": ["bdd-product"], "body": "A small site."}]}],
+                  "items": [{"key": "issue-3", "projectKey": "acme/shop", "runs": [f"split-{name}"]}]})
+    r = host("bdd-split/scripts/publish.ts", state=STATE, cwd=F, log=f"{F}/{name}.log",
+             inputs={"repo_host": "github.com", "repo_path": "acme/shop", "choice": CHOICE, "out": SECTIONS, "partial": "null"},
+             engine={"WORKFLOW_ID": f"split-{name}"})
+    sprints = [i for i in jload(STATE)["repos"][0]["issues"] if i["body"].startswith("<!-- bdd:sprint 3 @foundation -->")]
+    return r, len(calls(f"{F}/{name}.log", "workitem.create")), len(sprints)
+
+
+r, n, filed = split("c8a", {"op": "workitem.create", "kind": "unavailable", "status": 504, "times": 1, "apply": True,
+                            "outcome": "outcome_unknown"})
+if r.rc == 1 and n == 1 and "forge workitem.create outcome_unknown" in r.err:
+    ok("workitem.create answered 504 after the write: one call, the forge's error (the resume recovers it by its marker)")
+else:
+    fail(f"C8 unknown outcome: exit {r.rc}, calls {n}, filed {filed}: {r.err[-500:]}")
+r, n, filed = split("c8b", {"op": "workitem.create", "kind": "unavailable", "status": 503, "times": 1, "outcome": "refused"})
+if r.rc == 0 and n == 2 and filed == 1:
+    ok("workitem.create refused with 503 (nothing written): sent again, two calls, one issue")
+else:
+    fail(f"C8 refused: exit {r.rc}, calls {n}, filed {filed}: {r.err[-500:]}")
 
 # C7
 LP = f"{FAKE_ROOT}/lint-pack"

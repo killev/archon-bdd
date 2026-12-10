@@ -22,6 +22,8 @@
  * - a write that adds something new each time (`pr.create`, `pr.thread.reply`): after a refusal
  *   (nothing was written) the same call again; after an unknown or unverified outcome, the forge
  *   is read back first (READ_BACK), and only a read that shows nothing lets the write go again;
+ * - `workitem.create`: again only after a refusal; an unknown outcome fails as before rc.18, and
+ *   the resume's same call recovers the issue by its marker;
  * - any other operation, `pr.merge` above all, is never tried again (sprint-merge.ts reconciles
  *   a merge itself). A new operation is classed here before it is retried.
  *
@@ -51,7 +53,6 @@ const READS: ReadonlySet<Op> = new Set<Op>([
 const STATE_WRITES: ReadonlySet<Op> = new Set<Op>([
   'comment.upsert',
   'workitem.comment.upsert',
-  'workitem.create',
   'pr.edit-body',
   'workitem.edit-body',
   'workitem.close',
@@ -62,6 +63,8 @@ const STATE_WRITES: ReadonlySet<Op> = new Set<Op>([
   'workitem.label.remove',
   'repo.label.ensure',
 ]);
+
+const AFTER_REFUSAL: ReadonlySet<Op> = new Set<Op>(['workitem.create']);
 
 /** What a write that adds something new left, read back from the forge; undefined when nothing. */
 const READ_BACK: { readonly [O in Op]?: (request: Request<O>) => Result<O> | undefined } = {
@@ -131,7 +134,7 @@ function say(op: Op, attempt: number, error: ForgeError, wait: number, what: str
  */
 export function forge<O extends Op>(op: O, request: Request<O>): Result<O> {
   const readBack = READ_BACK[op] as ((request: Request<O>) => Result<O> | undefined) | undefined;
-  const retried = READS.has(op) || STATE_WRITES.has(op) || readBack !== undefined;
+  const retried = READS.has(op) || STATE_WRITES.has(op) || AFTER_REFUSAL.has(op) || readBack !== undefined;
   let look = false;
   for (let attempt = 1; ; attempt += 1) {
     try {
@@ -147,6 +150,7 @@ export function forge<O extends Op>(op: O, request: Request<O>): Result<O> {
       if (!(error instanceof ForgeError)) throw error;
       // A failed read-back (another operation) keeps `look`: the write is not sent blind.
       const reading = error.op !== op;
+      if (AFTER_REFUSAL.has(op) && error.mutation?.outcome !== 'refused') throw error;
       if (!retried || !transient(error) || attempt === ATTEMPTS) throw error;
       if (!reading) look = readBack !== undefined && error.mutation?.outcome !== 'refused';
       const wait = waitMs(attempt);

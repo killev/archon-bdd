@@ -192,7 +192,7 @@ def check(argv):
         if reqs:
             line = changes_line(n, reqs)
             text = open(CHANGES).read() if os.path.isfile(CHANGES) else ""
-            if line not in text.splitlines():
+            if text.splitlines().count(line) <= git("show", f"HEAD:{CHANGES}", check=False).splitlines().count(line):
                 os.makedirs("tests", exist_ok=True)
                 with open(CHANGES, "a") as f:
                     f.write(("" if text == "" or text.endswith("\n") else "\n") + line + "\n")

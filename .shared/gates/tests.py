@@ -831,7 +831,7 @@ def unsealed_by_order():
 def history(problems):
     b = base()
     commits = git("rev-list", "--reverse", f"{b}..HEAD").split()
-    lint = (lint_config() | {os.path.normpath(p) for p in frozen.extra_paths()}) - unsealed_by_order()
+    lint = ((lint_config() | {os.path.normpath(p) for p in frozen.extra_paths()}) - unsealed_by_order()) | set(frozen.WHEN_THERE)
     paths = [[f for f in git("diff-tree", "--no-commit-id", "--name-only", "-r", "-m", "-z", c).split("\0") if f]
              for c in commits]
     kinds = [{kind(f, lint) for f in ps} for ps in paths]

@@ -650,6 +650,20 @@ if h.rc == 1 and f"({late[:8]}: docs/pack/foundation.json)" in h.out:
     ok("docs/pack/foundation.json changed after the code, with the record made again: the history fails, naming it alone")
 else:
     fail(f"docs/pack/foundation.json changed after the code: history rc {h.rc} {h.out}")
+
+# The order unseals docs/pack/deploy.json (an order that lists it with `unseal`): the record of the
+# pack is still the frozen set's, so a late change to it and the record fails the history.
+g(d, "checkout", "-q", "-b", "deploy-late", seal)
+write(f"{d}/docs/pack/deploy.json", '{"url": "https://late.example"}\n')
+must(["python3", f"{G}/frozen.py", "record"], cwd=d)
+late, _ = commit_all(d, "the deployment record and the frozen record")
+write(f"{d}/docs/order.yaml", "order: 1\nfiles:\n  - {path: docs/pack/deploy.json, unseal: A7}\n")
+h = history_at(d)
+os.remove(f"{d}/docs/order.yaml")
+if h.rc == 1 and f"({late[:8]}: docs/pack/deploy.json)" in h.out:
+    ok("docs/pack/deploy.json changed after the code while the order lists it as unsealed: the history fails, naming it")
+else:
+    fail(f"an unsealed docs/pack/deploy.json changed after the code: history rc {h.rc} {h.out}")
 g(d, "checkout", "-q", "sprint")
 
 if left() == "empty" and records() == 0:

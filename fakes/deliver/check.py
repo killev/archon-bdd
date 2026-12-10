@@ -27,6 +27,7 @@ What must hold (plan step 6, R2, R3, R6, R7, R9, E1):
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 
@@ -354,6 +355,30 @@ check(lines == ["requirements: the answer in round 5 of this delivery changed do
       "an answer that changes only its log writes its `requirements:` line (the history calls the log requirements)", lines)
 os.remove(os.path.join(repo, "docs/requirements/counter.owner.md"))
 subprocess.run(["git", "clean", "-qfd", "--", "tests"], cwd=repo, env=GITENV)
+# The same `requirements:` line an earlier sprint committed (rc.18): the amendment adds it again, so
+# the history sees a line gained after the code started. In a clone, the rest of this file untouched.
+NOTE = "requirements: the answer in round 6 of this delivery changed docs/requirements/counter.owner.md"
+notes = os.path.join(ROOT, "repo-notes")
+subprocess.run(["git", "clone", "-q", repo, notes], check=True, env=GITENV, capture_output=True)
+noted_base = git(notes, "rev-parse", "HEAD")
+write(notes, "tests/changes.md", NOTE + "\n")
+git(notes, "add", "-A")
+git(notes, "commit", "-qm", "an earlier sprint's line")
+write(notes, "src/app.py", "print(1)\n")
+git(notes, "add", "-A")
+git(notes, "commit", "-qm", "code")
+write(notes, "docs/requirements/counter.owner.md", "# The answers\n\n## Round 6\n\nQ1: none, keep it as it is.\n")
+gate(notes, "check", "--kind", "coding", "--round", "6")
+count = open(os.path.join(notes, "tests/changes.md")).read().splitlines().count(NOTE)
+git(notes, "add", "-A")
+git(notes, "commit", "-qm", "clarification")
+HP = os.path.join(ROOT, "pack-history")
+shutil.copytree(PACK, HP, ignore=shutil.ignore_patterns(".git", ".archon", "fakes", "node_modules", "__pycache__"))
+open(os.path.join(HP, ".shared", "gates", "requirements.py"), "w").write('print("requirements: stand-in, pass")\n')
+h = subprocess.run([sys.executable, "-B", os.path.join(HP, ".shared", "gates", "tests.py"), "history"], cwd=notes,
+                   capture_output=True, text=True, env=dict(GITENV, BASE=noted_base), timeout=300)
+check(count == 2 and h.returncode == 0 and "history: requirements and tests before code at" in h.stdout,
+      "the line an earlier sprint committed is written again by this amendment, and the history passes", (count, h.stdout, h.stderr[-300:]))
 
 # ------------------------------------------------------------------ the amendment's save (fault 3)
 FH = os.path.join(ROOT, "forge")
