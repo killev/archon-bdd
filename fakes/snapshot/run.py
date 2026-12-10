@@ -318,16 +318,16 @@ S = f"{FAKE_ROOT}/p/shop"
 mkproduct("shop", "shop")
 judge(r'''import json, os, sys
 out, s, vs = json.load(open(sys.argv[1])), sys.argv[2], json.load(open(sys.argv[3]))
-dj = json.load(open(os.path.join(s, "docs/deploy.json")))
+dj = json.load(open(os.path.join(s, "docs/pack/deploy.json")))
 ok = out["ok"] and out["project"]["name"] == "shop" and any("project shop" in c for c in out["created"]) \
     and any("neon store shop-db" in c for c in out["created"]) and sorted(out["generated"]) == ["APP_SECRET", "BDD_SEED_KEY"]
 print("ok   provision created the project, the neon store, APP_SECRET and the seed key (DATABASE_URL came with the store)" if ok else f"FAIL provision: {out}")
 ok = dj["project"]["id"] == out["project"]["id"] and dj["team"] == "factory" and dj["git_auto_deploy"] is False \
     and dj["url"].endswith("/a/shop.vercel.app") and dj["resources"][0]["store"].startswith("store_")
-print("ok   docs/deploy.json records the ids and the permanent address, team factory, no Git auto-deploy" if ok else f"FAIL deploy.json {dj}")
+print("ok   docs/pack/deploy.json records the ids and the permanent address, team factory, no Git auto-deploy" if ok else f"FAIL deploy.json {dj}")
 text = json.dumps(dj)
 values = [e["value"] for envs in vs["envs"].values() for e in envs.values()]
-print("ok   docs/deploy.json holds no secret value" if values and not any(v in text for v in values) else f"FAIL secret in {dj}")
+print("ok   docs/pack/deploy.json holds no secret value" if values and not any(v in text for v in values) else f"FAIL secret in {dj}")
 p = vs["projects"][out["project"]["id"]]
 print("ok   the project has no Git repository linked" if p.get("link") is None else "FAIL linked")
 ''', f"{W}/provision-shop.json", S, VS)
@@ -337,7 +337,7 @@ try:
 except (ValueError, KeyError):
     counts = "?"
 if r.rc == 0 and counts == "0 0" and not run(["git", "-C", S, "status", "--porcelain"]).out.strip():
-    ok("provision again creates nothing and writes docs/deploy.json the same")
+    ok("provision again creates nothing and writes docs/pack/deploy.json the same")
 else:
     fail(f"provision again: exit {r.rc}: {r.out.rstrip()}")
 O = f"{FAKE_ROOT}/p/other"

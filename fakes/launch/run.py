@@ -442,7 +442,7 @@ for _ in range(50):
         break
     except OSError:
         time.sleep(0.1)
-write(f"{d}/docs/deploy.json", f'{{"url": "http://127.0.0.1:{port}"}}\n')
+write(f"{d}/docs/pack/deploy.json", f'{{"url": "http://127.0.0.1:{port}"}}\n')
 
 
 def remote(*args):
@@ -532,7 +532,7 @@ rules:
     root_only: true
 ''')
     write(f"{d}/.lintrc", "rules: none\n")
-    write(f"{d}/docs/foundation.json", '{"version": 1}\n')
+    write(f"{d}/docs/pack/foundation.json", '{"version": 1}\n')
     must(["python3", f"{G}/frozen.py", "record", "--allow", "ops/", "--allow", "compose.yaml"], cwd=d)
     must(["git", "add", "-A"], cwd=d)
     must(["git", "commit", "-qm", "architecture"], cwd=d)

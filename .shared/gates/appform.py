@@ -222,7 +222,7 @@ def deploy_problems(d, out, root="."):
     extra = set(d) - DEPLOY_KEYS
     if extra:
         out.append(f"deploy has unknown keys: {', '.join(sorted(extra))} (the provider's ids, team and real "
-                   "address are not architecture: docs/deploy.json holds them, written by the provision step)")
+                   "address are not architecture: docs/pack/deploy.json holds them, written by the provision step)")
     if d.get("provider") not in PROVIDERS:
         out.append(f"deploy.provider must be one of: {', '.join(PROVIDERS)}")
     if not (isinstance(d.get("project"), str) and _PROJECT.match(d["project"]) and "---" not in d["project"]):

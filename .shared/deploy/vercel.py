@@ -25,7 +25,7 @@ phase: provision only in `provision`, alias only in `snapshot`, the others in `r
       created and connected when missing), each name of `deploy.secret_names` the project lacks
       after that (a random value, kept only by Vercel), and the seed key (`BDD_SEED_KEY`, also
       kept in this machine's product folder). Writes the ids and the permanent address to
-      docs/deploy.json (no secret) and to the ledger; lists what it created. A create is preceded
+      docs/pack/deploy.json (no secret) and to the ledger; lists what it created. A create is preceded
       by an intent in the ledger, so a crash after it is found again, not created twice.
   vercel.py deploy <sha> --repo R --phase P --key <attempt key>
       Upload the files of commit <sha> (`git archive`: tracked files only; a link is refused) and
@@ -86,7 +86,8 @@ import safe  # noqa: E402
 import state  # noqa: E402
 
 APP_YAML = "docs/architecture/app.yaml"
-DEPLOY_JSON = "docs/deploy.json"
+PACK = "docs/pack"  # the pack's own records, written only by its scripts
+DEPLOY_JSON = f"{PACK}/deploy.json"
 SETTINGS = (yaml.safe_load(open(os.path.join(GATES, "settings.yaml"))) or {}).get("deploy") or {}
 SHA = re.compile(r"^[0-9a-f]{40}$")
 SEED_ENV = "BDD_SEED_KEY"
@@ -301,19 +302,27 @@ def seed_key(d, create=False):
 
 
 def write_deploy_json(record):
-    """docs/deploy.json, replaced whole through a docs/ that is no link (never followed)."""
-    if os.path.islink("docs") or not os.path.isdir("docs"):
-        raise Failed("config", "docs/ is a link or not a folder")
+    """docs/pack/deploy.json, replaced whole through a docs/ and a docs/pack/ that are no links (each
+    made when it is missing; a link is never followed)."""
+    for folder in ("docs", PACK):
+        if not os.path.lexists(folder):
+            os.mkdir(folder)
+        if os.path.islink(folder) or not os.path.isdir(folder):
+            raise Failed("config", f"{folder}/ is a link or not a folder")
     if os.path.lexists(DEPLOY_JSON) and (os.path.islink(DEPLOY_JSON) or not os.path.isfile(DEPLOY_JSON)):
         raise Failed("config", f"{DEPLOY_JSON} is a link or not a regular file")
-    dfd = os.open("docs", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    top = os.open("docs", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        dfd = os.open(os.path.basename(PACK), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=top)
+    finally:
+        os.close(top)
     try:
         tmp = f".deploy.json.{os.getpid()}.tmp"
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o644, dir_fd=dfd)
         with os.fdopen(fd, "w") as f:
             json.dump(record, f, indent=2, sort_keys=True)
             f.write("\n")
-        os.replace(tmp, "deploy.json", src_dir_fd=dfd, dst_dir_fd=dfd)
+        os.replace(tmp, os.path.basename(DEPLOY_JSON), src_dir_fd=dfd, dst_dir_fd=dfd)
     finally:
         os.close(dfd)
 
@@ -335,7 +344,7 @@ def committed_deploy_json():
 
 
 def bound(d, team=None):
-    """The ledger, checked against docs/deploy.json in the checkout (the record provision wrote) and
+    """The ledger, checked against docs/pack/deploy.json in the checkout (the record provision wrote) and
     against the credential's team."""
     led = ledger(d)
     rec = led.get("record")

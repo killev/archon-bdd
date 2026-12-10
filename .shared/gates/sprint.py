@@ -15,8 +15,8 @@ a `coding` sprint carries one to three features (bdd-sprint-ship builds it).
 `choose` prints JSON: {path, features, delivered, remaining, missing}.
 - A feature is delivered when its docs/requirements/<feature>.yaml is on the default
   branch: only a merged sprint puts it there.
-- The foundation is delivered when docs/foundation.json is on the default branch: only the
-  foundation's own merge writes it. `missing` lists, for people, the product's files the
+- The foundation is delivered when docs/pack/foundation.json is on the default branch: only
+  the foundation's own merge writes it. `missing` lists, for people, the product's files the
   default branch lacks.
 - path `complete` when no feature is left. Otherwise it exits 1, saying why, when no
   feature left has all its dependencies delivered. Otherwise, while the foundation is not
@@ -55,7 +55,10 @@ from delta import drop, id_list, merge  # noqa: E402  (the one way a delta is ap
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # Written by the foundation sprint's own merge (bdd-foundation-ship): the foundation is delivered.
-FOUNDATION = "docs/foundation.json"
+FOUNDATION = "docs/pack/foundation.json"
+# Where rc.17 kept it. A default branch with it there and none at FOUNDATION is refused, not taken
+# for a product without a foundation. Goes at the 0.3.0 release.
+OLD_FOUNDATION = "docs/foundation.json"
 KINDS = ("foundation", "coding")
 PACKS = ("product", "features")
 
@@ -91,6 +94,9 @@ def lint_files(product):
 
 
 def choose(product):
+    if os.path.lexists(OLD_FOUNDATION) and not os.path.lexists(FOUNDATION):
+        print("this product's records are where rc.17 kept them; move them to docs/pack/ (CHANGELOG, rc.18)", file=sys.stderr)
+        sys.exit(1)
     features = product_features(product)
     ids = [f["id"] for f in features]
     deps = {f["id"]: list(f.get("depends_on") or []) for f in features}

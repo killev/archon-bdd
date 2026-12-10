@@ -31,12 +31,12 @@ commit it should.
         with either project's label; then the images built for them removed by that label, and
         nothing at all left; their ports closed.
   launch.py remote <sha> [--url <url>]
-      The deployment (docs/deploy.json's `url`, or --url) answers `revision` with exactly <sha>,
+      The deployment (docs/pack/deploy.json's `url`, or --url) answers `revision` with exactly <sha>,
       and every deploy.probes passes. No credential is read or sent.
   launch.py base [--base <ref>] [--record <file>]
       A coding sprint is built on a working foundation: the pinned base (--base, else $BASE, else
       the merge base of HEAD with origin/HEAD, origin/main or main; bdd-sprint-ship passes the commit its
-      checkout was cut from) holds docs/foundation.json (a regular file, a JSON object),
+      checkout was cut from) holds docs/pack/foundation.json (a regular file, a JSON object),
       and `launch.py local` passes on it, in a checkout of exactly that commit apart from this one
       (a temporary git worktree in a root of safe.py's, removed after), never in this tree, which
       already holds the sprint's changes. --record writes the base's commit to <file> once it
@@ -74,7 +74,8 @@ import safe  # noqa: E402
 from projects import StackError  # noqa: E402
 
 APP_YAML = appform.APP_YAML
-DEPLOY_JSON = "docs/deploy.json"
+DEPLOY_JSON = "docs/pack/deploy.json"
+FOUNDATION_JSON = "docs/pack/foundation.json"
 SEED_KEY = "BDD_SEED_KEY"  # the secret the deployment's seed endpoint checks (.shared/deploy/vercel.py, plan step 7)
 SETTINGS = yaml.safe_load(open(os.path.join(HERE, "settings.yaml")))
 LAUNCH = SETTINGS.get("launch") or {}
@@ -404,10 +405,10 @@ def base(args):
         print(f"launch base: {e}")
         return 1
     print(f"     the pinned base: {b}", flush=True)
-    listed = _git("ls-tree", "-z", b, "--", "docs/foundation.json", check=False).stdout.split("\0")[0]
+    listed = _git("ls-tree", "-z", b, "--", FOUNDATION_JSON, check=False).stdout.split("\0")[0]
     meta = listed.split("\t")[0].split()
     if not meta or meta[:2] != ["100644", "blob"]:
-        print(f"FAIL the base {b[:12]} has no docs/foundation.json (a regular file): a coding sprint is built "
+        print(f"FAIL the base {b[:12]} has no {FOUNDATION_JSON} (a regular file): a coding sprint is built "
               "on a delivered foundation (bdd-foundation-ship builds it first)")
         print("launch base: FAIL")
         return 1
@@ -416,10 +417,10 @@ def base(args):
     except ValueError:
         rec = None
     if not isinstance(rec, dict):
-        print(f"FAIL the base {b[:12]}'s docs/foundation.json is not a JSON object")
+        print(f"FAIL the base {b[:12]}'s {FOUNDATION_JSON} is not a JSON object")
         print("launch base: FAIL")
         return 1
-    print(f"ok   the base {b[:12]} holds docs/foundation.json", flush=True)
+    print(f"ok   the base {b[:12]} holds {FOUNDATION_JSON}", flush=True)
     import tests as T  # the gates' own temporary checkout of a commit (a worktree in a safe.py root)
     trees = []
     code = 1

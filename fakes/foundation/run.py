@@ -197,7 +197,7 @@ deploy:
   probes: [{path: /, status: 200, contains: marker}]
 '''
 write(f"{T}/docs/architecture/app.yaml", APP)
-write(f"{T}/docs/foundation.json", '{"base": "x", "kind": "foundation"}\n')
+write(f"{T}/docs/pack/foundation.json", '{"base": "x", "kind": "foundation"}\n')
 
 
 def fz(*args):
@@ -218,23 +218,23 @@ else:
     fail(f"record --unsealed: {r.out}")
 judge(r'''import json, sys
 rec, unsealed = json.load(open(sys.argv[1])), json.loads(sys.argv[2])
-ok = "docs/architecture/app.yaml" in rec and "docs/foundation.json" in rec and not any(p in rec for p in unsealed)
-want = {"compose.yaml", "ops/build.sh", "vercel.json", "content/seed.json", "docs/deploy.json"}
-print("ok   the unsealed set: the lifecycle scripts, the Compose file, the deploy files, docs/deploy.json; none recorded" if ok and want <= set(unsealed) else f"FAIL {sorted(rec)} {unsealed}")
-''', f"{T}/docs/frozen.json", fz("unsealed").out)
+ok = "docs/architecture/app.yaml" in rec and "docs/pack/foundation.json" in rec and not any(p in rec for p in unsealed)
+want = {"compose.yaml", "ops/build.sh", "vercel.json", "content/seed.json", "docs/pack/deploy.json"}
+print("ok   the unsealed set: the lifecycle scripts, the Compose file, the deploy files, docs/pack/deploy.json; none recorded" if ok and want <= set(unsealed) else f"FAIL {sorted(rec)} {unsealed}")
+''', f"{T}/docs/pack/frozen.json", fz("unsealed").out)
 for f in ("compose.yaml", "ops/build.sh", "ops/start.sh", "ops/stop.sh", "ops/reset.sh", "ops/dirty.sh", "ops/fingerprint.sh",
-          "vercel.json", "content/seed.json", "docs/deploy.json"):
+          "vercel.json", "content/seed.json", "docs/pack/deploy.json"):
     write(f"{T}/{f}", "x\n")
 r = fz("check", "--unsealed")
 ok("check --unsealed: the foundation's files may be added before the seal") if r.rc == 0 else fail(f"check --unsealed: {r.out}")
 r = fz("check")
 fail("a strict check let the unsealed files through") if r.rc == 0 else ok("a strict check names them added")
-with open(f"{T}/docs/foundation.json", "a") as fh:
+with open(f"{T}/docs/pack/foundation.json", "a") as fh:
     fh.write("changed\n")
 r = fz("check", "--unsealed")
-fail("check --unsealed let docs/foundation.json change") if r.rc == 0 else ok("docs/foundation.json stays frozen before the seal")
+fail("check --unsealed let docs/pack/foundation.json change") if r.rc == 0 else ok("docs/pack/foundation.json stays frozen before the seal")
 git("-C", T, "checkout", "-q", "--", ".", check_=False)
-write(f"{T}/docs/foundation.json", '{"base": "x", "kind": "foundation"}\n')
+write(f"{T}/docs/pack/foundation.json", '{"base": "x", "kind": "foundation"}\n')
 r = fz("record")
 ok("the seal: a full record once every file is there") if r.rc == 0 else fail(f"seal: {r.out}")
 with open(f"{T}/vercel.json", "a") as fh:
@@ -255,17 +255,17 @@ def kind(base):
 
 
 out = kind(T0)
-ok("validate.sh with no mode: an uncommitted docs/foundation.json steers nothing") if out == "coding" else fail(f"kind uncommitted: {out}")
+ok("validate.sh with no mode: an uncommitted docs/pack/foundation.json steers nothing") if out == "coding" else fail(f"kind uncommitted: {out}")
 git("-C", T, "add", "-A")
 git("-C", T, "commit", "-qm", "foundation")
 out = kind(T0)
-ok("validate.sh with no mode: the base lacks docs/foundation.json and HEAD has it: foundation") if out == "foundation" else fail(f"kind: {out}")
+ok("validate.sh with no mode: the base lacks docs/pack/foundation.json and HEAD has it: foundation") if out == "foundation" else fail(f"kind: {out}")
 with open(f"{T}/content/seed.json", "a") as fh:
     fh.write("z\n")
 run(["python3", f"{G}/frozen.py", "record"], cwd=T)
 r = fz("check", "--unsealed", "--committed")
 fail("a rewritten record passed --committed") if r.rc == 0 else ok("check --committed: a record rewritten in the tree (not committed) is refused")
-git("-C", T, "checkout", "-q", "--", "docs/frozen.json", "content/seed.json")
+git("-C", T, "checkout", "-q", "--", "docs/pack/frozen.json", "content/seed.json")
 r = fz("check", "--unsealed", "--committed")
 ok("check --committed passes on the committed record") if r.rc == 0 else fail(f"committed: {r.out}")
 out = kind("HEAD")

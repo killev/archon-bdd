@@ -44,7 +44,7 @@
 #                                            writes before its seal) and the paths named after
 #                                            --allow
 # With no mode (a delivery agent's run, which knows no kind): `foundation` when the base holds no
-# docs/foundation.json and the tree does, else `all` (foundation_history.py kind). The
+# docs/pack/foundation.json and the tree does, else `all` (foundation_history.py kind). The
 # workflows' own gates always name the kind the sprint was claimed as.
 # Each mode takes `--base <ref>`, the base the sprint was pinned to (else $BASE, else the merge
 # base with origin/main or main).

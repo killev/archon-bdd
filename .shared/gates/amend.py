@@ -52,7 +52,7 @@ sys.path.insert(0, GATES)
 import order as orders  # noqa: E402
 
 ORDER = orders.ORDER_PATH
-FROZEN = "docs/frozen.json"
+FROZEN = "docs/pack/frozen.json"
 CHANGES = "tests/changes.md"
 ARCH_LOG = "docs/architecture/architecture.owner.md"
 
@@ -188,7 +188,7 @@ def check(argv):
         print("amend.py check: the answer was applied outside the order's files: " + ", ".join(outside), file=sys.stderr)
         return 1
     if kind == "coding" and stage == "deliver":
-        reqs = [p for p in changed if p.startswith("docs/") and not is_log(p) and p not in (ORDER, FROZEN)]
+        reqs = [p for p in changed if p.startswith("docs/") and p not in (ORDER, FROZEN)]
         if reqs:
             line = changes_line(n, reqs)
             text = open(CHANGES).read() if os.path.isfile(CHANGES) else ""

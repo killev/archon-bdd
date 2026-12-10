@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A ship's provision step, the same in both ships: what the order adds to the test environment,
-created before the build, its record docs/deploy.json committed and pushed at once.
+created before the build, its record docs/pack/deploy.json committed and pushed at once.
 
   ship_provision.py --kind foundation|coding --base <ref> --repo <host>/<owner>/<name>
 
@@ -9,8 +9,8 @@ created before the build, its record docs/deploy.json committed and pushed at on
   the ship was cut from (`launch.py deploy-delta`): a resource, a secret name, the target itself.
 
 Provisioning is the pack's provider operation (`vercel.py provision`, which reads back first and
-creates only what is missing); no agent touches the provider. Its record, docs/deploy.json, is
-committed and pushed at once (publish.py). In a feature sprint docs/deploy.json is in the frozen
+creates only what is missing); no agent touches the provider. Its record, docs/pack/deploy.json, is
+committed and pushed at once (publish.py). In a feature sprint docs/pack/deploy.json is in the frozen
 set, so the frozen record is written again and committed with it: the pack's own write, before any
 code. Never retried: a failure fails the step with the operation's reason.
 
@@ -70,13 +70,13 @@ def main(argv):
     if p.returncode != 0 or not doc.get("ok"):
         print(f"ship_provision: the provision operation failed: {doc.get('reason') or (p.stdout + p.stderr)[-2000:]}", file=sys.stderr)
         return 1
-    paths = ["docs/deploy.json"]
+    paths = ["docs/pack/deploy.json"]
     if kind == "coding":
         py(os.path.join(GATES, "frozen.py"), "record")
-        paths.append("docs/frozen.json")
+        paths.append("docs/pack/frozen.json")
     py(os.path.join(GATES, "publish.py"), "--repo", repo, "commit",
        "-m", "deploy: the test environment provisioned",
-       "-m", f"What the sprint order adds to the test environment ({why}); docs/deploy.json records its ids and address.",
+       "-m", f"What the sprint order adds to the test environment ({why}); docs/pack/deploy.json records its ids and address.",
        "--", *paths)
     print(json.dumps({"provisioned": True, "reason": why, "detail": json.dumps(doc, sort_keys=True)}))
     return 0

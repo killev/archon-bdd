@@ -15,13 +15,13 @@
       docs/architecture/code.yaml names (the architecture writes them), *.md, .gitignore, .archon/
       and tests/changes.md.
   foundation_history.py features [--base <ref>]
-      A coding sprint keeps every feature the base had: the features docs/frozen.json records
-      here are not fewer than the base's record holds, and none of the base's is missing.
+      A coding sprint keeps every feature the base had: the features docs/pack/frozen.json
+      records here are not fewer than the base's record holds, and none of the base's is missing.
   foundation_history.py base-v2 [--base <ref>]
       Prints yes when the base's docs/architecture/app.yaml is version 2 (a foundation the
       launch check holds), else no.
   foundation_history.py kind [--base <ref>]
-      Prints `foundation` when the base holds no docs/foundation.json and the tree does (the
+      Prints `foundation` when the base holds no docs/pack/foundation.json and the tree does (the
       sprint is a product's foundation), else `coding`: the mode validate.sh takes when it is
       called with none (a delivery agent's run). The workflows' own calls name the claimed kind.
 
@@ -43,6 +43,7 @@ import frozen  # noqa: E402  the lint configuration the architecture names
 
 FEATURE = re.compile(r"^docs/requirements/[^/]+\.yaml$")
 APP_YAML = "docs/architecture/app.yaml"
+FOUNDATION = frozen.WHEN_THERE[0]  # docs/pack/foundation.json
 
 
 def git(*a, check=True):
@@ -141,20 +142,20 @@ def recorded_features(text):
 
 def features(b):
     problems = []
-    p = subprocess.run(["git", "show", f"{b}:docs/frozen.json"], capture_output=True, text=True, timeout=60)
+    p = subprocess.run(["git", "show", f"{b}:{frozen.RECORD}"], capture_output=True, text=True, timeout=60)
     at_base = recorded_features(p.stdout) if p.returncode == 0 else set()
     if at_base is None:
-        return [f"the base's docs/frozen.json is not JSON"]
+        return [f"the base's {frozen.RECORD} is not JSON"]
     try:
-        here = recorded_features(open("docs/frozen.json").read())
+        here = recorded_features(open(frozen.RECORD).read())
     except OSError:
         here = set() if not at_base else None
     if here is None:
-        return ["docs/frozen.json is missing or not JSON, and the base records features"]
+        return [f"{frozen.RECORD} is missing or not JSON, and the base records features"]
     if len(here) < len(at_base):
-        problems.append(f"docs/frozen.json records {len(here)} feature(s), fewer than the base's {len(at_base)}")
+        problems.append(f"{frozen.RECORD} records {len(here)} feature(s), fewer than the base's {len(at_base)}")
     for f in sorted(at_base - here):
-        problems.append(f"the base's feature {f} is no longer recorded in docs/frozen.json")
+        problems.append(f"the base's feature {f} is no longer recorded in {frozen.RECORD}")
     for f in sorted(at_base):
         if not os.path.isfile(f):
             problems.append(f"the base's feature {f} is not in the tree")
@@ -184,10 +185,10 @@ def main(argv):
             print("yes" if base_v2(b) else "no")
             return 0
         if argv[0] == "kind":
-            at_base = subprocess.run(["git", "cat-file", "-e", f"{b}:docs/foundation.json"], capture_output=True,
+            at_base = subprocess.run(["git", "cat-file", "-e", f"{b}:{FOUNDATION}"], capture_output=True,
                                      timeout=60).returncode == 0
             # The committed checkpoint, not a file on disk (an untracked one steers nothing).
-            here = subprocess.run(["git", "cat-file", "-e", "HEAD:docs/foundation.json"], capture_output=True,
+            here = subprocess.run(["git", "cat-file", "-e", f"HEAD:{FOUNDATION}"], capture_output=True,
                                   timeout=60).returncode == 0
             print("foundation" if not at_base and here else "coding")
             return 0
