@@ -232,7 +232,8 @@ Everything a writer needs from the gates is here; their source is not to be read
   target, resource or secret name, `launch.py deploy-delta` says so (`provision`), and the
   deterministic provision operation creates it before the snapshot deploys; no agent does. The launch check (`launch.py local`) runs two copies side by side (A and B) and checks
   everything the list above says, and that after each copy's
-  own `stop` nothing of it is left. Every command runs as the next item says.
+  own `stop` nothing of it is left. It builds from the files a commit would hold: nothing
+  ignored (installed modules, a runner's output) is in the build. Every command runs as the next item says.
 - **`app.yaml`.** A command is a list of words (`[bash, scripts/start.sh]`); an older plain
   string is accepted when it is a plain command line (words, quotes, `$PORT`, `$NAME`, `&&`
   between commands), and anything else (`;`, a pipe, a redirect, another variable, `$(…)`)

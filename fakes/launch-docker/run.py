@@ -228,6 +228,31 @@ def main():
             ok("an unclean stop with real Docker: the check fails at the stop, and the volume left is removed by its label")
         else:
             fail(f"unclean stop (real): exit {rc}, ours: {left}: {out}")
+
+        # 4. The image is built from the files a commit would hold: a file the Dockerfile copies
+        #    that is ignored (installed here only) is not in the build context, so the build fails
+        #    at A: build with Docker's own message; once it is a new file that is not ignored, the
+        #    check passes without a commit.
+        subprocess.run(["git", "checkout", "-q", "--", "ops/stop.sh"], cwd=product, check=True)
+        write(os.path.join(product, ".gitignore"), "web/extra.txt\n")
+        write(os.path.join(product, "web/Dockerfile"), DOCKERFILE + "COPY extra.txt /extra.txt\n")
+        subprocess.run(["git", "commit", "-qam", "the image copies extra.txt"], cwd=product, check=True)
+        subprocess.run(["git", "add", ".gitignore"], cwd=product, check=True)
+        subprocess.run(["git", "commit", "-qm", "extra.txt is ignored"], cwd=product, check=True)
+        write(os.path.join(product, "web/extra.txt"), "here only\n")
+        rc, out = python([os.path.join(G, "launch.py"), "local"], product)
+        left = ours(d)
+        if rc == 1 and "FAIL A: build" in out and "extra.txt" in out and "launch local: FAIL at A: build" in out and left == "none":
+            ok("a Dockerfile that copies an ignored file: the build context is the commit's files, so it fails at A: build")
+        else:
+            fail(f"ignored file in the image (real): exit {rc}, ours: {left}: {out[-1500:]}")
+        write(os.path.join(product, ".gitignore"), "")
+        rc, out = python([os.path.join(G, "launch.py"), "local"], product)
+        left = ours(d)
+        if rc == 0 and "launch local: pass" in out and left == "none":
+            ok("the same file, new and not ignored: in the build, the check passes without a commit")
+        else:
+            fail(f"new file in the image (real): exit {rc}, ours: {left}: {out[-1500:]}")
     finally:
         d.close()
 

@@ -101,6 +101,8 @@ is removed after. `launch-docker` and `mutate-docker` use the test container's o
 - **The repair's approval is bound to its paths, not its bytes** (B7).
 - **The frozen record of a coding sprint is still the working tree's** (B8).
 - **`git archive` honours the product's export attributes** (I2).
+- **The tests' copy is built in the checkout, ignored files included**; the launch check builds
+  without them, from the files a commit would hold.
 - **The launch check trusts the Docker daemon's labels**: a lifecycle command given `$NAME` can
   label an object of its own with it; the removal stays bounded to that one name.
 - **A killed check leaves its product command running until the next janitor run**, and a killed

@@ -218,6 +218,43 @@ d = mk("oldimage")
 write(f"{d}/ops/build.sh", "#!/usr/bin/env bash\ntrue\n")
 expect_fail("an image not built from this tree (no build: the revision built in is not the commit)", "A: revision", "not the commit")
 
+# 12b. The copies are built from the files a commit would hold, never from the checkout as it is.
+#      An ignored file the build needs (installed modules, say) is not there: FAIL at A: build. A
+#      new file that is not ignored is there. Neither HEAD nor the checkout's index moves.
+d = mk("ignoredneed")
+write(f"{d}/.gitignore", "vendor/\n")
+must(["git", "add", ".gitignore"], cwd=d)
+must(["git", "commit", "-qm", "vendor is ignored"], cwd=d)
+write(f"{d}/vendor/needed", "installed here only\n")
+write(f"{d}/ops/build.sh", f"#!/usr/bin/env bash\ntest -f vendor/needed || {{ echo 'vendor/needed: no such file' >&2; exit 2; }}\n{COMPOSE_CMD} build\n")
+must(["git", "commit", "-qam", "the build needs vendor/"], cwd=d)
+expect_fail("a build that needs an ignored file (it works only in this checkout)", "A: build", "vendor/needed: no such file")
+d = mk("newfile")
+head0 = must(["git", "rev-parse", "HEAD"], cwd=d).strip()
+write(f"{d}/ops/build.sh", f"#!/usr/bin/env bash\ntest -f src/new.txt || {{ echo 'src/new.txt: no such file' >&2; exit 2; }}\n{COMPOSE_CMD} build\n")
+write(f"{d}/src/new.txt", "new, not yet committed, not ignored\n")
+r = launch(d)
+st = must(["git", "status", "--porcelain"], cwd=d)
+if (r.rc == 0 and "ok   the tree as a commit would hold it, copied apart" in r.out
+        and must(["git", "rev-parse", "HEAD"], cwd=d).strip() == head0
+        and " M ops/build.sh" in st and "?? src/" in st and left() == "empty" and records() == 0):
+    ok("a new file that is not ignored, and a changed one, are built; HEAD and the checkout's index do not move")
+else:
+    fail(f"new file: exit {r.rc}, status {st!r}, left {left()}: {r.out}")
+
+# 12c. A failed build keeps the end of its output whole enough for the writer: the cause that
+#      sits 5000 characters before the end is in the failure.
+d = mk("longbuild")
+write(f"{d}/ops/build.sh", "#!/usr/bin/env bash\necho 'error TS2307: the cause, far up' >&2\n"
+      "for i in $(seq 1 100); do echo \"$(printf 'x%.0s' $(seq 1 49))\" >&2; done\nexit 2\n")
+must(["git", "commit", "-qam", "a long build failure"], cwd=d)
+r = launch(d)
+if (r.rc == 1 and "FAIL A: build" in r.out and "error TS2307: the cause, far up" in r.out
+        and "launch local: FAIL at A: build" in r.out and left() == "empty" and records() == 0):
+    ok("a failed build whose cause is 5000 characters before its end: the cause is in the failure, nothing left")
+else:
+    fail(f"long build failure: exit {r.rc}, left {left()}: {r.out[:600]}")
+
 # 13. A version 1 app.yaml: the launch check and the foundation's form refuse it.
 d = mk("v1")
 write(f"{d}/docs/architecture/app.yaml", 'app:\n  start: "python3 -m http.server $PORT"\n  ready: /\n')
@@ -232,7 +269,7 @@ else:
 
 # 14. A cancel (SIGTERM) after the first container started: the check stops, cleans up, leaves nothing.
 d = mk("cancel")
-write(f"{d}/ops/start.sh", f"#!/usr/bin/env bash\necho $$ > start.pid\n{COMPOSE_CMD} up -d\nsleep 30\n")
+write(f"{d}/ops/start.sh", f"#!/usr/bin/env bash\necho $$ > {d}/start.pid\n{COMPOSE_CMD} up -d\nsleep 30\n")
 
 
 def started_container():

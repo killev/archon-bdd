@@ -11,6 +11,9 @@ commit it should.
       One line per step; any failure fails the check; when the cleanup also fails, the first
       failure is the one reported last. In order:
       - the records of earlier checks whose owner is gone are reconciled (projects.py janitor);
+      - the tree a commit made now would hold (tracked and new files, nothing ignored: no
+        installed modules, no runner's output) copied apart; A and B are built from it, so a
+        build that works only in this checkout fails here;
       - copy A: its project name allocated and recorded before anything starts; `build` (given
         $BDD_REVISION, the checkout's HEAD unless --revision); `start` (detached: it exits 0);
         `ready` answers; every service runs (healthy where it declares a health check) in
@@ -64,6 +67,7 @@ import yaml  # noqa: E402
 
 import appform  # noqa: E402
 import projects  # noqa: E402
+import safe  # noqa: E402
 from projects import StackError  # noqa: E402
 
 APP_YAML = appform.APP_YAML
@@ -154,11 +158,12 @@ class Local:
         self.docker = projects.Docker()
         self.stacks = []
         self.stopped = set()
+        self.tree = None  # the files a commit would hold, copied apart: what A and B are built from
         _, self.ready_s = projects.ready_spec(self.entry)
 
     def new_stack(self, letter):
         project = projects.allocate("launch", suffix=f"-{letter}", daemon=self.docker.daemon())
-        s = projects.Stack(self.entry, ".", project, self.docker, self.revision)
+        s = projects.Stack(self.entry, self.tree, project, self.docker, self.revision)
         self.stacks.append(s)
         return s
 
@@ -241,7 +246,13 @@ class Local:
             projects.release(s.project)
         step(f"{label}: stopped by its stop; nothing of {s.project} left, images removed by label, port free", proof)
 
+    def export(self):
+        self.tree = safe.make("launch-tree")
+        projects.export_tree(".", self.tree)
+        return "nothing ignored is built"
+
     def run(self):
+        step("the tree as a commit would hold it, copied apart", self.export)
         a = self.new_stack("a")
         self.up(a, "A")
         step("A: revision", lambda: self.revision_ok(a))
@@ -292,6 +303,8 @@ class Local:
         for s in self.stacks:
             s.close()
         self.docker.close()
+        if self.tree:
+            safe.discard_quietly(self.tree)
 
 
 def head():

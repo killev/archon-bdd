@@ -15,11 +15,12 @@ process of that number that started at another time: the number was reused) has 
 removed by that label; one whose owner lives is left alone. A copy kept running between
 sprints (`bdd-live-*`) is never recorded here and never touched.
 
-As a module: Docker, Stack, allocate, release, records, janitor, process_start, StackError.
+As a module: Docker, Stack, export_tree, allocate, release, records, janitor, process_start, StackError.
 Usage: projects.py janitor     reconcile the records of owners that are gone
        projects.py status      list the records
 """
 import http.client
+import io
 import json
 import os
 import re
@@ -27,6 +28,7 @@ import secrets
 import socket
 import subprocess
 import sys
+import tarfile
 import time
 
 sys.dont_write_bytecode = True
@@ -435,6 +437,40 @@ def _env_value(svc, key):
     return ""
 
 
+def export_tree(root, dest):
+    """The files of `root` as a commit made now would hold them, unpacked into `dest` (empty):
+    tracked files as they are on disk, new files that are not ignored, nothing ignored (installed
+    modules, a runner's output). A temporary index of its own, so HEAD and the checkout's index do
+    not move; unpacked with tarfile's `data` filter (nothing outside `dest`, no link out of it, no
+    device). Returns the tree's id."""
+    tmp = safe.make("export-index")
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": tmp, "LANG": "C", "GIT_CONFIG_NOSYSTEM": "1",
+           "GIT_INDEX_FILE": os.path.join(tmp, "index")}
+    # tar.umask=022: files 644 or 755, folders 755, whatever the checkout's config says, so an
+    # image built from them can read them as any user.
+    git = ["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "tar.umask=022", "-C", root]
+    try:
+        for args in (["read-tree", "HEAD"], ["add", "-A", "--", "."]):
+            p = subprocess.run(git + args, capture_output=True, text=True, timeout=600, env=env)
+            if p.returncode:
+                raise StackError(f"git {args[0]}: {p.stderr.strip()[-300:]}")
+        p = subprocess.run(git + ["write-tree"], capture_output=True, text=True, timeout=600, env=env)
+        tree = p.stdout.strip()
+        if p.returncode or not re.match(r"^[0-9a-f]{40}$", tree):
+            raise StackError(f"git write-tree: {p.stderr.strip()[-300:]}")
+        p = subprocess.run(git + ["archive", "--format=tar", tree], capture_output=True, timeout=600, env=env)
+        if p.returncode:
+            raise StackError(f"git archive: {p.stderr.decode('utf-8', 'replace').strip()[-300:]}")
+    finally:
+        safe.discard_quietly(tmp)
+    try:
+        with tarfile.open(fileobj=io.BytesIO(p.stdout), mode="r:") as t:
+            t.extractall(dest, filter="data")
+    except tarfile.FilterError as e:
+        raise StackError(f"the tree cannot be unpacked apart: {e}")
+    return tree
+
+
 class Stack:
     """One Compose project of an app.yaml version 2 entry with `services`: its lifecycle commands
     run through run.py (Docker allowed: they are the app's), one home from build to stop; what
@@ -626,7 +662,9 @@ class Stack:
     def must(self, key, timeout=600):
         code, stdout, out = self.run(key, timeout)
         if code:
-            raise StackError(f"the app's {key} failed (exit {code}): {out.strip()[-600:]}")
+            # a build's own summary comes last, after thousands of lines: the writer needs the cause
+            keep = 8000 if key == "build" else 600
+            raise StackError(f"the app's {key} failed (exit {code}): {out.strip()[-keep:]}")
         return stdout
 
     def start(self, timeout=600):
