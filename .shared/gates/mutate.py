@@ -294,6 +294,10 @@ def check(d, problems, bad=None):
     return (good_patches, good_ranges) if bad is not None else (patches, ranges)
 
 
+# The runner's own notice when --max-failures stopped it (searched: it may carry colour codes).
+STOPPED_EARLY = re.compile(r"Testing stopped early after \d+ maximum allowed failures")
+
+
 def run_tests(url, examples, first_failure=True, app=None):
     """The tests of `examples` at `url`: (verdict, detail, {example: passed}). Killed when a
     test fails on a check; survived only when every example had a test that ran and passed.
@@ -306,6 +310,9 @@ def run_tests(url, examples, first_failure=True, app=None):
     res = T.tests_of(rep)
     passed = {x: bool([t for t in res if x in t["tags"]]) and all(t["status"] == "expected" for t in res if x in t["tags"])
               for x in examples}
+    if first_failure and any(t["status"] in ("unexpected", "failed", "timedOut") for t in res):
+        # --max-failures=1 did its job: the runner's notice that it stopped early is not an error
+        rep["errors"] = [e for e in rep.get("errors") or [] if not STOPPED_EARLY.search(e.get("message", ""))]
     why = T.runner_failure(rep)
     if why:  # the run as a whole failed: no test's result is read, a kill neither
         return "not judged", why[:300], passed
