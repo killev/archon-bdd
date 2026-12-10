@@ -124,8 +124,9 @@ nodes:
             Change only `docs/requirements/<feature>.yaml` of the features the answer is about.
             Never touch the answer logs, `docs/order.yaml`, `docs/pack/frozen.json`, `tests/` or any
             other file (a script after you refuses the change otherwise and the run stops). Do not
-            commit. Reply with `summary`: what you changed, by file and id, or that the answer
-            changes no text.
+            stage, commit, stash or push: the pack does that after you. Delete a file with plain
+            `rm`. Reading git (`git diff`, `git status`, `git log`, `git show`) is fine. Reply with
+            `summary`: what you changed, by file and id, or that the answer changes no text.
 
         # 3. Checked by script: only the order's files and the logs; the requirements' form; the
         #    frozen record written again. The tests in progress are the writer's: left as they are.
@@ -268,8 +269,10 @@ nodes:
             decline the finding, saying why, when the test already checks what the example's `then`
             says and asks for nothing more. Change nothing that no finding, answer or gate names.
             An example a test cannot check as written is never bent to fit: name it in your
-            summary. Do not commit. Reply with `replies`, one per open finding of kind `test`: its
-            `id`, `done` (fixed or declined) and `why`; and `summary`: what you wrote or changed.
+            summary. Do not stage, commit, stash or push: the pack does that after you. Delete a
+            file with plain `rm`. Reading git (`git diff`, `git status`, `git log`, `git show`) is
+            fine. Reply with `replies`, one per open finding of kind `test`: its `id`, `done`
+            (fixed or declined) and `why`; and `summary`: what you wrote or changed.
 
         # The writer's contract, after (contract.py): nothing changed outside tests/, and the
         # writer did its work: a change under tests/ (since the last round's commit, so a round

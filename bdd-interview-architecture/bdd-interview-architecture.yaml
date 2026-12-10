@@ -758,10 +758,12 @@ nodes:
                until they report nothing but what waits for the architect's answers, or pass,
                at most five times; say what still fails if it does.
 
-            Do not commit. Reply with `questions`: the questions for the architect as
-            Markdown, one per line, `**Qn** <question> — <why it matters> — default:
-            <the question's default, or "none">`, and `ask: true`; or an empty
-            `questions` and `ask: false` when nothing is left to ask.
+            Do not stage, commit, stash or push: the pack does that after you. Delete a file
+            with plain `rm`. Reading git (`git diff`, `git status`, `git log`, `git show`) is
+            fine. Reply with `questions`: the questions for the architect as Markdown, one per
+            line, `**Qn** <question> — <why it matters> — default: <the question's default, or
+            "none">`, and `ask: true`; or an empty `questions` and `ask: false` when nothing is
+            left to ask.
 
         # The catalogue is the lenses': a question the writer would drop goes to
         # no-decision.yaml, never out of the catalogue, so a change to it is put back

@@ -159,8 +159,10 @@ nodes:
 
             Never touch the answer logs, `docs/order.yaml`, `docs/pack/frozen.json`, the code, or any
             file the order does not list (a script after you refuses the change otherwise and the
-            run stops). Do not commit. Reply with `summary`: what you changed, by file and id, or
-            that the answer changes no text.
+            run stops). Do not stage, commit, stash or push: the pack does that after you. Delete a
+            file with plain `rm`. Reading git (`git diff`, `git status`, `git log`, `git show`) is
+            fine. Reply with `summary`: what you changed, by file and id, or that the answer changes
+            no text.
 
         # 3. Checked by script: only the order's paths, the answer logs (and a feature sprint's
         #    tests); the kind's gates; the frozen record written again. Lists the ids it changed.

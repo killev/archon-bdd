@@ -77,7 +77,9 @@ nodes:
       where each fact was found. Write `docs/requirements/product.parts.md`: the parts a
       user meets and their facts, each with where it was found; when the brief points to
       nothing, say so plainly and name the parts the brief itself describes. Decide
-      nothing the brief leaves open, and ask nothing. Do not commit.
+      nothing the brief leaves open, and ask nothing. Do not stage, commit, stash or push: the
+      pack does that after you. Delete a file with plain `rm`. Reading git (`git diff`,
+      `git status`, `git log`, `git show`) is fine.
 
   # Each stage is saved into the ticket as soon as it is done (.shared/scripts/checkpoint.ts).
   - id: save_learn

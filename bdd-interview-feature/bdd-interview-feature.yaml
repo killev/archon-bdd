@@ -121,7 +121,9 @@ nodes:
       feature owns, with their facts and where each was found, copied, not
       rewritten; when the product reaches an existing source, look at that part of it
       again where product.parts.md is thin, and say how. Decide nothing the brief leaves
-      open, and ask nothing. Do not commit.
+      open, and ask nothing. Do not stage, commit, stash or push: the pack does that after you.
+      Delete a file with plain `rm`. Reading git (`git diff`, `git status`, `git log`,
+      `git show`) is fine.
 
       The reference the work copies, as `docs/architecture/app.yaml` names it:
       $reference.output.kind $reference.output.where (`none`: it copies no source that runs,
@@ -646,10 +648,12 @@ nodes:
             answers need more, say so in a question to the owner proposing how to split
             the feature.
 
-            Do not commit. Reply with `questions`: the questions for the owner as
-            Markdown, one per line, `**Qn** <question> — <why a user would
-            notice> — default: <the question's default, or "none">`, and `ask: true`; or an
-            empty `questions` and `ask: false` when nothing is left to ask.
+            Do not stage, commit, stash or push: the pack does that after you. Delete a file
+            with plain `rm`. Reading git (`git diff`, `git status`, `git log`, `git show`) is
+            fine. Reply with `questions`: the questions for the owner as Markdown, one per line,
+            `**Qn** <question> — <why a user would notice> — default: <the question's default,
+            or "none">`, and `ask: true`; or an empty `questions` and `ask: false` when nothing
+            is left to ask.
 
         # The check, by script alone, inside the loop, so what it finds has a writer to fix it:
         # the requirements gate, that the feature fits a sprint and its budget, and the owner's
@@ -986,7 +990,9 @@ nodes:
             as it is, and change nothing else. Reply with `rewritten` (ids) and `unmarked`. Run
             `python3 $PACK_DIR/.shared/gates/requirements.py docs/requirements/$INPUTS.feature.yaml`
             until it passes. Read only this checkout's `docs/` and `$PACK_DIR/.shared/docs/`;
-            never edit the parts or the owner's log; install or run nothing else. Do not commit.
+            never edit the parts or the owner's log; install or run nothing else. Do not stage,
+            commit, stash or push: the pack does that after you. Delete a file with plain `rm`.
+            Reading git (`git diff`, `git status`, `git log`, `git show`) is fine.
 
         # An example unmarked only on the words of an answer or a rule (checked word for word).
         - id: source_unmarked

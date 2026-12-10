@@ -196,8 +196,10 @@ nodes:
       mutation.md shows, each starting `- <id> (`; give every changed test and file its line in
       `tests/changes.md` as tests-format.md ("After the code") says. Change nothing outside
       `tests/`; never the code or `docs/`. Never read the source of `$PACK_DIR/.shared/gates/`.
-      Do not commit. The bdd pack sits at $PACK_DIR in this run only: in any file you write,
-      name a file of the pack as `bdd pack: .shared/<path>`, never by that path.
+      Do not stage, commit, stash or push: the pack does that after you. Delete a file with
+      plain `rm`. Reading git (`git diff`, `git status`, `git log`, `git show`) is fine. The bdd
+      pack sits at $PACK_DIR in this run only: in any file you write, name a file of the pack as
+      `bdd pack: .shared/<path>`, never by that path.
 
   # The record and the stronger tests, committed once the test writer finished: every survivor
   # has its line (one it did not answer gets "not answered"), nothing outside tests/ changed.

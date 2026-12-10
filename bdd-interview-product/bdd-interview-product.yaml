@@ -187,7 +187,9 @@ nodes:
             and `docs/requirements/plan/rules.md`. Apply every change the owner asked for, word
             for word where they gave words: what the owner decided about the list is settled,
             and no review finding overrides it. Fix what the check reported, then every finding
-            of the last review marked for you. Do not commit. Reply with `table`: the list as a
+            of the last review marked for you. Do not stage, commit, stash or push: the pack
+            does that after you. Delete a file with plain `rm`. Reading git (`git diff`,
+            `git status`, `git log`, `git show`) is fine. Reply with `table`: the list as a
             Markdown table (id, title, scope, depends on, estimate) for the owner to approve,
             then the rules as a short list.
 
