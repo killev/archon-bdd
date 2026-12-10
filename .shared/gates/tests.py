@@ -9,6 +9,10 @@ in BASE_URL; it stops everything after.
                       every browser-checked example has a test, the tests meet the
                       app only through its public interface, and they take their
                       address from BASE_URL;
+  tests.py static --foundation
+                      a product's foundation: at least one test is listed (the
+                      placeholder page's), and a test that names no example is
+                      accepted; every other rule of `static` holds;
   tests.py red        the new or changed tests fail on a check against the app as it
                       is now: the tests of a change, before code. On a product with a
                       foundation (app.yaml version 2, or docs/foundation.json) that is the
@@ -57,7 +61,7 @@ of the tests, the app's `reset` (docs/architecture/app.yaml) puts its data back;
 is given the copy under test (serve.App.test_values), so each test can set up the data it
 needs in that copy (tests-format.md).
 
-Usage: tests.py static|red|reference|final|history   (run from the repository root)
+Usage: tests.py static [--foundation]|red|reference|final|history   (run from the repository root)
 Prints what fails, one line each, and exits 1 when anything does.
 """
 import contextlib
@@ -401,17 +405,25 @@ def app_or_blank(root):
         yield b.url, "the app is not there yet", None
 
 
-def static(problems):
+def static(problems, foundation=False):
+    """`foundation`: a product's foundation, which has no example and writes one test, of its
+    placeholder page: at least one test is listed, and a test with no example is accepted."""
     waiting = set()
     examples, _ = requirements(deferred=waiting)
     rep, _ = playwright(["--list"])
     tests = tests_of(rep)
-    if not tests and examples:
+    if foundation and not tests:
+        said = errors(rep)
+        problems.append("a foundation lists no test: it writes one, of its placeholder page"
+                        + (f" (the listing: {said})" if said else ""))
+    elif not tests and examples:
         problems.append("no tests listed: " + errors(rep))
     named = set()
     for t in tests:
-        if not t["tags"]:
-            problems.append(f"{t['file']}:{t['line']} '{t['title']}' names no example (@R<n>.<x>)")
+        if not t["tags"] and not foundation:
+            problems.append(f"{t['file']}:{t['line']} '{t['title']}' names no example (@R<n>.<x>); a foundation's "
+                            "placeholder test is removed by the first feature sprint's tests (tests-format.md, "
+                            "\"The foundation's test\")")
         for tag in t["tags"]:
             if tag not in examples and tag not in waiting:
                 problems.append(f"{t['file']}:{t['line']} '{t['title']}' names {tag}, no such browser-checked example")
@@ -887,7 +899,10 @@ class NoStep(Exception):
 
 def run_step(step, problems):
     if step == "static":
-        static(problems)
+        extra = sys.argv[2:]
+        if extra not in ([], ["--foundation"]):
+            raise NoStep(" ".join([step, *extra]))
+        static(problems, foundation=extra == ["--foundation"])
     elif step == "red":
         trees = []
         try:

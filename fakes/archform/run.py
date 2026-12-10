@@ -425,12 +425,26 @@ arch(r)
 commit(r, "architecture")
 impl(r)
 write(f"{r}/tests/home.spec.ts", "test()\n")
+write(f"{r}/tests/run.sh", "true\n")
 commit(r, "implementation")
 h = hist(r, b)
-if h.rc == 1 and "writes tests/home.spec.ts: a foundation writes no test" in h.out:
-    ok("foundation history: a test file fails")
+if h.rc == 0 and "foundation history: the architecture at" in h.out and "no feature since" in h.out:
+    ok("foundation history: the placeholder's test and the tests' setup after the architecture pass")
 else:
     fail(f"history tests: {h.rc} {h.out}")
+r = repo("tests-early")
+b = head(r)
+write(f"{r}/tests/home.spec.ts", "test()\n")
+commit(r, "the test first")
+arch(r)
+commit(r, "architecture")
+impl(r)
+commit(r, "implementation")
+h = hist(r, b)
+if h.rc == 1 and "writes implementation (tests/home.spec.ts) before the architecture commit" in h.out:
+    ok("foundation history: a test written before the architecture commit fails (tests/ is implementation)")
+else:
+    fail(f"history tests-early: {h.rc} {h.out}")
 r = repo("feature-base")
 write(f"{r}/docs/requirements/search.yaml", "x\n")
 write(f"{r}/tests/a.spec.ts", "x\n")

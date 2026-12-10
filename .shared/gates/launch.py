@@ -7,7 +7,7 @@ commit it should.
       foundation (the default): app.yaml is version 2 and gives everything the launch check
       runs (services, Compose file, web service, build, start, stop, reset, dirty, fingerprint,
       ready, revision, probes). coding: app.yaml is in the form of its version (1 or 2).
-  launch.py local [--revision <sha>]
+  launch.py local [--revision <sha>] [--no-placeholder]
       One line per step; any failure fails the check; when the cleanup also fails, the first
       failure is the one reported last. In order:
       - the records of earlier checks whose owner is gone are reconciled (projects.py janitor);
@@ -19,8 +19,11 @@ commit it should.
         `ready` answers; every service runs (healthy where it declares a health check) in
         exactly that project, from app.compose, restarting unless stopped, and only the web port
         is published, on 127.0.0.1, at a port Docker chose; `revision` answers that commit;
-        every probe passes; a probe that `needs` a service fails while every container of that
-        service is stopped and passes once they are started again;
+        every probe passes; with --no-placeholder (a feature sprint's full validation), the
+        home address (/) answers without the words "Coming soon" (letter case ignored): the
+        foundation's placeholder page is replaced by the first feature sprint; a probe that
+        `needs` a service fails while every container of that service is stopped and passes
+        once they are started again;
       - reset: fingerprint (one line), dirty, the fingerprint differs, reset, it is as before;
       - copy B beside A (its own project): build, start, ready, services, revision, probes;
         `dirty` on B leaves A's fingerprint as it was;
@@ -78,6 +81,7 @@ LAUNCH = SETTINGS.get("launch") or {}
 BUILD_S = int(LAUNCH.get("build_seconds", 1800))
 CMD_S = int(LAUNCH.get("command_seconds", 600))
 SHA = re.compile(r"^[0-9a-f]{40}$")
+PLACEHOLDER = re.compile(r"coming\s+soon", re.I)  # the foundation's placeholder page (tasks/foundation.md)
 
 
 class Failed(Exception):
@@ -152,9 +156,10 @@ def poll(fn, seconds):
 
 
 class Local:
-    def __init__(self, doc, revision):
+    def __init__(self, doc, revision, no_placeholder=False):
         self.entry = doc["app"]
         self.revision = revision
+        self.no_placeholder = no_placeholder
         self.docker = projects.Docker()
         self.stacks = []
         self.stopped = set()
@@ -179,6 +184,16 @@ class Local:
     def probes(self, s, label):
         for p in self.entry.get("probes") or []:
             step(f"{label}: probe {p['path']}", lambda p=p: must_none(projects.probe_problem(s.url, p)))
+
+    def not_placeholder(self, s):
+        def proof():
+            status, body = projects.get(s.url + "/")
+            if status is None:
+                raise Failed(f"/: no answer ({body})")
+            if PLACEHOLDER.search(body):
+                raise Failed("the home address still shows the foundation's placeholder (\"Coming soon\"): a feature "
+                             "sprint puts a page of the product's own there (the task text, \"Fixed by the pack\")")
+        step("A: the home page is not the placeholder", proof)
 
     def needs(self, s):
         for p in self.entry.get("probes") or []:
@@ -257,6 +272,8 @@ class Local:
         self.up(a, "A")
         step("A: revision", lambda: self.revision_ok(a))
         self.probes(a, "A")
+        if self.no_placeholder:
+            self.not_placeholder(a)
         self.needs(a)
         self.reset_proof(a)
         b = self.new_stack("b")
@@ -333,7 +350,7 @@ def local(args):
     for line in projects.janitor(out=lambda m: print(f"     {m}", flush=True)):
         print(f"     janitor left: {line}")
     signal.signal(signal.SIGTERM, lambda *a: sys.exit(143))  # a cancel cleans up like a failure
-    check = Local(doc, revision)
+    check = Local(doc, revision, no_placeholder="--no-placeholder" in args)
     failure = None
     try:
         check.run()

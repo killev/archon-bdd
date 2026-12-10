@@ -107,7 +107,9 @@ if "--list" not in sys.argv:
     os.makedirs(outdir, exist_ok=True)
     open(os.path.join(outdir, ".last-run.json"), "w").write('{"status": "done"}\n')
 specs = []
-if "--list" in sys.argv:
+if case.get("no_default"):
+    pass  # only the tests case.json lists (a foundation's placeholder test, say)
+elif "--list" in sys.argv:
     specs.append(spec("the home page shows the feature @R1.a"))
 else:
     err = reset()
@@ -138,7 +140,8 @@ def mk(name):
     """A product with a foundation (app.yaml version 2, docs/foundation.json): web and db through
     Compose; its UI test runner (tests/run.sh) checks that / holds "feature-built", and does what
     tests/case.json says besides (more tests failing with a given message, errors of the run, an
-    exit status, breaking the app's dependency before it reports)."""
+    exit status, breaking the app's dependency before it reports; with `no_default`, only those
+    tests)."""
     d = f"{FAKE_ROOT}/p/{name}"
     write(f"{d}/docs/architecture/app.yaml", APP)
     write(f"{d}/compose.yaml", COMPOSE)
@@ -521,6 +524,65 @@ if '"provision": true' in seeded and '"added_secret_names": ["BDD_SEED_KEY"]' in
     ok("deploy-delta: a seed endpoint added to the target asks for its key (BDD_SEED_KEY)")
 else:
     fail(f"deploy-delta seed: {seeded}")
+
+# 7. The foundation's one test, of its placeholder page (rc.17, F): it names no example. A
+#    foundation's static step accepts it; a feature sprint's refuses it, saying the first sprint's
+#    tests remove it; once the tests' commit removed it, static and the history pass with no line
+#    in tests/changes.md.
+PH = "the home page shows Coming soon"
+SPEC_LINES = "import { test, expect } from '@playwright/test';\n\n" + "".join(
+    f"test('step {i}', async ({{ page }}) => {{\n  await page.goto('/');\n}});\n" for i in range(4))
+
+
+def static(dd, *args):
+    r_ = run(["python3", f"{G}/tests.py", "static", *args], cwd=dd, merge=True)
+    r_.out = r_.out.rstrip("\n")
+    return r_
+
+
+d = mk("placeholder")
+g(d, "rm", "-q", "docs/requirements/home.yaml")
+write(f"{d}/tests/case.json", json.dumps({"no_default": True, "tests": [{"title": PH}]}) + "\n")
+write(f"{d}/tests/home.spec.js", SPEC_LINES.replace("step 0", PH))
+g(d, "add", "-A")
+g(d, "commit", "-qm", "the foundation's placeholder test")
+r = static(d, "--foundation")
+ok("static --foundation: the placeholder's one test, which names no example, is accepted") if r.rc == 0 and "tests static: pass" in r.out \
+    else fail(f"static --foundation: rc {r.rc} {r.out}")
+r = static(d)
+if (r.rc == 1 and f"'{PH}' names no example (@R<n>.<x>); a foundation's placeholder test is removed by the first feature "
+        "sprint's tests (tests-format.md, \"The foundation's test\")" in r.out):
+    ok("plain static (a feature sprint) refuses a test with no example, and says the first sprint's tests remove the placeholder's")
+else:
+    fail(f"plain static on the placeholder test: rc {r.rc} {r.out}")
+write(f"{d}/tests/case.json", json.dumps({"no_default": True, "tests": [{"title": PH}, {"title": "a feature @R1.a"}]}) + "\n")
+r = static(d, "--foundation")
+if r.rc == 1 and "'a feature @R1.a' names R1.a, no such browser-checked example" in r.out and "names no example" not in r.out:
+    ok("static --foundation still refuses a test that names an example (a foundation has none)")
+else:
+    fail(f"static --foundation with an example: rc {r.rc} {r.out}")
+g(d, "checkout", "-q", "--", "tests/case.json")
+founded = g(d, "rev-parse", "HEAD").strip()
+g(d, "checkout", "-q", "-b", "sprint")
+write(f"{d}/docs/requirements/home.yaml", "rules:\n  - id: R1\n    examples:\n      - id: R1.a\n")
+g(d, "add", "-A")
+g(d, "commit", "-qm", "requirements")
+g(d, "rm", "-q", "tests/case.json")
+write(f"{d}/tests/home.spec.js", SPEC_LINES.replace("step 0", T1))
+g(d, "add", "-A")
+g(d, "commit", "-qm", "tests: the feature's, the placeholder's removed")
+write(f"{d}/src/home.txt", "the feature\n")
+g(d, "add", "-A")
+g(d, "commit", "-qm", "code")
+SP = copy_pack(f"{FAKE_ROOT}/pack-history")  # the requirements' own gate stood in: their form is not this case
+write(f"{SP}/.shared/gates/requirements.py", 'print("requirements: stand-in, pass")\n')
+r = static(d)
+h = run(["python3", f"{SP}/.shared/gates/tests.py", "history"], cwd=d, merge=True, extra_env={"BASE": founded})
+if (r.rc == 0 and h.rc == 0 and "history: requirements and tests before code at" in h.out and "0 changed after it" in h.out
+        and not os.path.exists(f"{d}/tests/changes.md") and left() == "empty"):
+    ok("the first sprint's tests' commit removed the placeholder's test: static and the history pass, no tests/changes.md line")
+else:
+    fail(f"after the placeholder's test is removed: static rc {r.rc} {r.out} | history rc {h.rc} {h.out}")
 
 if left() == "empty" and records() == 0:
     ok("at the end: nothing of any check is left, no record")

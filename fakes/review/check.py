@@ -199,9 +199,9 @@ given = sorted(os.listdir(d))
 if (pin["round"] == 1 and pin["rerun"] and not pin["continuation"] and "ops/reset.sh" in patch
         and "package-lock.json" not in patch and "docs/architecture/app.yaml" not in patch and "docs/order.yaml" not in patch
         and open(os.path.join(d, "task.md")).read() == open(os.path.join(PACK, ".shared/tasks/foundation.md")).read()
-        and os.listdir(os.path.join(d, "docs")) == ["architecture-format.md"]
+        and sorted(os.listdir(os.path.join(d, "docs"))) == ["architecture-format.md", "tests-format.md"]
         and pin["principles"] == open(os.path.join(PACK, ".shared/principles/foundation.md")).read()):
-    ok("pin: the task text, the format, the order, the validation and a diff without locks, records or frozen files")
+    ok("pin: the task text, the formats (app.yaml, the tests), the order, the validation and a diff without locks, records or frozen files")
 else:
     bad(f"pin round 1: {pin} given {given} patch {patch[:400]}")
 if st["verdict"] == "correct" and st["writer_open"] == 1 and st["asks"] == [{"finding": "F2", "role": "architect", "question": st["asks"][0]["question"]}]:

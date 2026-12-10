@@ -8,7 +8,9 @@
   B. the seal: the frozen set without the foundation's unsealed files until the seal, the
      deploy files named by the architecture, validate.sh's mode when none is given;
   C. the author's check (author_check.py) with a stand-in validation: a failing gate is for the
-     author's next round, a missing credential stops.
+     author's next round, a missing credential stops; the real validation's foundation mode runs
+     the placeholder's test (static --foundation, then final) before the launch check, and a
+     foundation tree with no test fails static --foundation.
 """
 import json
 import os
@@ -312,6 +314,25 @@ if r.rc == 0 and '"verdict": "pass"' in r.out:
     ok("no deploy target: the gates alone decide")
 else:
     fail(f"nodeploy: rc {r.rc} {r.out}")
+
+# The real validation's steps for a foundation: the tests' form with at least one test (the
+# placeholder page's), then that test against the started app, both before the launch check; the
+# placeholder step only in a feature sprint's full validation.
+judge(r'''import re, sys
+text = open(sys.argv[1] + "/.shared/gates/validate.sh").read()
+found = re.search(r"\n  foundation\)(.*?);;", text, re.S).group(1)
+at = [found.find(w) for w in ("linter", 'tests.py" static --foundation', 'tests.py" final', 'launch.py" local')]
+print("ok   validate.sh foundation: the linter, static --foundation, final, then the launch check (no --no-placeholder)"
+      if -1 not in at and at == sorted(at) and "--no-placeholder" not in found else f"FAIL foundation mode: {found}")
+v2 = re.search(r"launch_if_base_v2\(\) \{(.*?)\n\}", text, re.S).group(1)
+print("ok   validate.sh all: the launch check with --no-placeholder (a feature sprint replaces the placeholder)"
+      if 'launch.py" local --no-placeholder' in v2 else f"FAIL all mode: {v2}")
+''', PACK)
+r = run(["python3", f"{G}/tests.py", "static", "--foundation"], cwd=T, merge=True)
+if r.rc == 1 and "a foundation lists no test: it writes one, of its placeholder page" in r.out:
+    ok("a foundation tree with no test fails static --foundation")
+else:
+    fail(f"static --foundation with no test: rc {r.rc} {r.out}")
 
 # The loops' ends (a dry run without code does not run them): each loop ends only on a pass.
 judge(r'''import subprocess, sys, yaml

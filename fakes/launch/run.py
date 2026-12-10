@@ -255,6 +255,34 @@ if (r.rc == 1 and "FAIL A: build" in r.out and "error TS2307: the cause, far up"
 else:
     fail(f"long build failure: exit {r.rc}, left {left()}: {r.out[:600]}")
 
+# 12d. --no-placeholder (a feature sprint's full validation): after A's probes, the home address
+#      must not show the foundation's placeholder ("Coming soon", letter case ignored). The home
+#      probe's marker is on the page either way. Without the word the same app passes.
+d = mk("placeholder")
+jset(d, 'c["services"]["web"]["x-fake"]["greeting"] = "Coming SOON"')
+r = launch(d, "--no-placeholder")
+lines = r.out.split("\n")
+if (r.rc == 1 and "ok   A: probe /" in r.out
+        and any("FAIL A: the home page is not the placeholder" in l and "the home address still shows the foundation's "
+                "placeholder (\"Coming soon\"): a feature sprint puts a page of the product's own there (the task text, "
+                "\"Fixed by the pack\")" in l for l in lines)
+        and "launch local: FAIL at A: the home page is not the placeholder" in lines[-1]
+        and left() == "empty" and records() == 0):
+    ok("--no-placeholder: a home page that still says \"Coming soon\" fails at its own step after the probes; nothing left")
+else:
+    fail(f"placeholder with --no-placeholder: exit {r.rc}, left {left()}: {r.out}")
+r = launch(d)
+if r.rc == 0 and "launch local: pass" in r.out and "the home page is not the placeholder" not in r.out and left() == "empty":
+    ok("without --no-placeholder (the foundation, the base check) the placeholder passes: no such step")
+else:
+    fail(f"placeholder without the word: exit {r.rc}, left {left()}: {r.out}")
+jset(d, 'c["services"]["web"]["x-fake"]["greeting"] = "the product\'s own page"')
+r = launch(d, "--no-placeholder")
+if r.rc == 0 and "ok   A: the home page is not the placeholder" in r.out and "launch local: pass" in r.out and left() == "empty":
+    ok("--no-placeholder: a home page of the product's own passes the step")
+else:
+    fail(f"own page with --no-placeholder: exit {r.rc}, left {left()}: {r.out}")
+
 # 13. A version 1 app.yaml: the launch check and the foundation's form refuse it.
 d = mk("v1")
 write(f"{d}/docs/architecture/app.yaml", 'app:\n  start: "python3 -m http.server $PORT"\n  ready: /\n')
@@ -419,9 +447,46 @@ if (r.rc == 0 and "launch remote: pass" in r.out and r2.rc == 1 and "FAIL revisi
 else:
     fail(f"launch remote: {r.rc}/{r2.rc}/{r3.rc}/{r4.rc}: {r.out} | {r2.out} | {r3.out} | {r4.out}")
 
-# 18. validate.sh foundation, end to end: the architecture commit, then the implementation; the
-#     frozen set recorded with the ops files allowed, then sealed. And the same tree with a
-#     feature file fails the foundation's history.
+# 18. validate.sh foundation, end to end: the architecture commit, then the implementation (with
+#     the placeholder page and tests/ whole: a stand-in runner with its one test, which names no
+#     example, and a stand-in of the runner's package for the standard checks, installed and
+#     ignored); the frozen set recorded with the ops files allowed, then sealed. And the same
+#     tree with a feature file fails the foundation's history.
+PLACEHOLDER_RUNNER = r'''import json, os, sys, urllib.request
+base, out = os.environ["BASE_URL"], os.environ["PLAYWRIGHT_JSON_OUTPUT_FILE"]
+res, status = [], "expected"
+if "--list" not in sys.argv:
+    err = None
+    try:
+        body = urllib.request.urlopen(base + "/", timeout=5).read().decode()
+        if "Coming soon" not in body:
+            err = "Error: expect(locator).toBeVisible() failed\nLocator: getByText('Coming soon')"
+        # What page-report.js does in a browser: the page's address, through the gates' proxy.
+        urllib.request.urlopen(urllib.request.Request(base + "/__bdd/page", method="POST", data=json.dumps(
+            {"url": "/", "size": [1280, 720], "cut": []}).encode()), timeout=5).read()
+    except OSError as e:
+        err = f"Error: page.goto: net::ERR_CONNECTION_REFUSED at {base}/ ({e})"
+    res, status = [{"duration": 10, "errors": [{"message": err}] if err else []}], "unexpected" if err else "expected"
+json.dump({"suites": [{"title": "home.spec.js", "file": "home.spec.js", "suites": [], "specs": [
+    {"title": "the home page shows Coming soon", "file": "home.spec.js", "line": 3, "tags": [],
+     "tests": [{"status": status, "results": res}]}]}], "errors": []}, open(out, "w"))
+sys.exit(0 if status == "expected" else 1)
+'''
+# The runner's package as standard.mjs loads it (tests/node_modules): each page answers, nothing is cut.
+PLAYWRIGHT_STANDIN = '''const tab = () => {
+  let at = '';
+  return {
+    goto: async (u) => { at = u; const r = await fetch(u); return { ok: () => r.ok }; },
+    url: () => at,
+    waitForTimeout: async () => {},
+    evaluate: async () => [],
+    close: async () => {},
+  };
+};
+exports.chromium = {
+  launch: async () => ({ newContext: async () => ({ newPage: async () => tab(), close: async () => {} }), close: async () => {} }),
+};
+'''
 if shutil.which("alint"):
     d = f"{FAKE_ROOT}/p/foundation"
     os.makedirs(d)
@@ -456,7 +521,17 @@ rules:
     must(["git", "commit", "-qm", "architecture"], cwd=d)
     shutil.copytree(f"{src}/ops", f"{d}/ops")
     shutil.copy(f"{src}/compose.yaml", f"{d}/")
+    jset(d, 'c["services"]["web"]["x-fake"]["greeting"] = "Coming soon"')
     write(f"{d}/ops/lint.sh", "#!/usr/bin/env bash\necho linted\n")
+    write(f"{d}/.gitignore", "tests/node_modules/\ntests/test-results/\n")
+    write(f"{d}/tests/run.sh", '#!/usr/bin/env bash\npython3 "$(dirname "${BASH_SOURCE[0]}")/report.py" "$@"\n')
+    write(f"{d}/tests/report.py", PLACEHOLDER_RUNNER)
+    write(f"{d}/tests/package.json", '{"private": true, "devDependencies": {"@playwright/test": "0.0.0-fake"}}\n')
+    write(f"{d}/tests/home.spec.js", "import { test, expect } from '@playwright/test';\n\n"
+          "test('the home page shows Coming soon', async ({ page }) => {\n  await page.goto('/');\n"
+          "  await expect(page.getByText('Coming soon')).toBeVisible();\n});\n")
+    write(f"{d}/tests/node_modules/@playwright/test/package.json", '{"name": "@playwright/test", "main": "index.js"}\n')
+    write(f"{d}/tests/node_modules/@playwright/test/index.js", PLAYWRIGHT_STANDIN)
     must(["git", "add", "-A"], cwd=d)
     must(["git", "commit", "-qm", "implementation"], cwd=d)
 
@@ -470,9 +545,14 @@ rules:
     must(["git", "add", "-A"], cwd=d)
     must(["git", "commit", "-qm", "seal"], cwd=d)
     r2 = validate("foundation", "--base", base)
-    if (r.rc == 0 and "launch local: pass" in r.out and "foundation history: the architecture at" in r.out
+    order = [r.out.find(w) for w in ("linted", "tests.py static --foundation", "tests static: pass",
+                                      "tests.py final", "suite: 1 tests", "standard: 1 pages",
+                                      "foundation history: the architecture at", "launch local: pass")]
+    if (r.rc == 0 and -1 not in order and order == sorted(order)
             and "allowed path(s) differ" in r.out and r2.rc == 0 and "== all gates pass" in r2.out):
-        ok("validate.sh foundation: architecture, form, alint, lint, history, launch check, frozen set (ops allowed before the seal, sealed after)")
+        ok("validate.sh foundation: architecture, form, alint, lint, the tests' form with the placeholder's one test "
+           "(static --foundation), that test passing on the started app with the standard checks (final), history, "
+           "launch check, frozen set (ops allowed before the seal, sealed after)")
     else:
         fail(f"validate.sh foundation: {r.rc}/{r2.rc}: {r.out}\n---\n{r2.out}")
     write(f"{d}/docs/requirements/search.yaml", "rules: []\n")

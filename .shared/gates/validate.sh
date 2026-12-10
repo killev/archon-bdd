@@ -21,18 +21,25 @@
 #                                            on every page the tests opened, the history, every
 #                                            feature the base recorded still recorded, the
 #                                            launch check when the base has a version 2
-#                                            foundation, and the frozen set unchanged but the
-#                                            paths named after --allow (the sealed files the
-#                                            sprint order unseals for this sprint's data)
+#                                            foundation (with its home page no longer the
+#                                            foundation's placeholder: launch.py local
+#                                            --no-placeholder), and the frozen set unchanged
+#                                            but the paths named after --allow (the sealed
+#                                            files the sprint order unseals for this sprint's
+#                                            data)
 #   <pack>/.shared/gates/validate.sh lint           only the lint command (after its install)
 # A foundation sprint (a product's first: no feature):
 #   <pack>/.shared/gates/validate.sh foundation [--allow <path>]...
 #                                            the architecture (its form, app.yaml version 2
 #                                            complete, `alint check`), the lint command, the
+#                                            tests' form with at least one test (tests.py static
+#                                            --foundation: the placeholder page's), that test
+#                                            passing against the started app and the standard
+#                                            checks on its page (tests.py final), the
 #                                            foundation's history (architecture first, no
-#                                            feature, no test), the launch check (launch.py
-#                                            local), and the frozen set unchanged but its
-#                                            unsealed files the record does not hold yet
+#                                            feature), the launch check (launch.py local), and
+#                                            the frozen set unchanged but its unsealed files
+#                                            the record does not hold yet
 #                                            (frozen.py check --unsealed: what the foundation
 #                                            writes before its seal) and the paths named after
 #                                            --allow
@@ -61,7 +68,7 @@ while [ $# -gt 0 ]; do
     lint|requirements|tests|all|foundation)
       [ -z "$mode_given" ] || { echo "validate.sh: one mode only"; exit 2; }
       mode="$1"; mode_given=1; shift ;;
-    *) sed -n '2,45p' "$G/validate.sh"; exit 2 ;;
+    *) sed -n '2,53p' "$G/validate.sh"; exit 2 ;;
   esac
 done
 if [ -z "$mode_given" ]; then
@@ -91,7 +98,7 @@ linter() {
 launch_if_base_v2() {
   local v2
   if v2="$(python3 "$G/foundation_history.py" base-v2)"; then
-    if [ "$v2" = yes ]; then run python3 "$G/launch.py" local
+    if [ "$v2" = yes ]; then run python3 "$G/launch.py" local --no-placeholder
     else echo "== launch: the base has no version 2 foundation; no launch check"; fi
   else echo "== launch: the base cannot be read: $v2"; fail=1; fi
 }
@@ -111,6 +118,7 @@ case "$mode" in
        run python3 "$G/architecture.py"; run python3 "$G/launch.py" form --kind foundation
        run alint check -c .alint.yml
        linter
+       run python3 "$G/tests.py" static --foundation; run python3 "$G/tests.py" final
        run python3 "$G/foundation_history.py" foundation
        run python3 "$G/launch.py" local ;;
 esac

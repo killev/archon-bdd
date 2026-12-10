@@ -395,8 +395,10 @@ check(rc == 0 and out["answered"] is True and out["unanswered"] == "F3" and "**F
 rc, out, err = script("brief", repo, A, round="1", kind="foundation", dir=D2, order="docs/order.yaml",
                       repo="github.com/acme/counter", report="", validation="", logged="[]")
 check(rc == 0 and "You deliver one task" in out["work"] and "{{" not in out["work"]
-      and open(os.path.join(PACK, ".shared/tasks/foundation.md")).read().strip() in out["work"],
-      "round 1: the first text, the task text word for word, every placeholder filled", (rc, err))
+      and open(os.path.join(PACK, ".shared/tasks/foundation.md")).read().strip() in out["work"]
+      and "/.shared/docs/architecture-format.md`, `" in out["work"] and "/.shared/docs/tests-format.md`" in out["work"],
+      "round 1: the first text, the task text word for word, every placeholder filled; a foundation's writer is "
+      "given the formats of app.yaml and of the tests", (rc, err))
 json.dump(["counter/R3"], open(os.path.join(A, "bdd-deliver", "reopened.json"), "w"))
 rc, out, err = script("brief", repo, A, round="2", kind="coding", dir=D2, order="docs/order.yaml",
                       repo="github.com/acme/counter", report="/a/report.md", validation="/a/validation.txt",

@@ -8,8 +8,9 @@
         under tests/: a foundation is a product's first sprint;
       - the branch (base..HEAD) has a commit that changes docs/architecture/app.yaml and no
         implementation, and every commit with implementation comes after it;
-      - no commit of the branch, and not the tree as it is on disk, holds a feature requirement
-        or a file under tests/ but tests/changes.md.
+      - no commit of the branch, and not the tree as it is on disk, holds a feature requirement.
+      A foundation may write under tests/ (the tests' setup and the placeholder page's one test);
+      those files are implementation, so they come after the architecture commit.
       Implementation: every path but docs/, .alint.yml, the lint configuration files
       docs/architecture/code.yaml names (the architecture writes them), *.md, .gitignore, .archon/
       and tests/changes.md.
@@ -73,10 +74,6 @@ def is_feature(path):
     return bool(FEATURE.match(path)) and not path.endswith("questions.yaml")
 
 
-def is_test(path):
-    return path.startswith("tests/") and path != "tests/changes.md"
-
-
 def implementation(path, lint=frozenset()):
     """Implementation: what is not the architecture (docs/, .alint.yml, the lint configuration
     the architecture writes with it), nor tests/changes.md, *.md, .gitignore or .archon/."""
@@ -115,8 +112,6 @@ def foundation(b):
         for p in files:
             if is_feature(p):
                 problems.append(f"{c[:8]} writes a feature requirement ({p}): a foundation has no feature")
-            elif is_test(p):
-                problems.append(f"{c[:8]} writes {p}: a foundation writes no test (only tests/changes.md)")
         if arch is None and APP_YAML in files and not impl:
             arch = c
         if impl and first_impl is None:
@@ -129,12 +124,10 @@ def foundation(b):
     for p in disk_files():
         if is_feature(p):
             problems.append(f"the tree holds a feature requirement ({p}): a foundation has no feature")
-        elif is_test(p):
-            problems.append(f"the tree holds {p}: a foundation writes no test (only tests/changes.md)")
     if not problems:
         print(f"foundation history: the architecture at {arch[:8]}, "
               + (f"the implementation from {first_impl[:8]}" if first_impl else "no implementation committed yet")
-              + f"; no feature, no test since {b[:8]}")
+              + f"; no feature since {b[:8]}")
     return problems
 
 
