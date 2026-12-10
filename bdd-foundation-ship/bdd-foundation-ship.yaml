@@ -165,7 +165,7 @@ nodes:
     bash: |
       exec 3>&1 1>&2
       set -euo pipefail
-      python3 -I -c 'import json, sys; print(json.dumps({"outcome": "none", "head": sys.argv[1], "summary": "a foundation has no examples; the placeholder's test is written with the skeleton"}))' "$(git rev-parse HEAD)" >&3
+      python3 -I -c 'import json, sys; print(json.dumps({"outcome": "none", "head": sys.argv[1], "summary": "a foundation has no examples; the test of the placeholder is written with the skeleton"}))' "$(git rev-parse HEAD)" >&3
     output_format:
       type: object
       properties:

@@ -51,7 +51,7 @@ inputs:
     default: ""
     description: >-
       The heading of tests/mutations.md under which bdd-mutate runs, once, in a feature sprint
-      (`Sprint #<n>`). Empty: no mutation step (a foundation has no tests).
+      (`Sprint #<n>`). Empty: no mutation step (a foundation has no examples).
 
 returns: { node: report, outcome: outcome, summary: summary }
 

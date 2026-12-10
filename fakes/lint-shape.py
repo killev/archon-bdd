@@ -16,12 +16,15 @@ Fails on:
   named `features`, fanning out `bdd-interview-feature`;
 - **layering**: no `archon-*` workflow includes a `bdd-*` one (the copied blocks know nothing of
   the pack around them).
+- **bash**: a step's `bash` (and a loop's `until_bash`) that `bash -n` refuses: the fakes stub many
+  steps by id, so a quote broken by a text change would only show in a real run.
 
 Usage: fakes/lint-shape.py   (from anywhere; exit 1 on a finding)
 """
 import json
 import os
 import re
+import subprocess
 import sys
 
 import yaml
@@ -89,6 +92,11 @@ def main():
                 if (n["id"], n["workflow"]) != CHILD:
                     problems.append(f"{rel}: {n['id']}: a child run of {n['workflow']}; child runs are for the feature interviews only "
                                     f"(a step `{CHILD[0]}` of {CHILD[1]})")
+            for key, text in (("bash", n.get("bash")), ("until_bash", (n.get("loop_group") or {}).get("until_bash"))):
+                if isinstance(text, str):
+                    p = subprocess.run(["bash", "-n"], input=text, text=True, capture_output=True)
+                    if p.returncode:
+                        problems.append(f"{rel}: {n['id']}: its {key} is not valid bash: {p.stderr.strip()[:200]}")
             if "wait" in n:
                 if loop is None:
                     problems.append(f"{rel}: {n['id']}: a wait outside a loop; a person is asked as a loop's last step")
