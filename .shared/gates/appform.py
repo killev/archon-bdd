@@ -256,7 +256,7 @@ def deploy_problems(d, out, root="."):
     files = d.get("files")
     if not isinstance(files, list) or not files:
         out.append("deploy.files must list the files the deployment needs beyond the app (the provider's "
-                   "configuration, the seed endpoint's code and content): the only files a deploy repair may change")
+                   "configuration, the seed endpoint's code and content)")
     else:
         for f in files:
             why = path_problem(f, root, "deploy.files entry") if isinstance(f, str) else f"deploy.files entry {f!r} must be a path"

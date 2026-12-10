@@ -43,23 +43,13 @@ An app of `app.yaml` version 2 runs its services in Docker. Before anything star
 no one else uses (`bdd-gate-<hex>`, `bdd-launch-<hex>-a|b`) is allocated and recorded, with the
 owning process's number and start time, under `~/.cache/bdd-pack/projects/`. What Docker holds of
 it is removed only by the exact label `com.docker.compose.project=<that name>`, each object read
-back first; never `prune`, never a pattern, so two gates and a kept copy on one daemon leave each
-other alone. The janitor (`launch.py janitor`, and the start of every `launch.py local`)
-reconciles only the records whose owner is gone, ending a gone owner's lifecycle command first;
+back first; never `prune`, never a pattern, so two gates on one daemon leave each other alone.
+The janitor (`launch.py janitor`, and the start of every `launch.py local`) reconciles only the
+records whose owner is gone, ending a gone owner's lifecycle command first;
 a record is released once nothing of its project is left. The gates' Compose override
 (`$BDD_COMPOSE_OVERRIDE`) adds a label and, in the mutation step, two bind mounts of the step's
 own folders; what a container writes there is read back as a bounded regular file
 (`run.read_child`).
-
-## The kept copy — `.shared/deploy/live.py`
-
-A product's last snapshotted commit keeps running between sprints, from a tree of its own under
-`~/.bdd-pack/live/<owner>__<name>/` (written from `git archive`), as the Docker project
-`bdd-live-<product>-<digest>-<sha8>`, recorded in that product's `state.json` only (the janitor
-never sees it). A new copy is staged beside the one serving and replaces it only after the
-snapshot passed; the previous copy is stopped by its own `stop`, what is left removed by its
-project's exact label. One run of a product snapshots at a time (its reservation, held to the
-merge; taken over only after `deploy.reservation_hours`).
 
 ## The deploy token — `.shared/deploy/vercel.py`
 
@@ -70,7 +60,9 @@ Authorization header of a call to Vercel's REST API, follows no redirect, and re
 it prints (the token, the seed key, URL credentials, bearer values), because Archon's logs and the
 pack's comments leave the container. The API base can be replaced only by a fake on
 `127.0.0.1`. It offers a fixed set of operations, each bound to the product, its ledger and a
-phase, and no delete. The agents' prompts still say never to read `~/.bdd-pack`.
+phase, and no delete. The agents' prompts still say never to read `~/.bdd-pack`. One run of a
+product snapshots at a time (its reservation, held to the merge; taken over only after
+`deploy.reservation_hours`).
 
 ## Pushes — `.shared/gates/publish.py`
 
@@ -95,10 +87,9 @@ is removed after. `launch-docker` and `mutate-docker` use the test container's o
   they are proved against the real API only in plan step 9.
 - **The provider ledger proves ownership by its own records** (B3): a third party that creates the
   intended name in the team inside the lost-answer window would be adopted.
-- **Crash windows the snapshot does not reconcile itself** (B5, B6, B9): a crash inside the
-  repair's commit leaves the checkout dirty; a seed whose answer was lost is sent again.
+- **Crash windows the snapshot does not reconcile itself** (B5, B6, B9): a seed whose answer was
+  lost is sent again.
 - **The reservation fences runs, not every step** (B9).
-- **The repair's approval is bound to its paths, not its bytes** (B7).
 - **The frozen record of a coding sprint is still the working tree's** (B8).
 - **`git archive` honours the product's export attributes** (I2).
 - **The tests' copy is built in the checkout, ignored files included**; the launch check builds

@@ -78,11 +78,11 @@ names a hosting target, on the deployment. Written into `app.yaml` (the format:
   needs is installed on this computer.
 - **D2 Detached start.** `start` brings every service up detached and exits 0; `stop` is the
   only teardown and removes the project's containers, networks and volumes; every service has
-  `restart: unless-stopped`, and Docker starts at login, so a kept copy outlives the run that
-  started it and a restart of the computer.
+  `restart: unless-stopped`, and Docker starts at login, so a copy outlives a restart of the
+  computer.
 - **D3 Ports.** Only the web service publishes a port, on `127.0.0.1`, chosen by Docker
   (`127.0.0.1::<port>`); every Compose name comes from `$NAME` (`-p "$NAME"`), so two copies run
-  side by side. A kept copy answers on `127.0.0.1` only.
+  side by side.
 - **D4 Ready and revision.** `ready` answers 2xx once every service the pages need answers (its
   body says so for each, e.g. `"database":"ok"`); `revision` answers the 40-character commit
   the app was built from (`$BDD_REVISION`, given to the build only: a build argument baked into

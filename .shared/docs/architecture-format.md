@@ -171,8 +171,8 @@ reference:                       # optional, as in version 1
 - **`deploy`.** Only what the architecture decides: the provider, the wished project name, the
   resources and plans, the secrets' names, the seed endpoint, the probes, and `files`: the deploy
   files, what the deployment needs beyond the app (the provider's configuration, the seed
-  endpoint's code and the content it loads). They are the only files a deploy repair may change;
-  the foundation writes them after its architecture and they are frozen at its seal. The seed
+  endpoint's code and the content it loads). The foundation writes them after its architecture
+  and they are frozen at its seal. The seed
   endpoint answers a POST carrying `Authorization: Bearer $BDD_SEED_KEY` (a provider secret the
   pack sets) with JSON `{"loaded": <how many items>}`; the deployment answers `revision` with
   `$BDD_REVISION`, which the pack gives its build. The deploy and the seed are safe to run twice for one commit: an

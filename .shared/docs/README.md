@@ -256,8 +256,7 @@ Run from the repository root.
 | `python3 <pack>/.shared/gates/mutate.py check\|patches\|logic\|report <dir>` | the mutation step after the code (mutation.md): code patches and Stryker logic mutants run against the tests; what survived | `bdd-mutate` |
 | `python3 <pack>/.shared/deploy/ship_provision.py` | the test environment created or brought up to the sprint's architecture, before the build; commits `docs/deploy.json` | ships |
 | `python3 <pack>/.shared/deploy/vercel.py provision\|deploy\|revision\|seed\|alias\|status` | the pack's only holder of the deploy token: fixed operations on the product's Vercel project, bound to its ledger and a phase, no delete, every output redacted | provision, snapshot |
-| `python3 <pack>/.shared/deploy/live.py stage\|promote\|retire\|serving\|reserve\|release\|status` | the kept copy of the last snapshot on this machine, and the product's reservation | snapshot, merge |
-| `python3 <pack>/.shared/deploy/snapshot.py <step>` | the snapshot's deterministic steps, each recorded before it answers; the merge's recheck | snapshot, merge |
+| `python3 <pack>/.shared/deploy/snapshot.py <step>` | the snapshot's deterministic steps, each recorded before it answers; the product's reservation, held to the merge; the merge's recheck | snapshot, merge |
 
 ## Roles and models
 
@@ -271,7 +270,7 @@ that every check is made by the other provider holds only when these aliases are
 | `@bdd-writer` | Claude Opus | `large` | learns the source, proposes the features, writes requirements, architecture and tests, applies an answer |
 | `@bdd-lens` | Claude Opus | `large` | the lens questions of the interviews |
 | `@bdd-fast` | Claude Sonnet | `medium` | picking the lenses (`route`), grouping their questions (`group`) |
-| `@bdd-checker` | Codex | `medium` | reviews what `@bdd-writer` wrote in the interviews and the snapshot's repairs; the source check |
+| `@bdd-checker` | Codex | `medium` | reviews what `@bdd-writer` wrote in the interviews; the source check |
 | `@review-tests` | Codex | `medium` | reviews the UI tests in `bdd-tests` |
 | `@bdd-mutator` | Claude Opus | `@bdd-writer`, then `large` | the mutation step's mistakes |
 | `@implementer` | Claude Opus | `large` | writes the code (`archon-implement`) |

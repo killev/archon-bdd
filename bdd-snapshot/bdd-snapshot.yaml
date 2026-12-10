@@ -2,25 +2,19 @@ name: bdd-snapshot
 description: |
   A building block, not for a run of its own: the snapshot both build workflows of the bdd
   pack (bdd-sprint-ship, bdd-foundation-ship) include right before their merge. The sprint's reviewed and
-  published head is kept running on this machine and deployed to the product's test
-  environment; both must serve exactly that commit, with the content loaded and every probe
-  passing, before the merge may go on.
+  published head is deployed to the product's test environment; it must serve exactly that
+  commit, with the content loaded and every probe passing, before the merge may go on.
 
-  target (the pull request at HEAD, clean, published, the base pinned) → reserve (the
-  product's reservation, held to the merge) → provision (read back, only what is missing is
-  created) → attempts, at most three (the deploy and two repairs): begin (the attempt
-  debited, or continued after a crash) → local (live.py stage: a candidate copy beside the
-  one serving) → remote (deploy, revision, seed, content, probes; a failure classified:
-  build, revision, seed, probe → repair; auth, quota, outage, token → stop) → repair (an
-  agent, the deploy files only, no side effect) → scope (the whole diff inside the deploy
-  files) → review (the other provider) → commit (its tests/changes.md line, the frozen
-  record, publish.py, then the full validation at the new head) → cutover (the permanent
-  address to the candidate, read back; only then the previous copy stopped and removed) →
-  evidence → publish (the links on the issue and the pull request) → report (the evidence,
-  or the reason on the issue and the run fails). A
-  failed or exhausted attempt stops its own candidate; the previous copy keeps serving.
-  Without a deploy target in the architecture: no deployment and no kept copy; the evidence
-  says so.
+  target (the pull request at HEAD, clean, published, the base pinned) → reserve (the product's
+  reservation, held to the merge) → provision (read back, only what is missing is created) →
+  begin (a deployment debited, at most three in a run; one a crash left unfinished is
+  continued) → remote (deploy, revision, seed, content, probes) → cutover (the permanent
+  address to the passed deployment, read back) → evidence → publish (the links on the issue and
+  the pull request) → report (the evidence, or the reason on the issue and the run fails). The
+  delivery's last round rehearsed these files on the test environment, so a failure here is
+  not the code's: the run stops with the reason, the permanent address keeps what it served,
+  and a resume deploys again. Without a deploy target in the architecture: no deployment; the
+  evidence says so.
 
   Use when: included by a build workflow before its merge, with the sprint's pull request.
   NOT for: running by hand.
@@ -191,7 +185,7 @@ nodes:
       required: [issue, pr, head]
 
   # However the nodes before it ended: the evidence at HEAD, or the reason on the issue (and the
-  # run fails: no merge). This run's candidate copies are retired; the copy serving stays.
+  # run fails: no merge).
   - id: report
     depends_on: [publish]
     trigger_rule: all_done

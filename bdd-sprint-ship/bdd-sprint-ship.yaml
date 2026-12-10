@@ -10,7 +10,7 @@ description: |
   environment; docs/deploy.json committed) → bdd-tests (the UI tests, failing first, reviewed,
   committed) → bdd-deliver (the rounds of write, check, review, ask) → seal: none, unless the
   order unsealed a sealed file for this sprint's data (then that file is sealed again) → the
-  snapshot (the kept copy and the test environment serve the head) → merge. Ends `merged`; a
+  snapshot (the test environment serves the head) → merge. Ends `merged`; a
   run-ended binding starts bdd-split on the product.
 
   Use when: bdd-sprint-requirements ends `ready` on the sprint (a run-ended binding on the sprint
@@ -212,8 +212,8 @@ nodes:
         why: { type: string }
       required: [sealed, why]
 
-  # 9. The snapshot: the head the delivery ended with, kept running here and deployed to the test
-  #    environment, both serving exactly it, before the merge.
+  # 9. The snapshot: the head the delivery ended with, deployed to the test environment, which
+  #    serves exactly it before the merge.
   - id: snapshot
     depends_on: [take, open_pr, seal]
     include: bdd-snapshot
@@ -224,7 +224,7 @@ nodes:
       pr: { from: "$open_pr.output.number" }
       kind: "coding"
 
-  # 10. The merge, only at the head both copies serve and the full validation passed.
+  # 10. The merge, only at the head the test environment serves and the full validation passed.
   - id: merge
     depends_on: [snapshot]
     script: sprint-merge

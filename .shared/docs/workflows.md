@@ -44,7 +44,7 @@ the label bdd-requirements on an issue holding the brief
 | `archon-pr` | include | `bdd-deliver` | pushes the branch and updates its pull request | (the pull request) |
 | `bdd-review-foundation` | include | `bdd-deliver`, a foundation | the foundation reviewer: runs the skeleton, reports findings; a script computes the verdict | `correct`, `ask`, `ready` |
 | `bdd-review-sprint` | include | `bdd-deliver`, a feature sprint | the feature reviewer: uses the pages in a browser and reads the change; a script computes the verdict | `correct`, `ask`, `ready` |
-| `bdd-snapshot` | include | both ships, before the merge | the head kept running on this machine and deployed to the test environment, with the evidence the merge requires | (its report) |
+| `bdd-snapshot` | include | both ships, before the merge | the head deployed to the test environment, with the evidence the merge requires | (its report) |
 | `bdd-validate` | by hand | a person | runs the pack's gates on a checkout | |
 
 Entry points (`archon-plugin.json`): the eight workflows a binding, a child start or a person

@@ -24,7 +24,7 @@ reference: {playwright: "1.65.2"}
 # of its other commands (start, stop, reset, dirty, fingerprint), in seconds.
 launch: {build_seconds: 1800, command_seconds: 600}
 # The test environment (.shared/deploy): how long a deployment may take to build on the provider
-# and how often it is asked, each HTTP call's limit, how many attempts a snapshot has (the
-# deploy and its repairs), how long a product's reservation holds before another run may take
-# it over.
+# and how often it is asked, each HTTP call's limit, how many attempts a snapshot has in a run
+# (one deployment each), how long a product's reservation holds before another run may take it
+# over.
 deploy: {build_seconds: 1500, poll_seconds: 3, http_seconds: 60, attempts: 3, reservation_hours: 12}

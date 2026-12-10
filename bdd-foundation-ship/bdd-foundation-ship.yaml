@@ -11,8 +11,8 @@ description: |
   base check: none (a foundation has no base) → provision (the test environment, when the
   architecture names one; docs/deploy.json committed) → tests: none (a foundation has no
   examples) → bdd-deliver (the rounds of write, check, review, ask) → seal (the deploy files and
-  the lifecycle scripts, which this sprint wrote, frozen) → the snapshot (the kept copy and the
-  test environment serve the sealed head) → merge. Ends `merged`; a run-ended binding starts
+  the lifecycle scripts, which this sprint wrote, frozen) → the snapshot (the test environment
+  serves the sealed head) → merge. Ends `merged`; a run-ended binding starts
   bdd-split on the product.
 
   Use when: bdd-foundation-requirements ends `ready` on the sprint (a run-ended binding on the
@@ -209,7 +209,7 @@ nodes:
         why: { type: string }
       required: [sealed, why]
 
-  # 9. The snapshot: the sealed head kept running here and deployed to the test environment.
+  # 9. The snapshot: the sealed head deployed to the test environment.
   - id: snapshot
     depends_on: [take, open_pr, seal]
     include: bdd-snapshot
@@ -220,7 +220,7 @@ nodes:
       pr: { from: "$open_pr.output.number" }
       kind: "foundation"
 
-  # 10. The merge, only at the head both copies serve and the full validation passed.
+  # 10. The merge, only at the head the test environment serves and the full validation passed.
   - id: merge
     depends_on: [snapshot]
     script: sprint-merge
