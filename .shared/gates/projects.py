@@ -12,8 +12,8 @@ left.
 
 The janitor reconciles only these records: one whose owner is gone (no such process, or a
 process of that number that started at another time: the number was reused) has its objects
-removed by that label; one whose owner lives is left alone. A copy kept running between
-sprints (`bdd-live-*`) is never recorded here and never touched.
+removed by that label; one whose owner lives is left alone. A project no record names (an
+operator's own copy of a product, say) is never touched.
 
 As a module: Docker, Stack, export_tree, allocate, release, records, janitor, process_start, StackError.
 Usage: projects.py janitor     reconcile the records of owners that are gone
@@ -47,15 +47,11 @@ CONFIG_LABEL = "com.docker.compose.project.config_files"
 OVERRIDE_LABEL = "bdd.gate.override"
 MUTATION_DIR = "/bdd-gate"
 _PROJECT = re.compile(r"^bdd-(gate|launch)-[0-9a-f]{10}(-[ab])?$")
-# A kept copy (.shared/deploy/live.py): bdd-live-<product slug>-<product digest>-<commit>. Recorded in
-# that product's live state, never here: the janitor never sees one.
-LIVE = re.compile(r"^bdd-live-[a-z0-9]+(-[a-z0-9]+)*-[0-9a-f]{6}-[0-9a-f]{8}$")
 
 
 def removable(project):
-    """A project name whose objects the pack may remove by its exact label: one the gates allocate,
-    or a kept copy's."""
-    return bool(_PROJECT.match(project or "") or LIVE.match(project or ""))
+    """A project name whose objects the pack may remove by its exact label: one the gates allocate."""
+    return bool(_PROJECT.match(project or ""))
 _ANON = re.compile(r"^[0-9a-f]{64}$")  # an anonymous volume's name
 KINDS = ("gate", "launch")
 
@@ -805,7 +801,7 @@ def janitor(docker=None, out=print):
         here = docker.daemon()
         for rec in records():
             project = rec["project"]
-            if project.startswith("bdd-live-") or rec.get("kind") not in KINDS:
+            if rec.get("kind") not in KINDS:
                 continue  # never ours to touch
             if owner_alive(rec):
                 out(f"janitor: {project} belongs to a running process ({rec.get('pid')}): left alone")

@@ -101,155 +101,49 @@ nodes:
         created: { type: array, items: { type: string } }
       required: [ok, url, created]
 
-  - id: attempts
+  # One deployment per attempt: an attempt a crash or an outage left open, or one that passed, is
+  # continued; after a failed one a resume opens the next, at most deploy.attempts in a run. Run
+  # again on every resume (a completed node is otherwise replayed, and `remote` would only read
+  # the failed attempt's verdict again).
+  - id: begin
     depends_on: [provision]
     when: "$target.output.deploy == 'true'"
-    loop_group:
-      max_iterations: 3
-      on_exhausted: fail
-      until_bash: |
-        set -euo pipefail
-        v=$remote.output.verdict
-        [ "$v" = pass ]
-      nodes:
-        - id: begin
-          bash: |
-            exec 3>&1 1>&2
-            set -euo pipefail
-            python3 "$PACK_DIR/.shared/deploy/snapshot.py" begin --repo "$INPUTS_REPO" --pr "$INPUTS_PR" >&3
-          output_format:
-            type: object
-            properties:
-              attempt: { type: integer }
-              head: { type: string }
-              resumed: { type: boolean }
-              max: { type: integer }
-            required: [attempt, head, resumed, max]
+    always_run: true
+    bash: |
+      exec 3>&1 1>&2
+      set -euo pipefail
+      python3 "$PACK_DIR/.shared/deploy/snapshot.py" begin --repo "$INPUTS_REPO" --pr "$INPUTS_PR" >&3
+    output_format:
+      type: object
+      properties:
+        attempt: { type: integer }
+        head: { type: string }
+        resumed: { type: boolean }
+        max: { type: integer }
+      required: [attempt, head, resumed, max]
 
-        - id: local
-          depends_on: [begin]
-          bash: |
-            exec 3>&1 1>&2
-            set -euo pipefail
-            python3 "$PACK_DIR/.shared/deploy/snapshot.py" local --repo "$INPUTS_REPO" --pr "$INPUTS_PR" >&3
-          output_format:
-            type: object
-            properties:
-              ok: { type: boolean }
-              url: { type: string }
-              attempt: { type: integer }
-              reason: { type: string }
-            required: [ok, url, attempt, reason]
-
-        - id: remote
-          depends_on: [local]
-          bash: |
-            exec 3>&1 1>&2
-            set -euo pipefail
-            python3 "$PACK_DIR/.shared/deploy/snapshot.py" remote --repo "$INPUTS_REPO" --pr "$INPUTS_PR" >&3
-          output_format:
-            type: object
-            properties:
-              verdict: { type: string, enum: [pass, repair, stop] }
-              attempt: { type: integer }
-              class: { type: string }
-              reason: { type: string }
-              url: { type: string }
-              files: { type: array, items: { type: string } }
-              max: { type: integer }
-            required: [verdict, attempt, class, reason, url, files, max]
-
-        # An agent: it edits files and does nothing else. The deterministic nodes after it
-        # check the whole diff, have it reviewed, commit and push it, and deploy it next round.
-        - id: repair
-          depends_on: [remote]
-          when: "$remote.output.verdict == 'repair'"
-          model: ['@bdd-writer', large]
-          retry: { max_attempts: 1, on_error: transient }
-          output_format:
-            type: object
-            required: [summary]
-            properties:
-              summary: { type: string }
-          prompt: |
-            The deployment of this checkout's HEAD to the product's test environment failed
-            (attempt $remote.output.attempt of $remote.output.max), class
-            `$remote.output.class`:
-
-            $remote.output.reason
-
-            Repair it by changing only these files, the deploy files the architecture names
-            (`deploy.files` in docs/architecture/app.yaml): $remote.output.files
-            Change, add or remove nothing else: no other file, no link, no file mode. Read
-            docs/architecture/ (app.yaml's `deploy` and `app.revision`), the deploy files and the
-            code they call. Never run a deploy, a provider command or anything that reaches the
-            network or Docker, never read ~/.bdd-pack or any credential, and do not commit: the
-            pack checks your diff, has it reviewed, commits it and deploys it. Reply with
-            `summary`: what was wrong and what you changed, one paragraph.
-
-        - id: scope
-          depends_on: [repair]
-          bash: |
-            exec 3>&1 1>&2
-            set -euo pipefail
-            python3 "$PACK_DIR/.shared/deploy/snapshot.py" scope --repo "$INPUTS_REPO" --pr "$INPUTS_PR" >&3
-          output_format:
-            type: object
-            properties:
-              ok: { type: boolean }
-              paths: { type: array, items: { type: string } }
-              reason: { type: string }
-            required: [ok, paths, reason]
-
-        - id: review
-          depends_on: [scope]
-          model: ['@bdd-checker', medium]
-          retry: { max_attempts: 1, on_error: transient }
-          mutates_checkout: false
-          output_format:
-            type: object
-            required: [approve, findings]
-            properties:
-              approve: { type: boolean }
-              findings: { type: string }
-          prompt: |
-            Review a repair of the deploy files of this checkout, before it is committed. The
-            deployment of HEAD failed with:
-
-            $remote.output.reason
-
-            The repairer's account: $repair.output.summary
-
-            The changed paths: $scope.output.paths (read them with `git diff HEAD -- <path>` and,
-            for a new file, `cat`). Approve (`approve: true`) only when the change addresses the
-            failure, stays a deploy concern, keeps every decision of docs/architecture/, sends no
-            secret anywhere and writes none into a file, and the deployment would still answer
-            `app.revision` with the commit it was built from and load its content only at
-            `deploy.seed.endpoint`. Otherwise `approve: false`, and `findings` says why. Read
-            only; change nothing; run nothing that writes, installs, builds, deploys or reaches
-            the network.
-
-        - id: commit
-          depends_on: [review]
-          bash: |
-            exec 3>&1 1>&2
-            set -euo pipefail
-            approve=$review.output.approve
-            why=$repair.output.summary
-            findings=$review.output.findings
-            base=$target.output.base
-            python3 "$PACK_DIR/.shared/deploy/snapshot.py" commit --repo "$INPUTS_REPO" --pr "$INPUTS_PR" \
-              --kind "$INPUTS_KIND" --base "$base" --approved "$approve" --why "$why" --findings "$findings" >&3
-          output_format:
-            type: object
-            properties:
-              ok: { type: boolean }
-              head: { type: string }
-              paths: { type: array, items: { type: string } }
-            required: [ok, head, paths]
+  # The delivery's last round rehearsed these files on the test environment: a failure here is
+  # not the code's. The run stops with the reason (exit 1); a resume deploys again.
+  - id: remote
+    depends_on: [begin]
+    when: "$target.output.deploy == 'true'"
+    bash: |
+      exec 3>&1 1>&2
+      set -euo pipefail
+      python3 "$PACK_DIR/.shared/deploy/snapshot.py" remote --repo "$INPUTS_REPO" --pr "$INPUTS_PR" >&3
+    output_format:
+      type: object
+      properties:
+        verdict: { type: string, enum: [pass, stop] }
+        attempt: { type: integer }
+        class: { type: string }
+        reason: { type: string }
+        url: { type: string }
+        max: { type: integer }
+      required: [verdict, attempt, class, reason, url, max]
 
   - id: cutover
-    depends_on: [attempts]
+    depends_on: [remote]
     when: "$target.output.deploy == 'true'"
     bash: |
       exec 3>&1 1>&2
@@ -260,12 +154,10 @@ nodes:
       properties:
         ok: { type: boolean }
         remote: { type: string }
-        local: { type: string }
-        problems: { type: array, items: { type: string } }
-      required: [ok, remote, local, problems]
+      required: [ok, remote]
 
   - id: evidence
-    depends_on: [reserve, attempts, cutover]
+    depends_on: [reserve, remote, cutover]
     trigger_rule: none_failed_min_one_success
     bash: |
       exec 3>&1 1>&2

@@ -20,7 +20,8 @@ The state file (written by the scenario first, then by the server; read it back 
 A deployment's behaviour comes from its own files, as a real build would: `vercel.json` with
 {"fake": {"build": "error"}} fails its build (ERROR, errorCode BUILD_FAILED, the log names it;
 "log_lines": n adds n numbered lines before the error), {"fake": {"build": "canceled"}} ends it
-CANCELED ("once": true: only the first deployment so built, the next ones are READY), {"fake": {"state": "QUEUED"}} (or any other state) keeps it in that state for ever,
+CANCELED (with either, "once": true: only the first deployment so built fails, the next ones
+are READY: a failure that does not repeat), {"fake": {"state": "QUEUED"}} (or any other state) keeps it in that state for ever,
 {"fake": {"revision": "wrong"}} makes it answer another commit; the events endpoint answers the
 log's last `limit` lines; `content/seed.json` holds {"items": [...]}: the seed endpoint
 answers {"loaded": <how many>} (0 for none) when called with `Authorization: Bearer <the
@@ -318,16 +319,19 @@ class H(http.server.BaseHTTPRequestHandler):
         if conf.get("state"):
             dep["readyState"] = conf["state"]
         elif dep["readyState"] == "BUILDING" and time.time() >= dep["createdAt"] / 1000 + float(st.get("build_delay", 0)):
-            if conf.get("build") == "error":
+            build = conf.get("build")
+            once = f"{build}_once"  # the deployment that took a failure meant to happen once
+            failing = build in ("error", "canceled") and not (conf.get("once") and st.get(once) not in (None, dep["id"]))
+            if failing and conf.get("once"):
+                st[once] = st.get(once) or dep["id"]
+            if failing and build == "error":
                 dep["readyState"] = "ERROR"
                 dep["errorCode"] = "BUILD_FAILED"
                 dep["errorMessage"] = "Command \"npm run build\" exited with 1"
                 dep["log"] = ["Running build"] + [f"build line {i:05d} " + "." * 40 for i in range(int(conf.get("log_lines", 0)))] \
                     + [f"Error: the deploy configuration is broken ({conf.get('why', 'vercel.json')})"]
-            elif conf.get("build") == "canceled" and not (conf.get("once") and st.get("canceled_once") not in (None, dep["id"])):
+            elif failing:
                 dep["readyState"] = "CANCELED"
-                if conf.get("once"):
-                    st["canceled_once"] = st.get("canceled_once") or dep["id"]
             else:
                 dep["readyState"] = "READY"
         return {k: v for k, v in dep.items() if k not in ("files",)}

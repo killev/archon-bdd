@@ -750,43 +750,17 @@ export interface WorkflowOutputs {
       readonly resumed: boolean;
       readonly max: number;
     };
-    local: {
-      readonly ok: boolean;
-      readonly url: string;
-      readonly attempt: number;
-      readonly reason: string;
-    };
     remote: {
-      readonly verdict: 'pass' | 'repair' | 'stop';
+      readonly verdict: 'pass' | 'stop';
       readonly attempt: number;
       readonly class: string;
       readonly reason: string;
       readonly url: string;
-      readonly files: ReadonlyArray<string>;
       readonly max: number;
-    };
-    repair: {
-      readonly summary: string;
-    };
-    scope: {
-      readonly ok: boolean;
-      readonly paths: ReadonlyArray<string>;
-      readonly reason: string;
-    };
-    review: {
-      readonly approve: boolean;
-      readonly findings: string;
-    };
-    commit: {
-      readonly ok: boolean;
-      readonly head: string;
-      readonly paths: ReadonlyArray<string>;
     };
     cutover: {
       readonly ok: boolean;
       readonly remote: string;
-      readonly local: string;
-      readonly problems: ReadonlyArray<string>;
     };
     evidence: {
       readonly ok: boolean;
@@ -1100,7 +1074,7 @@ export const OUTPUT_ENUMS = {
   },
   'bdd-snapshot': {
     remote: {
-      verdict: ['pass', 'repair', 'stop'],
+      verdict: ['pass', 'stop'],
     },
   },
   'bdd-split': {

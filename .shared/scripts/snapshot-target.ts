@@ -6,8 +6,8 @@
  *   the remote branch holds HEAD (publish.py verify);
  * - the base: the pull request's base branch as the remote has it now is an ancestor of HEAD
  *   (it did not move past the branch), and the base the snapshot is of is their merge base;
- * - whether app.yaml (version 2) names a deploy target: without one there is no kept copy and no
- *   deployment (the launch check of the validation still runs), and the evidence says so.
+ * - whether app.yaml (version 2) names a deploy target: without one there is no deployment (the
+ *   launch check of the validation still runs), and the evidence says so.
  */
 
 import { execFileSync, spawnSync } from 'node:child_process';

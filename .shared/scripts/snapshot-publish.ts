@@ -1,7 +1,7 @@
 /**
  * The snapshot's links, on the sprint issue and on its pull request (one comment each, replaced
- * in place: run again, it writes the same): the checked commit, the kept copy on this machine, the
- * test environment's permanent address and deployment, and the evidence the merge requires.
+ * in place: run again, it writes the same): the checked commit, the test environment's permanent
+ * address and deployment, and the evidence the merge requires.
  * `evidence` (input) is the evidence node's record.
  */
 
@@ -20,7 +20,6 @@ interface Evidence {
   readonly deploy: boolean;
   readonly validation: string;
   readonly attempts: number;
-  readonly local: { url: string | null; project: string | null; revision: string | null } | null;
   readonly remote: { url: string | null; deployment: string | null; revision: string | null } | null;
 }
 
@@ -29,16 +28,15 @@ function main(): void {
   if (!/^[0-9a-f]{40}$/.test(ev.head ?? '')) throw new Error('the evidence names no commit');
   const sprint = sprintRef(input('repo'), input('sprint'));
   const lines = [MARKER, '', `**Snapshot of \`${ev.head}\`** (pull request #${ev.pr}, on base \`${ev.base.slice(0, 12)}\`).`, ''];
-  if (ev.deploy && ev.local && ev.remote) {
+  if (ev.deploy && ev.remote) {
     lines.push(
       `- The test environment: ${ev.remote.url} (deployment \`${ev.remote.deployment}\`), answering \`${ev.remote.revision}\`.`,
-      `- The kept copy on this machine: ${ev.local.url} (Docker project \`${ev.local.project}\`), answering \`${ev.local.revision}\`.`,
-      `- Attempts: ${ev.attempts} (the deploy and its repairs). Validation: ${ev.validation}.`,
+      `- Attempts: ${ev.attempts}. Validation: ${ev.validation}.`,
       '',
-      'Both serve this commit before the merge. Should the merge stop after this, the test environment serves a commit that is not merged until the next snapshot.'
+      'It serves this commit before the merge. Should the merge stop after this, the test environment serves a commit that is not merged until the next snapshot.'
     );
   } else {
-    lines.push('- No deploy target in the architecture: no deployment and no kept copy (the launch check of the validation still runs).');
+    lines.push('- No deploy target in the architecture: no deployment (the launch check of the validation still runs).');
   }
   const body = lines.join('\n');
   const issue = upsertComment({ kind: 'issue', ref: sprint }, MARKER, body);

@@ -355,10 +355,10 @@ else:
     fail(f"the janitor after a kill: before {before} ({nrec} records), exit {r.rc}, left {left()}, records {records()}: {r.out.rstrip()}")
 
 # 16. The janitor and process identity: a record whose process number was reused (same number,
-#     another start time) is reclaimed; one whose owner lives is left; a copy no record names
-#     (bdd-live-*) is never touched.
+#     another start time) is reclaimed; one whose owner lives is left; a project no record names
+#     (an operator's own copy of a product, counter-local) is never touched.
 d = mk("janitor")
-for project in ("bdd-gate-00000000aa", "bdd-gate-00000000bb", "bdd-gate-00000000cc", "bdd-live-owner-repo-12345678"):
+for project in ("bdd-gate-00000000aa", "bdd-gate-00000000bb", "bdd-gate-00000000cc", "counter-local"):
     must(["docker", "compose", "-p", project, "-f", "compose.yaml", "up", "-d"], cwd=d)
 os.makedirs(REC, exist_ok=True)
 must(["python3", "-", REC, str(os.getpid()), G], input='''import json, os, sys
@@ -379,20 +379,20 @@ def containers_of(project):
     return sum(1 for c in jload(DS)["containers"].values() if c["labels"]["com.docker.compose.project"] == project)
 
 
-live, bb = containers_of("bdd-live-owner-repo-12345678"), containers_of("bdd-gate-00000000bb")
+own, bb = containers_of("counter-local"), containers_of("bdd-gate-00000000bb")
 aa, cc = containers_of("bdd-gate-00000000aa"), containers_of("bdd-gate-00000000cc")
 if (r.rc == 1 and aa == 0 and not os.path.isfile(f"{REC}/bdd-gate-00000000aa.json") and bb == 2 and os.path.isfile(f"{REC}/bdd-gate-00000000bb.json")
-        and live == 2 and cc == 2 and os.path.isfile(f"{REC}/bdd-gate-00000000cc.json")
+        and own == 2 and cc == 2 and os.path.isfile(f"{REC}/bdd-gate-00000000cc.json")
         and "bdd-gate-00000000cc: recorded on another Docker daemon" in r.out):
-    ok("the janitor: a reused process number is a gone owner (reclaimed); a living owner's project, a record of another daemon and an unrecorded bdd-live copy are untouched")
+    ok("the janitor: a reused process number is a gone owner (reclaimed); a living owner's project, a record of another daemon and a project no record names (an operator's copy) are untouched")
 else:
-    fail(f"the janitor: exit {r.rc}, aa {aa}, bb {bb}, live {live}: {r.out.rstrip()}")
+    fail(f"the janitor: exit {r.rc}, aa {aa}, bb {bb}, own {own}: {r.out.rstrip()}")
 for f in ("bdd-gate-00000000bb.json", "bdd-gate-00000000cc.json"):
     try:
         os.remove(f"{REC}/{f}")
     except FileNotFoundError:
         pass
-must(["docker", "compose", "-p", "bdd-live-owner-repo-12345678", "-f", "compose.yaml", "down", "-v"], cwd=d)
+must(["docker", "compose", "-p", "counter-local", "-f", "compose.yaml", "down", "-v"], cwd=d)
 run(["python3", "-c", 'import sys; sys.path.insert(0, sys.argv[1]); import projects; d = projects.Docker(); '
      'print(d.purge("bdd-gate-00000000bb"), d.purge("bdd-gate-00000000cc")); d.close()', G])
 

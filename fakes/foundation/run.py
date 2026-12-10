@@ -430,17 +430,6 @@ if r.rc == 1 and "a foundation lists no test: it writes one, of its placeholder 
 else:
     fail(f"static --foundation with no test: rc {r.rc} {r.out}")
 
-# The loops' ends (a dry run without code does not run them): each loop ends only on a pass.
-judge(r'''import subprocess, sys, yaml
-pack = sys.argv[1]
-def until(path, group):
-    doc = yaml.safe_load(open(f"{pack}/{path}"))
-    return next(n for n in doc["nodes"] if n["id"] == group)["loop_group"]["until_bash"]
-cases = [("bdd-snapshot/bdd-snapshot.yaml", "attempts", "$remote.output.verdict")]
-for path, group, ref in cases:
-    body = until(path, group)
-    got = {v: subprocess.run(["bash", "-c", body.replace(ref, f"'{v}'")]).returncode == 0 for v in ("pass", "repair", "stop")}
-    print(f"ok   {group}: ends on pass only (repair: another round; stop: the node failed before)" if got == {"pass": True, "repair": False, "stop": False} else f"FAIL {group} until {got}")
-''', PACK)
+# The snapshot's attempts loop is gone (rc.17, L4): its shape is checked in fakes/snapshot, section L.
 
 finish()

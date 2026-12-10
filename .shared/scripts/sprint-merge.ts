@@ -8,8 +8,8 @@
  * - the snapshot's evidence is for exactly this head and this base (bdd-snapshot);
  * - the full validation passes here for the claimed kind (the pack's validate.sh, the frozen set
  *   included), against the base the branch was cut from;
- * - right before the merge, both copies are read again: the kept copy and the test environment
- *   answer this head; the pull request and the base are read again too;
+ * - right before the merge, the test environment is read again: its permanent address answers
+ *   this head; the pull request and the base are read again too;
  * then it merges with a merge commit (the history gate reads the branch's order), on the forge's
  * condition that the head is still this one. A pull request already merged at this head (the
  * forge's answer was lost, then the run resumed) is not merged again: the forge's refusal names
@@ -68,7 +68,7 @@ function main(): void {
     const ev = snapshot('shown', ['--repo', repo, '--pr', String(number)]).doc.evidence as { head?: string; deploy?: boolean } | null;
     const served = ev?.deploy === true && ev.head === head;
     const note = served
-      ? `\n\nThe test environment and the kept copy serve this pull request's head \`${head}\`, which is not merged.`
+      ? `\n\nThe test environment serves this pull request's head \`${head}\`, which is not merged.`
       : '';
     upsertComment({ kind: 'issue', ref: sprint }, STOP_MARKER, `${STOP_MARKER}\n\nThe sprint stopped before merging #${number}: ${why}${note}`);
     throw new Error(why);
@@ -100,7 +100,7 @@ function main(): void {
     if (validation.status !== 0) {
       stop(`the full validation fails at ${head}:\n\n~~~~\n${redact((validation.stdout + validation.stderr).slice(-6000))}\n~~~~`);
     }
-    // Read again right before the merge: the base, the pull request, both serving copies.
+    // Read again right before the merge: the base, the pull request, the test environment.
     if (behind() || git('merge-base', tip(), 'HEAD') !== base) stop(`${pr.base} moved while the validation ran; ${resume}`);
     const baseBranch = pr.base;
     pr = viewPr(ref).pr;
@@ -109,7 +109,7 @@ function main(): void {
       stop(`the pull request changed while the validation ran (now ${pr.state} at ${pr.head_revision})`);
     }
     const again = snapshot('recheck', ['--repo', repo, '--pr', String(number), '--base', base]);
-    if (again.code !== 0) stop(`a copy no longer serves this head: ${String(again.doc.reason)}`);
+    if (again.code !== 0) stop(`the test environment no longer serves this head: ${String(again.doc.reason)}`);
     try {
       const merged = forge('pr.merge', { ref, method: 'merge', conditions: { head } });
       landed = merged.landed.commit;

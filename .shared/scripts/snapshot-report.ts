@@ -1,8 +1,7 @@
 /**
  * How the snapshot ended (bdd-snapshot's last node, run however the nodes before it ended): the
- * evidence at HEAD, or the reason it stopped, on the sprint issue, with what still serves (the
- * kept copy of the previous snapshot, the permanent address), and the run fails: no merge. The
- * candidates of this run are retired by `snapshot.py summary`; the copy serving stays.
+ * evidence at HEAD, or the reason it stopped, on the sprint issue, with what the permanent address
+ * still serves, and the run fails: no merge.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -19,7 +18,6 @@ interface Summary {
   readonly reason: string;
   readonly evidence?: Record<string, unknown>;
   readonly attempts?: number;
-  readonly serving_local?: { sha: string; url: string } | null;
   readonly serving_remote?: { sha: string; url: string } | null;
   readonly unmerged_on_remote?: boolean;
 }
@@ -55,11 +53,10 @@ function main(): void {
     s.reason,
     '~~~~',
     '',
-    s.serving_local ? `The kept copy of the previous snapshot still serves: ${s.serving_local.url} (\`${s.serving_local.sha}\`).` : 'No kept copy serves on this machine.',
     s.serving_remote ? `The test environment serves \`${s.serving_remote.sha}\` at ${s.serving_remote.url}.` : 'Nothing was deployed to the test environment yet.',
   ];
   if (s.unmerged_on_remote) lines.push('', 'The test environment now serves this pull request\'s head, which is not merged.');
-  lines.push('', 'Fix what the reason names, then `archon workflow resume` this run: an attempt left open by an outage or a crash is continued, not counted again.');
+  lines.push('', 'Fix what the reason names, then `archon workflow resume` this run: an attempt left open by an outage or a crash is continued, not counted again; after a failed deployment the resume deploys the same files again as the next attempt.');
   try {
     upsertComment({ kind: 'issue', ref: sprint }, STOP_MARKER, lines.join('\n'));
   } catch (error) {
