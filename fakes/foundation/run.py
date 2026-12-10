@@ -381,6 +381,13 @@ check(rc == 0 and doc.get("verdict") == "repair" and doc.get("class") == "build"
 rc, doc = rehearsal({"build": "canceled"})
 check(rc == 1 and doc.get("verdict") == "stop" and doc.get("class") == "provider",
       "a deployment that ends CANCELED: stop (class provider), not a writer's repair", json.dumps(doc)[-400:])
+rc, doc = rehearsal({"build": "canceled", "once": True})
+rc2, doc2 = rehearsal({"build": "canceled", "once": True})
+# The second run's new deployment is READY; this tree serves no page, so it ends at the probes.
+check(rc == 1 and doc.get("verdict") == "stop" and doc.get("class") == "provider"
+      and doc2.get("class") not in (None, "provider") and doc2.get("candidate") == doc.get("candidate"),
+      "a canceled deployment: stop; run again on the same files: a new deployment, not the canceled one again",
+      json.dumps(doc)[:300] + " || " + json.dumps(doc2)[:300])
 rc, doc = rehearsal({"state": "QUEUED"})
 check(rc == 1 and doc.get("verdict") == "stop" and doc.get("class") == "provider" and "QUEUED" in doc.get("reason", ""),
       "a deployment still QUEUED past the limit: stop (class provider), not a writer's repair", json.dumps(doc)[-400:])

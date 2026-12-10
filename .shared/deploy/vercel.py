@@ -591,9 +591,15 @@ def deploy(d, sha, key):
         # A create whose answer was not recorded (a crash): found again by its meta, not made twice.
         _, listed = api.call("GET", "/v6/deployments", query={"projectId": pid, "since": str(int(rec["intent_at"] * 1000) - 5000)})
         for x in (listed or {}).get("deployments") or []:
+            if (x.get("state") or x.get("readyState")) == "CANCELED":
+                continue
             if (x.get("meta") or {}).get("bddKey") == key and (x.get("meta") or {}).get("bddSha") == sha:
                 dep = x
                 break
+    if dep is not None and (dep.get("readyState") or dep.get("state") or dep.get("status")) == "CANCELED":
+        # One deployment per key, except one that was canceled: the provider or a person ended it,
+        # so a run again on the same files deploys anew instead of stopping on it for ever.
+        dep = None
     if dep is None:
         files = archive(sha)
         for path, data, digest in files:

@@ -20,7 +20,7 @@ The state file (written by the scenario first, then by the server; read it back 
 A deployment's behaviour comes from its own files, as a real build would: `vercel.json` with
 {"fake": {"build": "error"}} fails its build (ERROR, errorCode BUILD_FAILED, the log names it;
 "log_lines": n adds n numbered lines before the error), {"fake": {"build": "canceled"}} ends it
-CANCELED, {"fake": {"state": "QUEUED"}} (or any other state) keeps it in that state for ever,
+CANCELED ("once": true: only the first deployment so built, the next ones are READY), {"fake": {"state": "QUEUED"}} (or any other state) keeps it in that state for ever,
 {"fake": {"revision": "wrong"}} makes it answer another commit; the events endpoint answers the
 log's last `limit` lines; `content/seed.json` holds {"items": [...]}: the seed endpoint
 answers {"loaded": <how many>} (0 for none) when called with `Authorization: Bearer <the
@@ -324,8 +324,10 @@ class H(http.server.BaseHTTPRequestHandler):
                 dep["errorMessage"] = "Command \"npm run build\" exited with 1"
                 dep["log"] = ["Running build"] + [f"build line {i:05d} " + "." * 40 for i in range(int(conf.get("log_lines", 0)))] \
                     + [f"Error: the deploy configuration is broken ({conf.get('why', 'vercel.json')})"]
-            elif conf.get("build") == "canceled":
+            elif conf.get("build") == "canceled" and not (conf.get("once") and st.get("canceled_once") not in (None, dep["id"])):
                 dep["readyState"] = "CANCELED"
+                if conf.get("once"):
+                    st["canceled_once"] = st.get("canceled_once") or dep["id"]
             else:
                 dep["readyState"] = "READY"
         return {k: v for k, v in dep.items() if k not in ("files",)}
