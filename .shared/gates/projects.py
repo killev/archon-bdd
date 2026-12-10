@@ -440,8 +440,9 @@ def export_tree(root, dest):
     not move; unpacked with tarfile's `data` filter (nothing outside `dest`, no link out of it, no
     device). Returns the tree's id."""
     tmp = safe.make("export-index")
-    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": tmp, "LANG": "C", "GIT_CONFIG_NOSYSTEM": "1",
-           "GIT_INDEX_FILE": os.path.join(tmp, "index")}
+    # The caller's own environment (its HOME too: the user's ignore file decides what a commit holds
+    # as much as the repository's), with an index of the export's own.
+    env = {**os.environ, "LANG": "C", "GIT_INDEX_FILE": os.path.join(tmp, "index")}
     # tar.umask=022: files 644 or 755, folders 755, whatever the checkout's config says, so an
     # image built from them can read them as any user.
     git = ["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "tar.umask=022", "-C", root]

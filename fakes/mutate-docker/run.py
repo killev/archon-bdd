@@ -262,6 +262,14 @@ def fake(args, cwd=None, base_url=None, app=None):
 T.playwright = fake
 verdict, why, _ = mutate.run_tests("http://127.0.0.1:1", ["R1.a"])
 print("VERDICT", verdict, "CALLS", calls, "|", why[:120])
+# A worker's crash that quotes the notice is the runner's own error: never a kill.
+def crash(args, cwd=None, base_url=None, app=None):
+    r = rep('Error: expect(received).toContain(expected)\nExpected substring: "hello world"', False)
+    r["errors"] = [{"message": "Error: worker process exited unexpectedly after: Testing stopped early after 1 maximum allowed failures."}]
+    return r, 1.0
+T.playwright = crash
+verdict, why, _ = mutate.run_tests("http://127.0.0.1:1", ["R1.a"])
+print("CRASH", verdict)
 '''
 
 SWITCH_MOUNTS = r'''
@@ -476,9 +484,9 @@ def main():
         # 6. A first failure on the harness, with the runner's stop notice: not a kill and not
         #    "not judged"; the second run, without the flag, decides (here: killed on a check).
         rc, out = python(["-c", HARNESS_FIRST, G], d)
-        if rc == 0 and "VERDICT killed CALLS [True, False]" in out:
+        if rc == 0 and "VERDICT killed CALLS [True, False]" in out and "CRASH not judged" in out:
             ok("a first failure on the harness, the runner's stop notice beside it: run again without the "
-               "flag, killed on a check by the second run")
+               "flag, killed on a check by the second run; a worker's crash quoting the notice is not judged")
         else:
             fail(f"harness first: exit {rc}: {out}")
 

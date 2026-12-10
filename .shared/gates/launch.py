@@ -190,7 +190,9 @@ class Local:
             status, body = projects.get(s.url + "/")
             if status is None:
                 raise Failed(f"/: no answer ({body})")
-            if PLACEHOLDER.search(body):
+            # the words as a visitor reads them: markup between them (Coming <b>soon</b>) is no way past
+            text = re.sub(r"&nbsp;|&#160;", " ", re.sub(r"<[^>]*>", " ", body))
+            if PLACEHOLDER.search(text):
                 raise Failed("the home address still shows the foundation's placeholder (\"Coming soon\"): a feature "
                              "sprint puts a page of the product's own there (the task text, \"Fixed by the pack\")")
         step("A: the home page is not the placeholder", proof)

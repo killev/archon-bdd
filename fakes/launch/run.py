@@ -242,6 +242,17 @@ if (r.rc == 0 and "ok   the tree as a commit would hold it, copied apart" in r.o
 else:
     fail(f"new file: exit {r.rc}, status {st!r}, left {left()}: {r.out}")
 
+# 12b'. The user's own ignore file (core.excludesFile) decides what a commit holds too: a file it
+#       ignores is not in the build either.
+d = mk("globalignore")
+write(f"{FAKE_ROOT}/global-ignore", "vendor2/\n")
+must(["git", "config", "--global", "core.excludesFile", f"{FAKE_ROOT}/global-ignore"])
+write(f"{d}/vendor2/needed", "installed here only\n")
+write(f"{d}/ops/build.sh", f"#!/usr/bin/env bash\ntest -f vendor2/needed || {{ echo 'vendor2/needed: no such file' >&2; exit 2; }}\n{COMPOSE_CMD} build\n")
+must(["git", "commit", "-qam", "the build needs vendor2/"], cwd=d)
+expect_fail("a build that needs a file the user's own ignore file ignores", "A: build", "vendor2/needed: no such file")
+must(["git", "config", "--global", "--unset", "core.excludesFile"])
+
 # 12c. A failed build keeps the end of its output whole enough for the writer: the cause that
 #      sits 5000 characters before the end is in the failure.
 d = mk("longbuild")
@@ -282,6 +293,12 @@ if r.rc == 0 and "ok   A: the home page is not the placeholder" in r.out and "la
     ok("--no-placeholder: a home page of the product's own passes the step")
 else:
     fail(f"own page with --no-placeholder: exit {r.rc}, left {left()}: {r.out}")
+jset(d, 'c["services"]["web"]["x-fake"]["greeting"] = "Coming <b>soon</b>"')
+r = launch(d, "--no-placeholder")
+if r.rc == 1 and "FAIL A: the home page is not the placeholder" in r.out and left() == "empty":
+    ok("--no-placeholder: the words split by markup (Coming <b>soon</b>) still fail the step")
+else:
+    fail(f"placeholder in markup: exit {r.rc}, left {left()}: {r.out}")
 
 # 13. A version 1 app.yaml: the launch check and the foundation's form refuse it.
 d = mk("v1")
