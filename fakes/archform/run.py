@@ -213,7 +213,7 @@ write(f"{d}/docs/architecture/app.yaml", V2 + "\n")
 write(f"{d}/docs/architecture/code.yaml", "lint:\n  config: [.lintrc]\n  command: [bash, ops/lint.sh]\n")
 write(f"{d}/.lintrc", "rules\n")
 write(f"{d}/.alint.yml", "version: 1\n")
-write(f"{d}/docs/foundation.json", '{"version": 1}\n')
+write(f"{d}/docs/pack/foundation.json", '{"version": 1}\n')
 write(f"{d}/Dockerfile", "FROM scratch\n")
 write(f"{d}/compose.yaml", "{}\n")
 for c in ("build", "start", "stop", "reset", "dirty", "fingerprint"):
@@ -242,17 +242,17 @@ def same_file(a, b):
 
 r = frozen("record")
 try:
-    rec = sorted(jload(f"{d}/docs/frozen.json"))
+    rec = sorted(jload(f"{d}/docs/pack/frozen.json"))
 except (OSError, ValueError):
     rec = []
-want = sorted("compose.yaml docs/architecture/app.yaml docs/architecture/code.yaml docs/foundation.json Dockerfile .alint.yml .lintrc "
+want = sorted("compose.yaml docs/architecture/app.yaml docs/architecture/code.yaml docs/pack/foundation.json Dockerfile .alint.yml .lintrc "
               "ops/build.sh ops/dirty.sh ops/fingerprint.sh ops/lib.sh ops/reset.sh ops/start.sh ops/stop.sh".split())
 if r.rc == 0 and rec == want:
-    ok("frozen.py record: the files app.yaml names, what they source, its helpers, the lint configuration and docs/foundation.json")
+    ok("frozen.py record: the files app.yaml names, what they source, its helpers, the lint configuration and docs/pack/foundation.json")
 else:
     fail(f"frozen record: exit {r.rc}: {r.out} | recorded: {' '.join(rec)}")
 paths = run(["python3", f"{G}/frozen.py", "paths"], cwd=d).out.rstrip("\n")
-if '"ops/lib.sh"' in paths and '"docs/deploy.json"' in paths:
+if '"ops/lib.sh"' in paths and '"docs/pack/deploy.json"' in paths:
     ok("frozen.py paths lists the named files (for the history and the clarification's commit)")
 else:
     fail(f"frozen paths: {paths}")
@@ -260,12 +260,23 @@ kinds = run(["python3", "-", G], cwd=d, input='''import os, sys
 sys.path.insert(0, sys.argv[1])
 import tests, frozen
 lint = tests.lint_config() | {os.path.normpath(p) for p in frozen.extra_paths()}
-print(tests.kind("ops/start.sh", lint), tests.kind("ops/lib.sh", lint), tests.kind("compose.yaml", lint), tests.kind("web/app.py", lint), tests.kind("docs/deploy.json", lint))
+print(tests.kind("ops/start.sh", lint), tests.kind("ops/lib.sh", lint), tests.kind("compose.yaml", lint), tests.kind("web/app.py", lint), tests.kind("docs/pack/deploy.json", lint))
 ''').out.rstrip("\n")
 if kinds == "requirements requirements requirements code requirements":
     ok("the history's order: a change to a frozen ops file is the requirements' (it needs its tests/changes.md line)")
 else:
     fail(f"kinds: {kinds}")
+kinds = run(["python3", "-", G], cwd=d, input='''import os, sys
+sys.path.insert(0, sys.argv[1])
+import tests, frozen
+lint = tests.lint_config() | {os.path.normpath(p) for p in frozen.extra_paths()}
+print(tests.kind("docs/pack/frozen.json", lint), tests.kind("docs/pack/deploy.json", lint), tests.kind("docs/pack/foundation.json", lint),
+      tests.kind("docs/architecture/system.yaml", lint), tests.kind("docs/order.yaml", lint))
+''').out.rstrip("\n")
+if kinds == "other requirements requirements requirements requirements":
+    ok("the history's order: docs/pack/frozen.json is none of the three; the frozen set's docs/pack/ records and the rest of docs/ are the requirements")
+else:
+    fail(f"kinds of docs/pack/: {kinds}")
 with open(f"{d}/ops/lib.sh", "a") as f:
     f.write("echo changed\n")
 r = frozen("check")
@@ -278,45 +289,68 @@ if r.rc == 0 and "changed ops/lib.sh (allowed)" in r.out:
     ok("frozen.py check --allow ops/: the folder's files may differ")
 else:
     fail(f"frozen allow: {r.rc} {r.out}")
-write(f"{d}/docs/deploy.json", '{"url": "https://x.vercel.app"}\n')
+write(f"{d}/docs/pack/deploy.json", '{"url": "https://x.vercel.app"}\n')
 r = frozen("check", "--allow", "ops/")
-if r.rc == 1 and "added docs/deploy.json" in lines(r.out):
-    ok("frozen.py check: docs/deploy.json written after the record is a change")
+if r.rc == 1 and "added docs/pack/deploy.json" in lines(r.out):
+    ok("frozen.py check: docs/pack/deploy.json written after the record is a change")
 else:
     fail(f"frozen deploy.json: {r.rc} {r.out}")
+# The record edited by hand (one hash changed, one entry dropped): check holds it to the disk.
+shutil.copy(f"{d}/docs/pack/frozen.json", f"{FAKE_ROOT}/frozen.kept")
+frozen("record", "--allow", "ops/")
+hand = jload(f"{d}/docs/pack/frozen.json")
+hand["docs/architecture/app.yaml"] = "0" * 64
+del hand["ops/start.sh"]
+write(f"{d}/docs/pack/frozen.json", json.dumps(hand, indent=2, sort_keys=True) + "\n")
+r = frozen("check")
+if r.rc == 1 and "changed docs/architecture/app.yaml" in lines(r.out) and "added ops/start.sh" in lines(r.out):
+    ok("frozen.py check: a record edited by hand (a hash changed, an entry dropped) differs from the disk")
+else:
+    fail(f"frozen record by hand: {r.rc} {r.out}")
+shutil.move(f"{FAKE_ROOT}/frozen.kept", f"{d}/docs/pack/frozen.json")
 os.remove(f"{d}/ops/stop.sh")
-shutil.copy(f"{d}/docs/frozen.json", f"{FAKE_ROOT}/frozen.before")
+shutil.copy(f"{d}/docs/pack/frozen.json", f"{FAKE_ROOT}/frozen.before")
 r = frozen("record")
-if r.rc == 1 and "missing ops/stop.sh: the frozen set names it" in r.out and same_file(f"{d}/docs/frozen.json", f"{FAKE_ROOT}/frozen.before"):
+if r.rc == 1 and "missing ops/stop.sh: the frozen set names it" in r.out and same_file(f"{d}/docs/pack/frozen.json", f"{FAKE_ROOT}/frozen.before"):
     ok("frozen.py record refuses a missing named file and writes nothing")
 else:
     fail(f"frozen missing: {r.rc} {r.out}")
 r = frozen("record", "--allow", "ops/stop.sh")
-if r.rc == 0 and '"ops/stop.sh"' not in read(f"{d}/docs/frozen.json"):
+if r.rc == 0 and '"ops/stop.sh"' not in read(f"{d}/docs/pack/frozen.json"):
     ok("frozen.py record --allow: a named file not written yet is left out")
 else:
     fail(f"frozen allow missing: {r.rc} {r.out}")
 write(f"{d}/ops/stop.sh", "#!/usr/bin/env bash\ntrue\n")
 os.symlink("../app.yaml", f"{d}/docs/architecture/link.yaml")
-shutil.copy(f"{d}/docs/frozen.json", f"{FAKE_ROOT}/frozen.before")
+shutil.copy(f"{d}/docs/pack/frozen.json", f"{FAKE_ROOT}/frozen.before")
 r = frozen("record")
 r2 = frozen("check")
 if (r.rc == 1 and "docs/architecture/link.yaml is reached through a link" in r.out
-        and same_file(f"{d}/docs/frozen.json", f"{FAKE_ROOT}/frozen.before") and r2.rc == 1 and "through a link" in r2.out):
+        and same_file(f"{d}/docs/pack/frozen.json", f"{FAKE_ROOT}/frozen.before") and r2.rc == 1 and "through a link" in r2.out):
     ok("frozen.py refuses a link in the frozen set (record and check)")
 else:
     fail(f"frozen link: {r.rc} {r.out} | {r2.rc} {r2.out}")
 os.remove(f"{d}/docs/architecture/link.yaml")
-shutil.move(f"{d}/docs/frozen.json", f"{FAKE_ROOT}/frozen.real")
+shutil.move(f"{d}/docs/pack/frozen.json", f"{FAKE_ROOT}/frozen.real")
 write(f"{FAKE_ROOT}/frozen-target", "{}\n")
-os.symlink(f"{FAKE_ROOT}/frozen-target", f"{d}/docs/frozen.json")
+os.symlink(f"{FAKE_ROOT}/frozen-target", f"{d}/docs/pack/frozen.json")
 r = frozen("record")
 if r.rc != 0 and read(f"{FAKE_ROOT}/frozen-target").rstrip("\n") == "{}" and "is a link or not a regular file: nothing recorded" in r.out:
-    ok("frozen.py record never writes through a linked docs/frozen.json")
+    ok("frozen.py record never writes through a linked docs/pack/frozen.json")
 else:
     fail(f"frozen output link: {r.rc} {r.out}")
-os.remove(f"{d}/docs/frozen.json")
-shutil.move(f"{FAKE_ROOT}/frozen.real", f"{d}/docs/frozen.json")
+os.remove(f"{d}/docs/pack/frozen.json")
+shutil.move(f"{FAKE_ROOT}/frozen.real", f"{d}/docs/pack/frozen.json")
+shutil.move(f"{d}/docs/pack", f"{FAKE_ROOT}/pack.real")
+os.makedirs(f"{FAKE_ROOT}/pack-target")
+os.symlink(f"{FAKE_ROOT}/pack-target", f"{d}/docs/pack")
+r = frozen("record")
+if r.rc != 0 and os.listdir(f"{FAKE_ROOT}/pack-target") == [] and "docs/pack/ is a link or not a folder: nothing recorded" in r.out:
+    ok("frozen.py record never writes through a linked docs/pack/")
+else:
+    fail(f"frozen docs/pack link: {r.rc} {r.out} | {os.listdir(f'{FAKE_ROOT}/pack-target')}")
+os.remove(f"{d}/docs/pack")
+shutil.move(f"{FAKE_ROOT}/pack.real", f"{d}/docs/pack")
 os.makedirs(f"{d}/shared")
 shutil.move(f"{d}/ops/lib.sh", f"{d}/shared/lib.sh")
 os.symlink("../shared/lib.sh", f"{d}/ops/lib.sh")
@@ -477,7 +511,7 @@ else:
 
 # 6. A coding sprint keeps the base's features; the base's kind is read from the base.
 r = repo("features")
-write(f"{r}/docs/frozen.json", '{"docs/requirements/a.yaml": "1", "docs/requirements/b.yaml": "2", "docs/requirements/questions.yaml": "3"}\n')
+write(f"{r}/docs/pack/frozen.json", '{"docs/requirements/a.yaml": "1", "docs/requirements/b.yaml": "2", "docs/requirements/questions.yaml": "3"}\n')
 write(f"{r}/docs/requirements/a.yaml", "a\n")
 write(f"{r}/docs/requirements/b.yaml", "b\n")
 arch(r)
@@ -497,7 +531,7 @@ if f_.rc == 0:
 else:
     fail(f"features same: {f_.rc} {f_.out}")
 os.remove(f"{r}/docs/requirements/b.yaml")
-write(f"{r}/docs/frozen.json", '{"docs/requirements/a.yaml": "1"}\n')
+write(f"{r}/docs/pack/frozen.json", '{"docs/requirements/a.yaml": "1"}\n')
 commit(r, "a feature and its record removed together")
 f_ = features(r, b)
 if f_.rc == 1 and "records 1 feature(s), fewer than the base's 2" in f_.out and "docs/requirements/b.yaml is no longer recorded" in f_.out:

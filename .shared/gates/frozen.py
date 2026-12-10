@@ -5,8 +5,8 @@ The frozen set is every file under docs/requirements/ and docs/architecture/, an
 files: the lint configuration files docs/architecture/code.yaml names (lint.config), the files
 docs/architecture/app.yaml (version 2) names (its Compose file, the script each lifecycle
 command runs, every file those scripts source, its `helpers`, the deploy section's `files`), and,
-when they are there, .alint.yml, docs/foundation.json and docs/deploy.json (once recorded, a later
-absence is a change). The tests are not in it: the code may correct a
+when they are there, .alint.yml, docs/pack/foundation.json and docs/pack/deploy.json (once recorded,
+a later absence is a change). The tests are not in it: the code may correct a
 wrong test, and `tests.py history` holds every change to tests/ after the code started to a
 reason in tests/changes.md (<pack>/.shared/docs/tests-format.md); a change to a frozen file after
 the code started needs its `requirements:` line there too.
@@ -18,17 +18,17 @@ refused too, unless it is named after --allow, or is unsealed (below).
 The unsealed set: what a foundation writes after its architecture and before its seal (the
 bdd-foundation-ship step `seal`): the files app.yaml names but the lint configuration (the
 Compose file, the lifecycle scripts and what they source, the helpers, the deploy files) and
-docs/deploy.json. `record --unsealed` leaves them out of the record (the architecture's commit);
+docs/pack/deploy.json. `record --unsealed` leaves them out of the record (the architecture's commit);
 `check --unsealed` lets one that the record does not hold be added or changed, and holds every
-recorded one as it was. `check --committed` also requires docs/frozen.json to be the one committed
-at HEAD (validate.sh foundation: the author's own uncommitted record counts for nothing). After the seal (a plain `record`) every one is recorded, so `check
+recorded one as it was. `check --committed` also requires docs/pack/frozen.json to be the one
+committed at HEAD (validate.sh foundation: the author's own uncommitted record counts for nothing). After the seal (a plain `record`) every one is recorded, so `check
 --unsealed` is as strict as `check`.
 
-  frozen.py record [--unsealed] [--allow <path>...]   write docs/frozen.json: {path: sha256} of every file
+  frozen.py record [--unsealed] [--allow <path>...]   write docs/pack/frozen.json: {path: sha256} of every file
                                          of the frozen set; refused (nothing written) while a
                                          named file is missing (but an allowed one, left out)
                                          or any file of the set is a link
-  frozen.py check [--unsealed] [--committed] [--allow <path>...]    compare the frozen set with docs/frozen.json and
+  frozen.py check [--unsealed] [--committed] [--allow <path>...]    compare the frozen set with docs/pack/frozen.json and
                                          print every path added, removed or changed; a path
                                          named after --allow may differ (a clarification on
                                          record, the deploy files before the seal); a path
@@ -54,11 +54,12 @@ import yaml  # noqa: E402
 import appform  # noqa: E402
 import run  # noqa: E402
 
-RECORD = "docs/frozen.json"
+PACK = "docs/pack"  # the pack's own records, written only by its scripts
+RECORD = f"{PACK}/frozen.json"
 TREES = ("docs/requirements", "docs/architecture")
 CODE_YAML = "docs/architecture/code.yaml"
 APP_YAML = "docs/architecture/app.yaml"
-WHEN_THERE = ("docs/foundation.json", "docs/deploy.json")
+WHEN_THERE = (f"{PACK}/foundation.json", f"{PACK}/deploy.json")
 
 
 def _yaml(path):
@@ -127,10 +128,10 @@ def deploy_paths(root="."):
 
 def unsealed(root="."):
     """What a foundation writes between its architecture and its seal: every file app.yaml names
-    but the lint configuration, and docs/deploy.json."""
+    but the lint configuration, and docs/pack/deploy.json."""
     lint = {clean(p) for p in lint_config(root)}
     out = [clean(p) for p in [*app_paths(root), *deploy_paths(root)] if clean(p) not in lint]
-    return list(dict.fromkeys(out + ["docs/deploy.json"]))
+    return list(dict.fromkeys(out + [f"{PACK}/deploy.json"]))
 
 
 def named(root=".", problems=None):
@@ -212,16 +213,21 @@ def frozen_set(allow=(), skip=()):
 
 
 def write_record(now):
-    """docs/frozen.json, replaced whole: written beside it under a new name, opened without
-    following a link in a docs/ that is no link, then renamed over it (a link there is replaced,
-    never followed)."""
-    if not os.path.lexists("docs"):
-        os.mkdir("docs")
-    if os.path.islink("docs") or not os.path.isdir("docs"):
-        raise SystemExit("frozen: docs/ is a link or not a folder: nothing recorded")
+    """docs/pack/frozen.json, replaced whole: written beside it under a new name, opened without
+    following a link in a docs/ and a docs/pack/ that are no links (each made when it is missing),
+    then renamed over it (a link there is replaced, never followed)."""
+    for folder in ("docs", PACK):
+        if not os.path.lexists(folder):
+            os.mkdir(folder)
+        if os.path.islink(folder) or not os.path.isdir(folder):
+            raise SystemExit(f"frozen: {folder}/ is a link or not a folder: nothing recorded")
     if os.path.lexists(RECORD) and (os.path.islink(RECORD) or not os.path.isfile(RECORD)):
         raise SystemExit(f"frozen: {RECORD} is a link or not a regular file: nothing recorded")
-    dfd = os.open("docs", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    top = os.open("docs", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        dfd = os.open(os.path.basename(PACK), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=top)
+    finally:
+        os.close(top)
     try:
         tmp = f".frozen.json.{os.getpid()}.tmp"
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=dfd)

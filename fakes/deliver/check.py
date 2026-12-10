@@ -344,6 +344,16 @@ check(len(lines) == 1 and "docs/requirements/counter.yaml" in lines[0],
       "a feature sprint's amendment writes its `requirements:` line once, run twice (E1)", lines)
 git(repo, "checkout", "-q", "--", ".")
 subprocess.run(["git", "clean", "-qfd", "--", "tests"], cwd=repo, env=GITENV)
+# An answer that changes no text (rc.18, B): only its log changed, which the amendment commits with
+# the order; the history calls both requirements, so the line is written for it too.
+write(repo, "docs/requirements/counter.owner.md", "# The answers\n\n## Round 5\n\nQ1: none, keep it as it is.\n")
+gate(repo, "check", "--kind", "coding", "--round", "5")
+lines = [ln for ln in open(os.path.join(repo, "tests/changes.md")).read().splitlines()
+         if ln.startswith("requirements:")] if os.path.isfile(os.path.join(repo, "tests/changes.md")) else []
+check(lines == ["requirements: the answer in round 5 of this delivery changed docs/requirements/counter.owner.md"],
+      "an answer that changes only its log writes its `requirements:` line (the history calls the log requirements)", lines)
+os.remove(os.path.join(repo, "docs/requirements/counter.owner.md"))
+subprocess.run(["git", "clean", "-qfd", "--", "tests"], cwd=repo, env=GITENV)
 
 # ------------------------------------------------------------------ the amendment's save (fault 3)
 FH = os.path.join(ROOT, "forge")

@@ -8,7 +8,7 @@ processes the shim starts, its world a JSON file.
   - the red check tells a check from the rest: a test failing on the harness, a server error, a
     runner that reports an error or exits otherwise, an app not well after the tests;
   - a broken base with a working branch fails the foundation check (launch.py base, and
-    bdd-sprint-ship's base_check node as Archon runs it); a base without docs/foundation.json
+    bdd-sprint-ship's base_check node as Archon runs it); a base without docs/pack/foundation.json
     fails it; a working base passes it, in a checkout apart that is removed after;
   - a stale image is never tested: an image not built from this tree fails the start; a changed
     tree gets a key of its own, which the app it builds answers;
@@ -137,7 +137,7 @@ def g(d, *args):
 
 
 def mk(name):
-    """A product with a foundation (app.yaml version 2, docs/foundation.json): web and db through
+    """A product with a foundation (app.yaml version 2, docs/pack/foundation.json): web and db through
     Compose; its UI test runner (tests/run.sh) checks that / holds "feature-built", and does what
     tests/case.json says besides (more tests failing with a given message, errors of the run, an
     exit status, breaking the app's dependency before it reports; with `no_default`, only those
@@ -154,7 +154,7 @@ def mk(name):
     # reset before passes, the one the test runs fails.
     write(f"{d}/ops/reset.sh", f"#!/usr/bin/env bash\n[ ! -e ops/.broken ] || {{ echo 'reset: broken' >&2; exit 5; }}\n"
                                f"{COMPOSE_CMD} exec -T db reset\n")
-    write(f"{d}/docs/foundation.json", '{"version": 1}\n')
+    write(f"{d}/docs/pack/foundation.json", '{"version": 1}\n')
     write(f"{d}/docs/requirements/home.yaml", "rules:\n  - id: R1\n    examples:\n      - id: R1.a\n      - id: R1.b\n")
     write(f"{d}/tests/run.sh", '#!/usr/bin/env bash\npython3 "$(dirname "${BASH_SOURCE[0]}")/report.py" "$@"\n')
     write(f"{d}/tests/report.py", REPORT)
@@ -254,22 +254,22 @@ g(d, "rm", "-q", "docs/architecture/app.yaml")
 g(d, "commit", "-qm", "app.yaml gone")
 out = red(d, T1)
 if "the app failed at its start, so no test is judged red on it: docs/architecture/app.yaml gives no app of version 2, and the product has a foundation" in out:
-    ok("a product with docs/foundation.json and no app in app.yaml: red fails (never a blank page)")
+    ok("a product with docs/pack/foundation.json and no app in app.yaml: red fails (never a blank page)")
 else:
     fail(f"foundation without app: {out}")
 d = mk("badapp")
 write(f"{d}/docs/architecture/app.yaml", 'version: 2\napp: "not a mapping"\n')
-g(d, "rm", "-q", "docs/foundation.json")
+g(d, "rm", "-q", "docs/pack/foundation.json")
 g(d, "commit", "-qam", "a broken app.yaml")
 out = red(d, T1)
 if "the app failed at its start, so no test is judged red on it: docs/architecture/app.yaml gives no app of version 2" in out:
-    ok("an app.yaml of version 2 whose app is no mapping (and no docs/foundation.json): red fails, never a blank page")
+    ok("an app.yaml of version 2 whose app is no mapping (and no docs/pack/foundation.json): red fails, never a blank page")
 else:
     fail(f"malformed v2: {out}")
 # An older product (app.yaml version 1) whose app folder is not there yet still meets the blank page.
 d = mk("legacy")
 write(f"{d}/docs/architecture/app.yaml", 'app:\n  cwd: app\n  start: "python3 -m http.server $PORT --bind 127.0.0.1"\n  ready: /\n')
-g(d, "rm", "-q", "docs/foundation.json")
+g(d, "rm", "-q", "docs/pack/foundation.json")
 g(d, "add", "-A")
 g(d, "commit", "-qm", "legacy")
 out = red(d, T1)
@@ -348,11 +348,11 @@ if (r.rc == 0 and f"launch base: pass ({good_base})" in r.out and read(f"{FAKE_R
 else:
     fail(f"good base: {r.rc}, worktrees {worktrees(d)}: {r.out}")
 d2 = mk("unfounded")
-g(d2, "rm", "-q", "docs/foundation.json")
+g(d2, "rm", "-q", "docs/pack/foundation.json")
 g(d2, "commit", "-qm", "no foundation record")
 r = launch(d2, "base", "--base", "HEAD")
-if r.rc == 1 and "has no docs/foundation.json" in r.out and left() == "empty":
-    ok("a base without docs/foundation.json fails the foundation check before anything starts")
+if r.rc == 1 and "has no docs/pack/foundation.json" in r.out and left() == "empty":
+    ok("a base without docs/pack/foundation.json fails the foundation check before anything starts")
 else:
     fail(f"unfounded base: {r.rc} {r.out}")
 
@@ -583,6 +583,74 @@ if (r.rc == 0 and h.rc == 0 and "history: requirements and tests before code at"
     ok("the first sprint's tests' commit removed the placeholder's test: static and the history pass, no tests/changes.md line")
 else:
     fail(f"after the placeholder's test is removed: static rc {r.rc} {r.out} | history rc {h.rc} {h.out}")
+
+# 7b. The pack's own records after the code started (rc.18, A; S17-2's merge, run 44ecc896): the
+#     ship's seal commits the frozen record alone, and the history passes. An answer that changes
+#     no text (rc.18, B) commits its log, the order and the record: the history holds it to a
+#     `requirements:` line, which the amendment now writes.
+RECORD = "docs/pack/frozen.json"
+
+
+def history_at(dd):
+    return run(["python3", f"{SP}/.shared/gates/tests.py", "history"], cwd=dd, merge=True, extra_env={"BASE": founded})
+
+
+def commit_all(dd, msg):
+    g(dd, "add", "-A")
+    g(dd, "commit", "-qm", msg)
+    return g(dd, "rev-parse", "HEAD").strip(), g(dd, "diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD").split()
+
+
+rec = run(["python3", f"{G}/frozen.py", "record"], cwd=d, merge=True)
+seal, touched = commit_all(d, "seal")
+h = history_at(d)
+if rec.rc == 0 and touched == [RECORD] and h.rc == 0 and "history: requirements and tests before code at" in h.out:
+    ok(f"the seal's commit changes only {RECORD} after the code: the history passes")
+else:
+    fail(f"the seal's commit after the code: record rc {rec.rc} {rec.out} | touched {touched} | history rc {h.rc} {h.out}")
+
+g(d, "checkout", "-q", "-b", "answer", seal)
+write(f"{d}/docs/requirements/home.owner.md", "# The answers\n\n## Round 2\n\nQ1: none, keep it as it is.\n")
+write(f"{d}/docs/order.yaml", "order: 1\nrevision: 2\n")
+must(["python3", f"{G}/frozen.py", "record"], cwd=d)
+answer, touched = commit_all(d, "clarification")
+h = history_at(d)
+noted = h.rc == 1 and answer[:8] in h.out and "tests/changes.md has no 'requirements:' line" in h.out
+write(f"{d}/tests/changes.md", "requirements: the answer in round 2 of this delivery changed docs/requirements/home.owner.md\n")
+commit_all(d, "the answer's line")
+h2 = history_at(d)
+if noted and h2.rc == 0:
+    ok("an answer that changes no text (its log, the order, the record) needs its `requirements:` line, and passes with it")
+else:
+    fail(f"an answer that changes no text: touched {touched} | without the line rc {h.rc} {h.out} | with it rc {h2.rc} {h2.out}")
+
+# Not the whole of docs/: a requirement changed after the code still needs its line, and the
+# message names the commit and the path.
+g(d, "checkout", "-q", "-b", "late", seal)
+write(f"{d}/docs/requirements/home.yaml", "rules:\n  - id: R1\n    examples:\n      - id: R1.a\n# changed late\n")
+late, _ = commit_all(d, "a requirement changed after the code")
+h = history_at(d)
+named = h.rc == 1 and f"changed after the code started ({late[:8]}: docs/requirements/home.yaml)" in h.out
+write(f"{d}/tests/changes.md", "requirements: the owner's answer changed R1\n")
+commit_all(d, "its line")
+h2 = history_at(d)
+if named and h2.rc == 0:
+    ok("a requirement changed after the code fails the history, which names the commit and the path; with its line it passes")
+else:
+    fail(f"a requirement changed after the code: without the line rc {h.rc} {h.out} | with it rc {h2.rc} {h2.out}")
+
+# The pack's foundation record changed by hand after the code, the frozen record made again with it:
+# a named file of the frozen set, so the history holds it (step 1 of kind() before step 2).
+g(d, "checkout", "-q", "-b", "foundation-late", seal)
+write(f"{d}/docs/pack/foundation.json", '{"version": 2}\n')
+must(["python3", f"{G}/frozen.py", "record"], cwd=d)
+late, _ = commit_all(d, "the foundation's record and the frozen record")
+h = history_at(d)
+if h.rc == 1 and f"({late[:8]}: docs/pack/foundation.json)" in h.out:
+    ok("docs/pack/foundation.json changed after the code, with the record made again: the history fails, naming it alone")
+else:
+    fail(f"docs/pack/foundation.json changed after the code: history rc {h.rc} {h.out}")
+g(d, "checkout", "-q", "sprint")
 
 if left() == "empty" and records() == 0:
     ok("at the end: nothing of any check is left, no record")

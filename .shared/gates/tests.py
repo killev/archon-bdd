@@ -15,7 +15,7 @@ in BASE_URL; it stops everything after.
                       accepted; every other rule of `static` holds;
   tests.py red        the new or changed tests fail on a check against the app as it
                       is now: the tests of a change, before code. On a product with a
-                      foundation (app.yaml version 2, or docs/foundation.json) that is the
+                      foundation (app.yaml version 2, or docs/pack/foundation.json) that is the
                       working foundation: its start, its reset (the seed) and its stop
                       must all succeed, or the gate fails; there is never a blank page.
                       Only an older product's tree with no app yet (no app in app.yaml, its
@@ -47,10 +47,10 @@ in BASE_URL; it stops everything after.
                       after that commit given a reason by a line tests/changes.md
                       gained after it: "- `<title or path>`: <why>", and
                       "requirements: <why>" for the requirements.
-                      What a changed path is: under docs/ (requirements and
-                      architecture), .alint.yml and the lint configuration that
-                      docs/architecture/code.yaml names (lint.config) are the
-                      requirements; under tests/ the tests; .archon/, *.md and
+                      What a changed path is: under docs/ but docs/pack/
+                      (requirements and architecture), .alint.yml and the frozen
+                      set's named files are the requirements; under tests/ the
+                      tests; docs/pack/ (the pack's records), .archon/, *.md and
                       .gitignore none of the three; everything else code.
 
 The features are docs/requirements/*.yaml but the question catalogues
@@ -333,9 +333,9 @@ class AppFailure(RuntimeError):
 
 def has_foundation(entry, root):
     """The product has a foundation: app.yaml says version 2 (whatever its `app` holds), its app
-    declares services, or docs/foundation.json is in the tree. Its app is always there; it never
+    declares services, or docs/pack/foundation.json is in the tree. Its app is always there; it never
     meets a blank page."""
-    if os.path.lexists(os.path.join(root, "docs", "foundation.json")):
+    if os.path.lexists(os.path.join(root, frozen.PACK, "foundation.json")):
         return True
     if entry and (entry.get("_version") == 2 or entry.get("services")):
         return True
@@ -665,12 +665,18 @@ def lint_config(root="."):
 
 
 def kind(path, lint=frozenset()):
-    """What a changed path is, for the order requirements, tests, code: the
-    requirements and the architecture (docs/, .alint.yml, the other named files of the frozen
-    set in `lint`: the lint configuration, the files app.yaml names) come first, then the tests
-    (tests/); .archon/ (the project's own Archon settings), *.md and .gitignore are none of them;
-    everything else is code."""
-    if path.startswith("docs/") or path == ".alint.yml" or os.path.normpath(path) in lint:
+    """What a changed path is, for the order requirements, tests, code, read in this order: a
+    named file of the frozen set (`lint`: the lint configuration, the files app.yaml names,
+    docs/pack/foundation.json and docs/pack/deploy.json) or .alint.yml is the requirements; the
+    rest of docs/pack/ (the pack's own records, docs/pack/frozen.json) is none of them; the rest
+    of docs/ is the requirements and the architecture; then the tests (tests/); .archon/ (the
+    project's own Archon settings), *.md and .gitignore are none of them; everything else is
+    code."""
+    if path == ".alint.yml" or os.path.normpath(path) in lint:
+        return "requirements"
+    if path.startswith(frozen.PACK + "/"):
+        return "other"
+    if path.startswith("docs/"):
         return "requirements"
     if path.startswith("tests/"):
         return "tests"
@@ -806,6 +812,11 @@ def base():
     raise RuntimeError("no base: set BASE, or have origin/main or main")
 
 
+def named_paths(ps):
+    """Up to three paths of one commit, for the history's message."""
+    return ", ".join(ps[:3]) + (f" and {len(ps) - 3} more" if len(ps) > 3 else "")
+
+
 def unsealed_by_order():
     """The sealed files this sprint's order unseals (docs/order.yaml, `unseal`): this sprint's code
     may change them, as the writer's code, with no `requirements:` line."""
@@ -821,8 +832,9 @@ def history(problems):
     b = base()
     commits = git("rev-list", "--reverse", f"{b}..HEAD").split()
     lint = (lint_config() | {os.path.normpath(p) for p in frozen.extra_paths()}) - unsealed_by_order()
-    kinds = [{kind(f, lint) for f in git("diff-tree", "--no-commit-id", "--name-only", "-r", "-m", "-z", c).split("\0") if f}
+    paths = [[f for f in git("diff-tree", "--no-commit-id", "--name-only", "-r", "-m", "-z", c).split("\0") if f]
              for c in commits]
+    kinds = [{kind(f, lint) for f in ps} for ps in paths]
     first_code = next((i for i, k in enumerate(kinds) if "code" in k), None)
     if first_code is None:
         print("history: no code on the branch, nothing to check before it"); return
@@ -865,10 +877,12 @@ def history(problems):
             if hb.get(f) != hh.get(f) and f not in named:
                 problems.append(f"history: {f} changed after {before[:8]} (the tests before code), "
                                 f"and no line tests/changes.md gained since gives why: - `{f}`: <why>")
-        late = [c for c, k in zip(commits[first_code:], kinds[first_code:]) if "requirements" in k]
+        late = [(c, sorted(dict.fromkeys(f for f in ps if kind(f, lint) == "requirements")))
+                for c, ps in zip(commits[first_code:], paths[first_code:])]
+        late = [(c, ps) for c, ps in late if ps]
         if late and not requirements_noted:
-            problems.append(f"history: requirements or architecture (docs/, .alint.yml, the frozen set's named files) changed "
-                            f"after the code started ({', '.join(c[:8] for c in late)}), "
+            problems.append(f"history: requirements or architecture (docs/ but docs/pack/, .alint.yml, the frozen set's named "
+                            f"files) changed after the code started ({'; '.join(f'{c[:8]}: {named_paths(ps)}' for c, ps in late)}), "
                             "and tests/changes.md has no 'requirements:' line saying why")
         print(f"history: requirements and tests before code at {before[:8]}; {len(new)} new or changed tests; "
               f"{len(changed)} changed after it")
