@@ -90,7 +90,13 @@ costs:                              # estimated seconds per example, by kind (st
   interaction: 3
   layout-sweep: 8
   write: 10
+state:                          # what a test's setup writes directly (standards T1); absent: nothing
+  - { table: counter, columns: [value] }
+  - { table: changes, columns: [id, direction, value, created_at] }
 ```
+
+`state` is no decision and takes no id. It is there when a decision has the tests write a store
+directly, and names every table and column that setup writes.
 
 `feasibility.py` holds every feature to these: its examples × their cost within its
 budget, and no example that needs another environment (a key, a secret, another start)

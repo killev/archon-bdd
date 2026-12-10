@@ -733,9 +733,12 @@ nodes:
                configuration files it names, at the paths it names; their ignores list the
                files the pack writes (`docs/`, `.alint.yml`, `tests/changes.md`,
                `tests/mutations.md`), as standard C1 says. `tests.yaml` holds the environment,
-               the budget and the costs. `docs/architecture/app.yaml` says how the gates
-               build, start, check, reset and stop the work, and the source it copies when
-               there is one. For a foundation (an app.yaml not written yet) write version 2 as
+               the budget and the costs, and, when a decision has the tests write a store
+               directly, `state`: every table that setup writes and each column it writes
+               there. Where the decisions leave a name open, name it by the framework's
+               convention (standard C2) and write it there only: that is a name, not a
+               decision. `docs/architecture/app.yaml` says how the gates build, start, check,
+               reset and stop the work, and the source it copies when there is one. For a foundation (an app.yaml not written yet) write version 2 as
                the format gives it: every service in Docker (`services`, the Compose file, the
                web service and its port in the container), every command a list of words
                naming a script under `ops/` (build, start, stop, reset, dirty, fingerprint: the
@@ -887,7 +890,9 @@ nodes:
                the work could be held to is a finding.
             6. **The gates can start the work** from `app.yaml` as written (its services,
                probes and their `needs`, its deploy target match the decisions and the brief),
-               and `tests.yaml` fits the brief. In a feature sprint, a decision of yours that
+               and `tests.yaml` fits the brief; when a decision of yours has the tests write a
+               store directly, its `state` names every table and column this sprint's
+               decisions give that store. In a feature sprint, a decision of yours that
                adds data a sealed file must load or put back names that file in
                `interview/unseal.yaml`.
             7. **What you cannot check here, you write down and pass on.** A provider's

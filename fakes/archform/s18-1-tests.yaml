@@ -1,0 +1,68 @@
+area: tests
+owner_log: architecture.owner.md
+environment: "The app starts once from docs/architecture/app.yaml with the seeded data and no secret;
+  every example runs against that one instance. The database on Vercel is stood in for by the
+  database service of the Compose file; the started work calls no host outside this computer.
+  The tests use Chromium with one phone profile (390 px wide, touch)."
+budget: { suite_seconds: 90, test_seconds: 30 }
+standard_skip: []
+costs:
+  default: 1.5
+  interaction: 3
+  layout-sweep: 8
+  write: 10
+decisions:
+  - id: A12
+    decision: "While the examples run the started work calls no host outside this computer: the database on Vercel is stood in for by the database service of the Compose file, named in `environment`."
+    source:
+      by: standard
+      standard: "bdd pack: .shared/docs/architecture-standards.md, T3"
+    verify:
+      review: "the reviewer reads tests.yaml's environment and the Compose file and .env.example: every address the app is given locally is a Compose service"
+  - id: A13
+    decision: "The tests run in one engine, Chromium, with one phone profile (390 px wide, touch); other widths only where an example names them."
+    source:
+      by: standard
+      standard: "bdd pack: .shared/docs/architecture-standards.md, T4"
+    verify:
+      review: "the reviewer reads tests.yaml's environment, which names Chromium and the 390 px touch profile"
+  - id: A14
+    decision: "`budget.suite_seconds` is 90, twice the largest feature estimate (counter, 45 s), and a later sprint only ever raises it; `budget.test_seconds` is 30. The work's build, start and reset are not counted."
+    source:
+      by: standard
+      standard: "bdd pack: .shared/docs/architecture-standards.md, T5"
+    verify:
+      review: "the reviewer checks tests.yaml's budget against docs/requirements/plan/features.yaml (twice its largest estimate)"
+  - id: A15
+    decision: "The cost of an example, by kind, in seconds: default 1.5, interaction 3, layout-sweep 8, write 10."
+    source:
+      by: standard
+      standard: "bdd pack: .shared/docs/architecture-standards.md, T6"
+    verify:
+      review: "the reviewer reads tests.yaml's costs against these numbers"
+  - id: A16
+    decision: "`standard_skip` is empty: the work styles every page it serves itself, with no admin of a content system."
+    source:
+      by: standard
+      standard: "bdd pack: .shared/docs/architecture-standards.md, T9"
+    verify:
+      review: "the reviewer reads tests.yaml's standard_skip, which is empty"
+  - id: A33
+    decision: "The gates start a production build of the app, made in the web image by `ops/build.sh` and served by Next.js's production server; no source is mounted into the container and no development server runs."
+    settles: [Q9]
+    source:
+      by: architect
+      quote: "every question I do not answer in words above takes the standard answer it shows"
+    verify:
+      review: "the reviewer reads the web Dockerfile (next build in the image, the production server as its command) and compose.yaml (no bind mount of the source, no next dev)"
+  - id: A44
+    decision: "Before it acts, each test sets the state its example's given names by writing the counter row and the changes table directly in the database of the local copy it runs against (that copy's own Compose project), never through the app's presses, never through a test-only route and never on the deployment. On the foundation, where these tables do not exist yet, the setup leaves the data as it is and the test fails on its check. An example that needs the one shared counter in an exact state runs with no other test beside it."
+    settles: [Q19]
+    source:
+      by: architect
+      quote: "before it acts, each test sets the state its example's given names by writing the counter row and the changes table directly in the database of the local copy it runs against (that copy's own Compose project), never through the app's presses, never through a test-only route and never on the deployment."
+    verify:
+      review: "the reviewer reads the state setup under tests/ (it writes counter and changes in the copy's own db service through its Compose project, skips tables that are missing, calls no app route and no deployment address), finds no test or state route under app/, and sees the tests that need an exact counter run serially"
+state:                          # what a test's setup writes directly (standards T1); absent: nothing
+  - { table: counter, columns: [value] }
+  - { table: changes, columns: [id, direction, value, created_at] }

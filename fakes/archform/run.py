@@ -1,5 +1,6 @@
 """The form of docs/architecture/app.yaml (versions 1 and 2, the deploy target), the frozen set's named
-files, the history's order and the foundation's history: model-free, inside the wall."""
+files, the history's order and the foundation's history, and tests.yaml's `state` (rc.19; with
+S18-1's tests.yaml replayed): model-free, inside the wall."""
 import json
 import os
 import re
@@ -546,5 +547,68 @@ if v2 == "yes" and v1 == "no":
     ok("base-v2: a version 2 foundation on the base is read from the base")
 else:
     fail(f"base-v2: {v2} {v1}")
+
+
+# 4. tests.yaml's `state` (rc.19): what a test's setup writes directly, by the names the code uses.
+TB = '''import sys, yaml
+sys.path.insert(0, sys.argv[1])
+import architecture
+problems = []
+architecture.tests_block(yaml.safe_load(sys.stdin.read()), problems.append)
+print("\\n".join(problems) if problems else "TESTS-OK")
+'''
+TESTS = """environment: "one instance"
+budget: { suite_seconds: 90, test_seconds: 30 }
+costs: { default: 1.5 }
+"""
+STATE = """state:
+  - { table: counter, columns: [value] }
+  - { table: changes, columns: [id, direction, value, created_at] }
+"""
+
+
+def tests_form(text):
+    return must(["python3", "-c", TB, G], input=text).rstrip("\n")
+
+
+for what, text, want in [
+        ("no `state`", TESTS, "TESTS-OK"),
+        ("the plan's `state` block", TESTS + STATE, "TESTS-OK"),
+        ("`state` not a list", TESTS + "state: { counter: [value] }\n", "state must be a list"),
+        ("an entry without `columns`", TESTS + "state:\n  - { table: counter }\n", "must be {table, columns}"),
+        ("an empty `columns`", TESTS + "state:\n  - { table: counter, columns: [] }\n", "columns must be a list of the columns"),
+        ("a name with a space", TESTS + "state:\n  - { table: counter, columns: [created at] }\n", "is not a column name"),
+        ("a table name with a space", TESTS + "state:\n  - { table: the counter, columns: [value] }\n", "is not a name"),
+        ("a column twice", TESTS + "state:\n  - { table: changes, columns: [id, value, id] }\n", "column id is listed twice"),
+        ("a table twice", TESTS + STATE + "  - { table: counter, columns: [id] }\n", "table counter is listed twice")]:
+    out = tests_form(text)
+    if (want == "TESTS-OK" and out == want) or (want != "TESTS-OK" and want in out):
+        ok(f"tests.yaml {what}: {'passes' if want == 'TESTS-OK' else 'refused'}")
+    else:
+        fail(f"tests.yaml {what}: expected {want!r}, got {out!r}")
+
+# The replay: S18-1's tests.yaml (bdd-v4-s18-1, run 9ccba59c) with the `state` block of the plan
+# passes the architecture gate's check of that file (its architect's quotes in a log of their own).
+S18 = f"{FAKE_ROOT}/s18-1"
+os.makedirs(f"{S18}/docs/architecture")
+shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), "s18-1-tests.yaml"), f"{S18}/docs/architecture/tests.yaml")
+write(f"{S18}/docs/architecture/architecture.owner.md", (
+    "# The answers\n\n## Round 1\n\n### Asked\n\nQ9, Q19\n\n### Answered\n\n"
+    "every question I do not answer in words above takes the standard answer it shows\n\n"
+    "before it acts, each test sets the state its example's given names by writing the counter row and the changes table "
+    "directly in the database of the local copy it runs against (that copy's own Compose project), never through the app's "
+    "presses, never through a test-only route and never on the deployment.\n"))
+CHECK = '''import sys
+sys.path.insert(0, sys.argv[1])
+import architecture
+problems = []
+n = architecture.check("docs/architecture/tests.yaml", {}, [], problems, False, set())
+print("\\n".join(problems) if problems else f"CHECK-OK {n}")
+'''
+out = run(["python3", "-c", CHECK, G], cwd=S18, merge=True).out.rstrip("\n")
+if out == "CHECK-OK 7":
+    ok("replay: S18-1's tests.yaml with the `state` block passes the architecture gate (7 decisions)")
+else:
+    fail(f"replay S18-1 tests.yaml: {out}")
 
 finish()

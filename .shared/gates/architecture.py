@@ -24,7 +24,9 @@ And:
   optional);
 - tests.yaml gives the `environment` every example runs in, the default `budget`
   (suite_seconds, test_seconds) and the `costs` of an example by kind, `default`
-  among them, in seconds;
+  among them, in seconds; and, when it is there, `state`: what a test's setup writes
+  directly, a list of `{table, columns}` (names of letters, digits and `_`; `columns` not
+  empty, no column twice, no table twice). When it must be there is for review;
 - app.yaml says how the gates start the app. Version 1 (no `version`): `app.start` and
   `app.ready` (a path). Version 2 (`version: 2`, what a new foundation writes; appform.py): every
   command a list of words; `start` and `stop`; `ready: {path, timeout_seconds}`; with `services`,
@@ -150,6 +152,38 @@ def tests_block(doc, p):
     elif not all(seconds(v) for v in costs.values()):
         p("costs: every kind's cost must be seconds above 0: "
           + ", ".join(f"{k}: {v!r}" for k, v in costs.items() if not seconds(v)))
+    if "state" in doc:
+        state_block(doc["state"], p)
+
+
+NAME = re.compile(r"^[A-Za-z0-9_]+$")
+
+
+def state_block(state, p):
+    """`state`: every table a test's setup writes directly, and each column it writes there."""
+    if not isinstance(state, list):
+        return p("state must be a list of {table, columns}: every table a test's setup writes, and its columns")
+    tables = set()
+    for i, e in enumerate(state, 1):
+        if not isinstance(e, dict) or set(e) != {"table", "columns"}:
+            p(f"state entry {i} must be {{table, columns}}, not {e!r}")
+            continue
+        t, cols = e["table"], e["columns"]
+        if not isinstance(t, str) or not NAME.match(t):
+            p(f"state entry {i}: table {t!r} is not a name (letters, digits, _)")
+        elif t in tables:
+            p(f"state: table {t} is listed twice")
+        else:
+            tables.add(t)
+        if not isinstance(cols, list) or not cols:
+            p(f"state entry {i} ({t}): columns must be a list of the columns the setup writes, not empty")
+            continue
+        bad = [c for c in cols if not isinstance(c, str) or not NAME.match(c)]
+        if bad:
+            p(f"state entry {i} ({t}): {', '.join(repr(c) for c in bad)} is not a column name (letters, digits, _)")
+        twice = sorted({c for c in cols if isinstance(c, str) and cols.count(c) > 1})
+        if twice:
+            p(f"state entry {i} ({t}): column {', '.join(twice)} is listed twice")
 
 
 def app_spec(path, problems):

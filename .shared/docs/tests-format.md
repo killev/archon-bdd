@@ -45,8 +45,10 @@ them; its source is not to be read: what it checks is here.
   still sets its state up first; where a test can use data of its own instead (a record or a
   name only it uses), it does. The state is set up before the test, never by tidying up after
   one: a tidy-up that did not run breaks the next test. Setting the state up is not meeting
-  the page: it uses the way `docs/architecture/tests.yaml` names, and what the example's
-  `when` and `then` say is still met only as a visitor does.
+  the page: it uses the way `docs/architecture/tests.yaml` names and, where that way writes a
+  store, only the tables and columns its `state` lists, by those names: it reads no schema and
+  no page to find one, and a name it needs and does not find there is reported, never guessed;
+  and what the example's `when` and `then` say is still met only as a visitor does.
 - It meets the page only as a visitor does: by role, accessible name and text
   (`getByRole`, `getByText`, `getByLabel`), by keyboard and pointer. Where an element sits
   comes from its box (`boundingBox`); its colours, sizes and fonts from the style the
