@@ -42,6 +42,7 @@ order (`docs/order.yaml`). Where this file and the task text differ, the task te
   ```
 
   The pack runs it after the writer, at the writer's last commit, and gives its output to the
-  reviewer; for a foundation with a deploy target it also rehearses on the test environment. The
+  reviewer; when the architecture names a deploy target it also rehearses on the test
+  environment. The
   writer runs only the focused checks on what it changed. This is the project's validation;
   there is no other CI.

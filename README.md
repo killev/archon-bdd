@@ -21,7 +21,7 @@ code.
 | `bdd-foundation-requirements` | `bdd-split` ending `foundation` | the foundation's architecture with the architect; writes the sprint order into the sprint issue | `ready` |
 | `bdd-sprint-requirements` | `bdd-split` ending `sprint` | the architecture this sprint adds with the architect, then each feature's requirements with the product owner; writes the sprint order into the sprint issue | `ready` |
 | `bdd-foundation-ship` | `bdd-foundation-requirements` ending `ready` | the running skeleton: the order committed and frozen, the test environment provisioned, the delivery (written, validated, rehearsed on the test environment, reviewed by the foundation reviewer), the deploy files sealed, the snapshot, the merge | `merged` |
-| `bdd-sprint-ship` | `bdd-sprint-requirements` ending `ready` | the features: the order committed and frozen, the base checked, the UI tests written first, the delivery (written, mutated, validated, reviewed by the feature reviewer), the snapshot, the merge | `merged` |
+| `bdd-sprint-ship` | `bdd-sprint-requirements` ending `ready` | the features: the order committed and frozen, the base checked, the UI tests written first, the delivery (written, mutated, validated, rehearsed on the test environment, reviewed by the feature reviewer), the snapshot, the merge | `merged` |
 | `bdd-validate` | a person | runs the gates on a project's checkout | |
 
 The other eleven workflows are parts of these; [workflows.md](.shared/docs/workflows.md) lists all

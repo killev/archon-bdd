@@ -27,7 +27,8 @@ const STEPS = {
   coding: [
     '1. `requirements:` the sprint\'s architecture and its features\' requirements, frozen in `docs/frozen.json`.',
     '2. `tests:` the UI tests of the requirements\' examples, failing first.',
-    '3. The code, delivered round by round; this pull request is a draft until the delivery is ready.',
+    '3. The code, delivered round by round, each round validated and, with a deploy target, rehearsed on the',
+    '   test environment; this pull request is a draft until the delivery is ready.',
     '4. Before the merge, the snapshot: this commit kept running here and deployed to the test environment.',
   ],
   foundation: [

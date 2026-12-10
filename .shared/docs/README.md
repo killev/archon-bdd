@@ -82,8 +82,8 @@ operator: [A44]             # ids of `files` a person checks after deployment
   The next review reopens the ids the answer changed and keeps every other verdict.
 
 The delivery, `bdd-deliver`, is the same for both kinds: rounds of implement → (mutate, a feature
-sprint only) → the validation of the order's `done` (for a foundation with a deploy target, also
-the rehearsal on the test environment) → the pull request → the reviewer of the order's kind →
+sprint only) → the validation of the order's `done` (with a deploy target, also the rehearsal
+on the test environment) → the pull request → the reviewer of the order's kind →
 ask, last. A red validation ends the round with no review. Fixable findings always come before a
 question; a question goes to a person only when nothing is left for the writer, and every
 question of the round goes at once. Who is asked follows from the ids: a decision to the
@@ -247,7 +247,7 @@ Run from the repository root.
 | `bash <pack>/.shared/gates/validate.sh tests` | the above, then the tests: static, reference, red | `bdd-tests` |
 | `bash <pack>/.shared/gates/validate.sh all [--base <ref>] [--allow <path>]...` | a feature sprint's full validation: architecture (`alint check`), app.yaml's form, the language linter, every test of every active feature within budget, the standard checks on every page the tests opened, the history, every feature the base recorded still recorded, the launch check (with `--no-placeholder`: the home page no longer the foundation's placeholder), the frozen set (the paths after `--allow`, the order's `unseal` files, may differ) | `bdd-deliver`, merge |
 | `bash <pack>/.shared/gates/validate.sh foundation [--base <ref>] [--allow <path>]...` | a foundation: architecture, app.yaml version 2 complete, `alint check`, the linter, the tests' form with at least one test (`tests.py static --foundation`: the placeholder page's), that test against the started app (`tests.py final`), the foundation's history (architecture first, no feature), the launch check, the frozen set (`--unsealed`) | `bdd-deliver`, `bdd-validate` |
-| `python3 <pack>/.shared/gates/deliver_check.py` | the validation `bdd-deliver` runs: `validate.sh` in the order's `done` mode, and for a foundation with a deploy target the rehearsal on the test environment | `bdd-deliver` |
+| `python3 <pack>/.shared/gates/deliver_check.py` | the validation `bdd-deliver` runs: `validate.sh` in the order's `done` mode, and with a deploy target the rehearsal on the test environment | `bdd-deliver` |
 | `python3 <pack>/.shared/gates/tests_round.py` | what a round of `bdd-tests` does next | `bdd-tests` |
 | `python3 <pack>/.shared/gates/skeleton.py open\|close\|--session <dir> <a\|b> <command>` | the foundation reviewer's two copies of the app at the reviewed head, under names the pack allocates, removed by their label afterwards | `bdd-review-foundation` |
 | `python3 <pack>/.shared/gates/launch.py form\|local [--no-placeholder]\|remote <sha>\|janitor` | app.yaml version 2's form; the app built, started (two copies), probed (with `--no-placeholder`, a feature sprint's: the home page does not say "Coming soon"), reset and stopped with real Docker; the deployment answering the commit; Docker projects of gone checks removed by their label | architecture interview, validation |

@@ -69,5 +69,8 @@ question for a person:
   check it and when. It stops nothing.
 
 Done is the pack's validation in the order's `done` mode passing at the head, and every rule and
-decision in the order's `review` met. The pack runs the validation and gives its output to the
-writer and the reviewer. The `operator` list never blocks.
+decision in the order's `review` met. The validation ends with the launch check (the app built
+from the files the commit holds, with nothing git ignores among them) and, when `app.yaml` has
+`deploy`, the rehearsal on the test environment; what fails there is fixed like any gate. The
+pack runs the validation and gives its output to the writer and the reviewer; neither of them
+deploys or repeats the rehearsal. The `operator` list never blocks.

@@ -11,8 +11,8 @@ description: |
   (only the order's paths, the kind's gates; the ids it changed) -> write the order again
   (revision + 1) -> save it into the sprint ticket -> commit and push. Then archon-implement (the
   task text of the kind and the order; from round 2, what the last round left); every commit
-  published; bdd-mutate (a feature sprint, once); the full validation of the order's `done` (for
-  a foundation with a deploy target, with the rehearsal on the test environment); a failing
+  published; bdd-mutate (a feature sprint, once); the full validation of the order's `done` (with
+  a deploy target, with the rehearsal on the test environment); a failing
   validation ends the round with no review. Then archon-pr; the reviewer of the order's kind
   (bdd-review-foundation or bdd-review-sprint); the review threads; the pull request marked ready.
   The round script decides: done, another round, a question for a person (asked last, every
@@ -35,7 +35,7 @@ inputs:
     default: ""
     description: >-
       The number of the sprint's draft pull request the ship opened. The rehearsal of a
-      foundation with a deploy target needs it.
+      sprint with a deploy target needs it.
   base:
     default: ""
     description: >-
@@ -310,8 +310,8 @@ nodes:
           with:
             heading: "$INPUTS.mutate"
 
-        # The full validation the order's `done` names, at this head; for a foundation with a
-        # deploy target, with the rehearsal on the test environment (plan R5). A failing
+        # The full validation the order's `done` names, at this head; with a deploy target, with
+        # the rehearsal on the test environment (plan R5, rc.17 L1). A failing
         # validation ends the round here: no review of a red tree.
         - id: validate
           depends_on: [published, mutate]
