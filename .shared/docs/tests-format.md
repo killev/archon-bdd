@@ -23,8 +23,11 @@ them; its source is not to be read: what it checks is here.
   reference are given `BASE_URL` alone: nothing reads the other values before a test starts,
   and a setup that does not find them leaves the data as it is.
 - One browser: Chromium, at the window size `docs/architecture/tests.yaml` names.
-- What the runner writes (`tests/test-results/`, a report folder) is listed in `.gitignore` by
-  the commit that adds `tests/run.sh`.
+- What `tests/run.sh` installs and what the runner writes when it is run by hand (its results
+  folder, a report folder) are listed in the `.gitignore` at the repository's root, by the
+  commit that adds `tests/run.sh`. An ignore file inside `tests/` is not enough: not every tool
+  reads one. The gates give the runner an output folder outside the checkout, so their own runs
+  write nothing under `tests/`.
 
 ## Each test
 

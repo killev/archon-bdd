@@ -186,7 +186,8 @@ def browser_examples(root):
 
 
 def playwright(args, cwd=None, base_url=None, app=None):
-    """Run tests/run.sh with a JSON report against `base_url`: the report, the seconds. With
+    """Run tests/run.sh with a JSON report against `base_url`, the runner's output in a folder of
+    the gate's (discarded with the report): the report, the seconds. With
     `app` (the copy under test, behind `base_url` or a proxy to it), also that copy's values
     (serve.App.test_values), so each test can set up the data it needs in that copy."""
     report_dir = safe.make("gate-report")
@@ -200,7 +201,10 @@ def playwright(args, cwd=None, base_url=None, app=None):
     here = cwd or os.getcwd()
     t = time.time()
     try:
-        p = run.Command(["bash", "tests/run.sh"], here, values, args=["--reporter=json", *args],
+        # --output: the runner's own files (traces, screenshots) go to the gate's folder, never
+        # into the checkout, where a formatter or the history would meet them
+        p = run.Command(["bash", "tests/run.sh"], here, values,
+                        args=["--reporter=json", f"--output={os.path.join(report_dir, 'output')}", *args],
                         label="tests/run.sh").run(timeout=LIMIT)
         tail = (p.stdout + p.stderr)[-2000:]
         code = p.returncode

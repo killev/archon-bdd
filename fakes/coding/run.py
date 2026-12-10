@@ -101,6 +101,11 @@ def spec(title, error=None):
     res = [] if "--list" in sys.argv else [{"duration": 10, "errors": [{"message": error}] if error else []}]
     return {"title": title, "file": "home.spec.js", "line": 1 + len(title) % 7, "tags": [],
             "tests": [{"status": "unexpected" if error else "expected", "results": res}]}
+# As Playwright does: a run writes its output folder, by default under tests/ (test-results).
+outdir = next((a[len("--output="):] for a in sys.argv if a.startswith("--output=")), os.path.join(here, "test-results"))
+if "--list" not in sys.argv:
+    os.makedirs(outdir, exist_ok=True)
+    open(os.path.join(outdir, ".last-run.json"), "w").write('{"status": "done"}\n')
 specs = []
 if "--list" in sys.argv:
     specs.append(spec("the home page shows the feature @R1.a"))
@@ -195,6 +200,11 @@ if (out == "red: pass" and len(two) == 2 and len({project_of(c) for c in two}) =
        "gates and again by the test's own setup, on the gates' copy); nothing is left")
 else:
     fail(f"red on the working foundation: {out}; resets {two}; left {left()}, records {records()}")
+st = must(["git", "status", "--porcelain", "--untracked-files=all"], cwd=d)
+if st == "" and not os.path.exists(f"{d}/tests/test-results"):
+    ok("the gates' runs write the runner's output outside the checkout: nothing new under tests/")
+else:
+    fail(f"the runner's output in the checkout: {st!r}")
 d = mk("badtestreset")
 write(f"{d}/tests/case.json", '{"break_reset": true}\n')
 g(d, "add", "-A")
