@@ -909,6 +909,9 @@ export interface WorkflowOutputs {
       readonly paths: ReadonlyArray<string>;
       readonly paths_text: string;
     };
+    before_write: {
+      readonly head: string;
+    };
     write: {
       readonly replies: ReadonlyArray<{
         readonly id: string;
@@ -917,9 +920,17 @@ export interface WorkflowOutputs {
       }>;
       readonly summary: string;
     };
+    after_write: {
+      readonly ok: boolean;
+    };
     validate: {
       readonly verdict: 'pass' | 'fail';
       readonly output: string;
+    };
+    commit_round: {
+      readonly head: string;
+      readonly committed: boolean;
+      readonly note: string;
     };
     review: {
       readonly reviewed: boolean;
