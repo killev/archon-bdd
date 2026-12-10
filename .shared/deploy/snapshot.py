@@ -43,6 +43,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -136,8 +137,48 @@ def redacted(repo, text, limit=3000):
 
 # ------------------------------------------------------------------- steps
 
+def take(repo, run, pr, head_, hours=None):
+    """Take the product's reservation for this run and pull request (held until its merge or
+    release); another run's is taken over only after `hours`."""
+    hours = float(hours if hours is not None else SETTINGS.get("reservation_hours", 12))
+    d = state.product_dir(repo)
+    with state.locked(repo):
+        st = state.load(d)
+        res = st.get("reservation")
+        t = state.now()
+        if res and res.get("run") != run:
+            age = (t - float(res.get("since", 0))) / 3600
+            if age < hours:
+                return {"ok": False, "reason": f"the product is reserved by run {res.get('run')} (pull request "
+                                               f"#{res.get('pr')}, head {str(res.get('head'))[:12]}) since "
+                                               f"{time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(float(res.get('since', 0))))}; "
+                                               "a snapshot runs for one sprint of a product at a time"}
+            taken = {"from": res.get("run"), "at": t, "age_hours": round(age, 1)}
+        else:
+            taken = None
+        new = {"run": run, "pr": int(pr), "head": head_, "since": (res or {}).get("since", t) if res and res.get("run") == run else t}
+        if taken:
+            new["taken_over"] = taken
+        st["reservation"] = new
+        state.save(d, st)
+    return {"ok": True, "reservation": new}
+
+
+def release(repo, run, pr):
+    """The reservation given back, when this run and pull request hold it."""
+    d = state.product_dir(repo)
+    with state.locked(repo):
+        st = state.load(d)
+        res = st.get("reservation")
+        if res and res.get("run") == run and int(res.get("pr", 0)) == int(pr):
+            st["reservation"] = None
+            state.save(d, st)
+            return {"ok": True, "released": True}
+    return {"ok": True, "released": False}
+
+
 def reserve(repo, pr):
-    return live.reserve(repo, run_id(), int(pr), head())
+    return take(repo, run_id(), int(pr), head())
 
 
 def begin(repo, pr):
@@ -475,7 +516,7 @@ def summary(repo, pr):
     aliased = any(x.get("aliased") for x in al)
     # The stopped run does nothing more until it is resumed (its reserve runs again then): the
     # product is not held for it meanwhile.
-    live.release(repo, run_id(), int(pr))
+    release(repo, run_id(), int(pr))
     return 1, {"passed": False, "reason": redacted(repo, reason), "attempts": len(al),
                "serving_local": {"sha": (cur or {}).get("sha"), "url": (cur or {}).get("url")} if cur else None,
                "serving_remote": {"sha": (rem or {}).get("sha"), "url": (rem or {}).get("url")} if rem else None,
@@ -600,7 +641,7 @@ def main(argv):
         elif op == "shown":
             res = {"ok": True, "evidence": shown(repo, pr)}
         elif op == "release":
-            res = live.release(repo, run_id(), int(pr))
+            res = release(repo, run_id(), int(pr))
         elif op == "rehearse":
             code, res = rehearse(repo, pr)
         else:

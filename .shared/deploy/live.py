@@ -20,8 +20,6 @@ project (projects.py), then its tree by safe.py: never by a pattern, never `prun
                                         copy retired
   live.py retire <sha> --repo R         stop and remove a candidate (never the copy serving)
   live.py serving --repo R              the copy serving: its commit and what its revision answers
-  live.py reserve --repo R --run X --pr N --head H     the product's reservation, held to merge
-  live.py release --repo R --run X --pr N
   live.py status --repo R
 
 Run from the product's checkout (stage reads the commit there). One JSON document on stdout;
@@ -53,7 +51,6 @@ from projects import StackError  # noqa: E402
 
 SETTINGS = yaml.safe_load(open(os.path.join(GATES, "settings.yaml"))) or {}
 LAUNCH = SETTINGS.get("launch") or {}
-DEPLOY = SETTINGS.get("deploy") or {}
 BUILD_S = int(LAUNCH.get("build_seconds", 1800))
 CMD_S = int(LAUNCH.get("command_seconds", 600))
 SHA = re.compile(r"^[0-9a-f]{40}$")
@@ -298,47 +295,6 @@ def serving(repo):
     return {"ok": why is None, "copy": cur, "reason": why}
 
 
-# ------------------------------------------------------------------- the reservation
-
-def reserve(repo, run, pr, head, hours=None):
-    """Take the product's reservation for this run and pull request (held until its merge or
-    release); another run's is taken over only after `hours`."""
-    hours = float(hours if hours is not None else DEPLOY.get("reservation_hours", 12))
-    d = state.product_dir(repo)
-    with state.locked(repo):
-        st = state.load(d)
-        res = st.get("reservation")
-        t = state.now()
-        if res and res.get("run") != run:
-            age = (t - float(res.get("since", 0))) / 3600
-            if age < hours:
-                return {"ok": False, "reason": f"the product is reserved by run {res.get('run')} (pull request "
-                                               f"#{res.get('pr')}, head {str(res.get('head'))[:12]}) since "
-                                               f"{time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(float(res.get('since', 0))))}; "
-                                               "a snapshot runs for one sprint of a product at a time"}
-            taken = {"from": res.get("run"), "at": t, "age_hours": round(age, 1)}
-        else:
-            taken = None
-        new = {"run": run, "pr": int(pr), "head": head, "since": (res or {}).get("since", t) if res and res.get("run") == run else t}
-        if taken:
-            new["taken_over"] = taken
-        st["reservation"] = new
-        state.save(d, st)
-    return {"ok": True, "reservation": new}
-
-
-def release(repo, run, pr):
-    d = state.product_dir(repo)
-    with state.locked(repo):
-        st = state.load(d)
-        res = st.get("reservation")
-        if res and res.get("run") == run and int(res.get("pr", 0)) == int(pr):
-            st["reservation"] = None
-            state.save(d, st)
-            return {"ok": True, "released": True}
-    return {"ok": True, "released": False}
-
-
 def status(repo):
     d = state.product_dir(repo)
     with state.locked(repo):
@@ -353,7 +309,7 @@ def main(argv):
         return 2
     opts, pos, i = {}, [], 1
     while i < len(argv):
-        if argv[i] in ("--repo", "--run", "--pr", "--head", "--hours") and i + 1 < len(argv):
+        if argv[i] == "--repo" and i + 1 < len(argv):
             opts[argv[i][2:]] = argv[i + 1]
             i += 2
         else:
@@ -375,10 +331,6 @@ def main(argv):
                 res = {"ok": not [p for p in left if not p.startswith("(removed")], "problems": left}
         elif op == "serving":
             res = serving(repo)
-        elif op == "reserve":
-            res = reserve(repo, opts["run"], int(opts["pr"]), opts["head"], opts.get("hours"))
-        elif op == "release":
-            res = release(repo, opts["run"], int(opts["pr"]))
         elif op == "status":
             res = status(repo)
         else:
