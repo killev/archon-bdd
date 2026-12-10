@@ -783,7 +783,6 @@ DELIVER = {
     "brief": {"reopened": "[]", "work": "w", "writer": "/a/r1/writer.json"},
     "implement__implement": {"done": True, "green": True, "red_cause": "", "summary": "built"},
     "writer": {"answered": False, "answers": "", "changed": True, "conflicts": "[]", "machine": "[]", "unanswered": ""},
-    "published": "ok",
     "validate": {"head": H40["2"], "output": "/a/r1/validation.txt", "reason": "", "verdict": "pass"},
     "pr__publish": {"base": "main", "base_revision": H40["1"], "head": "sprint", "head_repo": {"host": "github.com", "path": "acme/shop"},
                     "head_revision": H40["2"], "is_draft": True, "maintainer_can_modify": None, "number": 5,

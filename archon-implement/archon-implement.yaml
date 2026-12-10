@@ -1,7 +1,7 @@
 name: archon-implement
 description: |
   Implement a change and keep working until it is complete and the focused checks
-  on what it changed pass. Commits as it goes; opens no PR. The input is anything intent-shaped:
+  on what it changed pass. Commits nothing (the caller commits after it); opens no PR. The input is anything intent-shaped:
   a plan (path or inline), review findings, a CI failure to fix, or a plain
   description of what to build.
 
@@ -27,8 +27,8 @@ nodes:
   # certifies the work. Consumers read $implement.output.green; compositions gate on
   # it deterministically before spending or shipping (deliver's pr step does), and the
   # workflow's returns.outcome records it as the outcome the run completes with.
-  # Each turn is a fresh session: work that continues past a seam is carried by its
-  # commits and implementation.md, never by a conversation that grows with the work.
+  # Each turn is a fresh session: work that continues past a seam is carried by the
+  # files and implementation.md, never by a conversation that grows with the work.
   - id: implement
     loop:
       command: implement

@@ -222,14 +222,23 @@ if r.rc == 0 and head() == held and there() == head() and '"outcome": "committed
     ok("commit_tests after it commits nothing and passes")
 else:
     fail(f"commit_tests: exit {r.rc}: {r.out.rstrip()}")
-put("docs/e.txt", "e\n")
-g("add", "docs/e.txt")
-git("commit", "-q", "-m", "the implementer forgot to push", cwd=CO)
-node_bash(f"{PACK}/bdd-deliver/bdd-deliver.yaml", "published", f"{W}/published.sh")
-r = run(["bash", f"{W}/published.sh"], cwd=CO, merge=True)
-if r.rc == 0 and there() == head() and "left commits unpushed" in r.out:
-    ok("published finds the implementer's unpushed commit and pushes it")
+# bdd-deliver's commit_round (rc.19): the writer's files committed and pushed by the pack.
+put("src/e.txt", "e\n")
+node_bash(f"{PACK}/bdd-deliver/bdd-deliver.yaml", "commit_round", f"{W}/commit_round_code.sh",
+          {"$start.output.round": "'1'", "$implement.output.summary": "'built e'"})
+r = run(["bash", f"{W}/commit_round_code.sh"], cwd=CO, merge=True)
+if r.rc == 0 and there() == head() and subject() == "code: round 1":
+    ok("bdd-deliver's commit_round commits the writer's files and pushes them")
 else:
-    fail(f"published: exit {r.rc}: {r.out.rstrip()}")
+    fail(f"commit_round (deliver): exit {r.rc}: {r.out.rstrip()}")
+put("src/f.txt", "f\n")
+g("add", "src/f.txt")
+git("commit", "-q", "-m", "the implementer committed and did not push", cwd=CO)
+held = head()
+r = run(["bash", f"{W}/commit_round_code.sh"], cwd=CO, merge=True)
+if r.rc == 0 and head() == held and there() == head():
+    ok("and pushes a commit the writer made itself, committing nothing more")
+else:
+    fail(f"commit_round (deliver) after a writer's commit: exit {r.rc}: {r.out.rstrip()}")
 
 finish()

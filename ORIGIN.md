@@ -17,7 +17,10 @@ Changed from the original:
   `.shared/policy/ui-check.md`; its "Browser tool" section is replaced by the project's own
   Playwright;
 - `archon-implement/commands/implement.md` names the bdd pack's engineering.md beside the
-  project's;
+  project's, and (rc.19) makes no commit and no push: the writer leaves its work in the files,
+  a merge it starts is left for the pack, and bdd-deliver's `commit_round` commits and pushes the
+  round's work after it (step 7, the sessions and the seam, "Not your job", the verdict, the
+  merges); `archon-implement.yaml`'s description and comment say so;
 - `settle-threads.md` takes the sprint's task text and order in place of the work order, and a
   thread whose check no agent can make is settled with a reply naming who checks it and when,
   instead of becoming a question; `update-pr-body.md` no longer reads the review's coverage

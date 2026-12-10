@@ -10,9 +10,9 @@ description: |
   record the answer word for word in its log -> apply it to the order's files -> check by script
   (only the order's paths, the kind's gates; the ids it changed) -> write the order again
   (revision + 1) -> save it into the sprint ticket -> commit and push. Then archon-implement (the
-  task text of the kind and the order; from round 2, what the last round left); every commit
-  published; bdd-mutate (a feature sprint, once); the full validation of the order's `done` (with
-  a deploy target, with the rehearsal on the test environment); a failing
+  task text of the kind and the order; from round 2, what the last round left); its work committed
+  and pushed by the pack; bdd-mutate (a feature sprint, once); the full validation of the order's
+  `done` (with a deploy target, with the rehearsal on the test environment); a failing
   validation ends the round with no review. Then archon-pr; the reviewer of the order's kind
   (bdd-review-foundation or bdd-review-sprint); the review threads; the pull request marked ready.
   The round script decides: done, another round, a question for a person (asked last, every
@@ -263,9 +263,36 @@ nodes:
           with:
             work: "$brief.output.work"
 
-        # What the writer handed back: answers, conflicts, machine failures; whether it changed anything.
+        # The round's work committed and pushed by the pack (rc.19): everything the writer left
+        # (changed, new, deleted, staged or not; a merge it started), in one commit, pushed at
+        # once. With nothing to commit it commits nothing and pushes what is unpushed, so a resumed
+        # round adds no second commit, and a writer that still committed by itself is published.
+        - id: commit_round
+          depends_on: [start, implement]
+          display: { label: "Commit the round's code" }
+          bash: |
+            exec 3>&1 1>&2
+            set -euo pipefail
+            repo=$INPUTS.repo
+            n=$start.output.round
+            summary=$implement.output.summary
+            before="$(git rev-parse HEAD)"
+            git -c core.hooksPath=/dev/null -c core.fsmonitor=false add -A -- . ':(exclude).archon'
+            python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" commit --staged -m "code: round $n" -m "$summary"
+            head="$(git rev-parse HEAD)"
+            python3 -I -c 'import json, sys; print(json.dumps({"committed": sys.argv[1] != sys.argv[2], "head": sys.argv[1]}))' \
+              "$head" "$before" >&3
+          output_format:
+            type: object
+            properties:
+              committed: { type: boolean }
+              head: { type: string }
+            required: [committed, head]
+
+        # What the writer handed back: answers, conflicts, machine failures; whether it changed
+        # anything (the head moved since the writer started: the pack's commit, or its own).
         - id: writer
-          depends_on: [brief, implement]
+          depends_on: [brief, commit_round]
           script: writer
           runtime: bun
           display: { label: "Read the writer's answers" }
@@ -285,27 +312,10 @@ nodes:
               unanswered: { type: string }
             required: [changed, answered, answers, conflicts, machine, unanswered]
 
-        # Every commit of the writer is on GitHub before anything reads the change: it commits
-        # through publish.py, which pushes at once; a commit left unpushed is pushed here.
-        - id: published
-          depends_on: [writer]
-          display: { label: "Every commit published" }
-          bash: |
-            set -euo pipefail
-            repo=$INPUTS.repo
-            rc=0; out=$(python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" verify 2>&1) || rc=$?
-            echo "$out"
-            if [ "$rc" = 1 ]; then
-              echo "the writer left commits unpushed (it commits through publish.py): $out; pushing them now" >&2
-              python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" push
-            elif [ "$rc" != 0 ]; then
-              exit "$rc"
-            fi
-
         # A feature sprint only, once (its heading in tests/mutations.md): realistic mistakes put
         # into the code, the tests strengthened against those they let through.
         - id: mutate
-          depends_on: [implement, published]
+          depends_on: [implement, commit_round]
           # Not gated on the writer's own `green`: the step's `needed` runs the baseline itself.
           when: "$start.output.kind == 'coding'"
           include: bdd-mutate
@@ -316,7 +326,7 @@ nodes:
         # the rehearsal on the test environment (plan R5, rc.17 L1). A failing
         # validation ends the round here: no review of a red tree.
         - id: validate
-          depends_on: [published, mutate]
+          depends_on: [commit_round, mutate]
           trigger_rule: none_failed_min_one_success
           display: { label: "Validate the head" }
           bash: |

@@ -67,6 +67,10 @@ export interface WorkflowOutputs {
       readonly writer: string;
       readonly reopened: string;
     };
+    commit_round: {
+      readonly committed: boolean;
+      readonly head: string;
+    };
     writer: {
       readonly changed: boolean;
       readonly answered: boolean;
