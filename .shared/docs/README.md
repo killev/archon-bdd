@@ -30,14 +30,16 @@ another: the next sprint's requirements are gathered after the previous one merg
 
 The **foundation** is a product's first sprint and carries **no feature**: the
 architecture, and the running skeleton every feature is built on (every service the
-architecture names, the framework installed in an empty configuration, how the app starts,
-stops and resets, the deploy files), deployed. Its marker is
+architecture names, the framework installed in an empty configuration with one placeholder
+page at `/` that says "Coming soon", `tests/` set up with that page's one test, how the app
+starts, stops and resets, the deploy files), deployed. Its marker is
 `<!-- bdd:sprint <product> @foundation -->`; its merge writes `docs/foundation.json`, and
 while the default branch lacks that file `bdd-split` files the foundation. A **feature
 sprint** (`coding` in the order and the marker) carries one to three features
 (`<!-- bdd:sprint <product> <feature>+<feature> -->`). The first feature is the first page a
-visitor sees working, built on the foundation. One parser reads the marker (`.bdd/tickets.ts`,
-`sprintMarker`). Each requirements workflow and each ship refuses a sprint of the other kind.
+visitor sees working, the one at the home address (`/`), built on the foundation in place of
+its placeholder; the first feature sprint always replaces the placeholder. One parser reads
+the marker (`.bdd/tickets.ts`, `sprintMarker`). Each requirements workflow and each ship refuses a sprint of the other kind.
 
 What each kind asks is its **task text**, given word for word to the writer and to the reviewer:
 `<pack>/.shared/tasks/foundation.md` and `<pack>/.shared/tasks/coding.md`. Each kind has its own
@@ -91,8 +93,9 @@ architect, a feature's rule to the owner. At most six rounds; each answer allows
 
 A feature is a vertical slice a user can see working on its own, never a layer. The
 foundation comes before the features and is none of them. The first feature is the first
-page a visitor sees working, built on the foundation: one complete page, deployed, with its
-edit-publish-render loop and the frame every page shares. Then the brief's priorities,
+page a visitor sees working, the one at the home address (`/`), built on the foundation in
+place of its placeholder: one complete page, deployed, with its edit-publish-render loop and
+the frame every page shares. Then the brief's priorities,
 after real dependencies only (a preferred order is no dependency). Each feature can be
 shown alone: its main links lead to working pages. Every behaviour has one owning feature; qualities every page needs (speed, search
 engines and AI crawlers, accessibility, screen sizes, fidelity to a source, fixing a source's
@@ -242,12 +245,12 @@ Run from the repository root.
 | `python3 <pack>/.shared/gates/frozen.py record\|check [--unsealed]\|paths\|unsealed\|deploy-files` | the frozen set's hashes (requirements, architecture, `.alint.yml`, the lint configuration, the files app.yaml names, its deploy files, `docs/foundation.json`, `docs/deploy.json`); `--unsealed`: the files a foundation writes before its seal stay out until it | ships, amendment, validation |
 | `bash <pack>/.shared/gates/validate.sh requirements` | requirements and architecture forms | |
 | `bash <pack>/.shared/gates/validate.sh tests` | the above, then the tests: static, reference, red | `bdd-tests` |
-| `bash <pack>/.shared/gates/validate.sh all [--base <ref>] [--allow <path>]...` | a feature sprint's full validation: architecture (`alint check`), app.yaml's form, the language linter, every test of every active feature within budget, the standard checks on every page the tests opened, the history, every feature the base recorded still recorded, the launch check, the frozen set (the paths after `--allow`, the order's `unseal` files, may differ) | `bdd-deliver`, merge |
-| `bash <pack>/.shared/gates/validate.sh foundation [--base <ref>] [--allow <path>]...` | a foundation: architecture, app.yaml version 2 complete, `alint check`, the linter, the foundation's history (architecture first, no feature, no test), the launch check, the frozen set (`--unsealed`) | `bdd-deliver`, `bdd-validate` |
+| `bash <pack>/.shared/gates/validate.sh all [--base <ref>] [--allow <path>]...` | a feature sprint's full validation: architecture (`alint check`), app.yaml's form, the language linter, every test of every active feature within budget, the standard checks on every page the tests opened, the history, every feature the base recorded still recorded, the launch check (with `--no-placeholder`: the home page no longer the foundation's placeholder), the frozen set (the paths after `--allow`, the order's `unseal` files, may differ) | `bdd-deliver`, merge |
+| `bash <pack>/.shared/gates/validate.sh foundation [--base <ref>] [--allow <path>]...` | a foundation: architecture, app.yaml version 2 complete, `alint check`, the linter, the tests' form with at least one test (`tests.py static --foundation`: the placeholder page's), that test against the started app (`tests.py final`), the foundation's history (architecture first, no feature), the launch check, the frozen set (`--unsealed`) | `bdd-deliver`, `bdd-validate` |
 | `python3 <pack>/.shared/gates/deliver_check.py` | the validation `bdd-deliver` runs: `validate.sh` in the order's `done` mode, and for a foundation with a deploy target the rehearsal on the test environment | `bdd-deliver` |
 | `python3 <pack>/.shared/gates/tests_round.py` | what a round of `bdd-tests` does next | `bdd-tests` |
 | `python3 <pack>/.shared/gates/skeleton.py open\|close\|--session <dir> <a\|b> <command>` | the foundation reviewer's two copies of the app at the reviewed head, under names the pack allocates, removed by their label afterwards | `bdd-review-foundation` |
-| `python3 <pack>/.shared/gates/launch.py form\|local\|remote <sha>\|janitor` | app.yaml version 2's form; the app built, started (two copies), probed, reset and stopped with real Docker; the deployment answering the commit; Docker projects of gone checks removed by their label | architecture interview, validation |
+| `python3 <pack>/.shared/gates/launch.py form\|local [--no-placeholder]\|remote <sha>\|janitor` | app.yaml version 2's form; the app built, started (two copies), probed (with `--no-placeholder`, a feature sprint's: the home page does not say "Coming soon"), reset and stopped with real Docker; the deployment answering the commit; Docker projects of gone checks removed by their label | architecture interview, validation |
 | `python3 <pack>/.shared/gates/launch.py base [--base <ref>] [--record <file>]` | a feature sprint's pinned base holds `docs/foundation.json` and passes `launch.py local` in a checkout of that commit apart from the sprint's | `bdd-sprint-ship` (base check) |
 | `python3 <pack>/.shared/gates/look.py kind\|page\|run\|record\|marked\|unmarked` | looks at the reference (`reference` of app.yaml) in the pack's own browser; records a source check into the parts | feature interview |
 | `python3 <pack>/.shared/gates/mutate.py check\|patches\|logic\|report <dir>` | the mutation step after the code (mutation.md): code patches and Stryker logic mutants run against the tests; what survived | `bdd-mutate` |

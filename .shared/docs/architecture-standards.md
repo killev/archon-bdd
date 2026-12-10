@@ -87,9 +87,11 @@ names a hosting target, on the deployment. Written into `app.yaml` (the format:
   body says so for each, e.g. `"database":"ok"`); `revision` answers the 40-character commit
   the app was built from (`$BDD_REVISION`, given to the build only: a build argument baked into
   the image; on the deployment, the provider's commit), as plain text.
-- **D5 Probes.** At least the framework's home page and, where there is one, its admin, each by
+- **D5 Probes.** At least the home page and, where the framework has one, its admin, each by
   a marker the page holds; and, for every service but the web one, a probe that needs it
-  (`needs: [<service>]`).
+  (`needs: [<service>]`). The home page's marker is one the page still holds after a feature
+  replaces what it shows (something the app puts on every page it serves), never the words of
+  the foundation's placeholder.
 - **D6 Reset.** `fingerprint` prints one line that changes whenever the seeded data does;
   `dirty` changes it; `reset` puts it back exactly, through the app's own write path or the
   database's own tools.

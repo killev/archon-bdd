@@ -122,7 +122,7 @@ app:
   revision: /__bdd/revision      # answers the 40-character commit the app was built from
   helpers: [ops/lib.py, web/Dockerfile]   # optional: other files the commands rely on (frozen with them)
   probes:                        # what the launch check asks; each answer must hold `contains`
-    - { path: /, status: 200, contains: "<a marker the framework's page holds>" }
+    - { path: /, status: 200, contains: "<a marker every page of the app holds>" }
     - { path: /admin, status: 200, contains: "<a marker of the admin>" }
     - { path: /__bdd/ready, status: 200, contains: '"database":"ok"', needs: [db] }
 deploy:                          # absent: the product has no deploy target

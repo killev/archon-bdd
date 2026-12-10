@@ -26,7 +26,7 @@ order (`docs/order.yaml`). Where this file and the task text differ, the task te
   wrong (it contradicts its example, asks for what its example does not say, or checks less than
   it says) is corrected alone, with its reason in `tests/changes.md`. Never change a test to get
   green while its example still asks for what failed: then the code is wrong. A foundation has
-  no tests.
+  one test, its placeholder page's (the tests format, "The foundation's test").
 - **The linter.** `lint.command` of `docs/architecture/code.yaml` must pass, after its
   `lint.install`.
 - **How the app runs** is `docs/architecture/app.yaml`: the gates start it themselves.

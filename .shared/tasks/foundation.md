@@ -1,9 +1,9 @@
 # The task: a product's foundation
 
 This text is given word for word to the one who writes the foundation and to the one who reviews
-it. It says what is asked. The order (`order.yaml`) says of which product. The pack's format for
-`app.yaml` (bdd pack: `.shared/docs/architecture-format.md`) is the fixed document both read with
-it.
+it. It says what is asked. The order (`order.yaml`) says of which product. The pack's formats for
+`app.yaml` and for the UI tests (bdd pack: `.shared/docs/architecture-format.md`,
+`.shared/docs/tests-format.md`) are the fixed documents both read with it.
 
 This is the product's first sprint. It builds no feature. It builds the running skeleton every
 feature will be built on.
@@ -24,8 +24,13 @@ Build exactly what `docs/architecture/app.yaml` names:
 - every service of `app.services`, each in Docker, in the Compose file `app.compose`; each with
   `restart: unless-stopped`; only the web service publishes its port, on 127.0.0.1, chosen by
   Docker (`127.0.0.1::<port>`); every name comes from `$NAME`;
-- the framework the architecture chose, as its standard install in an empty configuration, with no
-  page of the product's own; its pages answer the probes' markers;
+- the framework the architecture chose, as its standard install in an empty configuration, with
+  one page of the product's own: a placeholder at the home address (`/`) that shows the words
+  "Coming soon". The framework's own starter page is not kept. The pages answer the probes'
+  markers;
+- the UI tests' folder `tests/`, set up whole as the tests format's "Layout" says, with one
+  test, as its section "The foundation's test" says: the placeholder page shows "Coming soon".
+  The first feature sprint replaces the placeholder and its test;
 - the paths `ready` and `revision`, answering as `app.yaml` says;
 - the lifecycle scripts `build`, `start` (detached, exits 0), `stop` (the only teardown), `reset`,
   `dirty`, `fingerprint`, each a bash script in the repository; every `docker compose` call in them
@@ -48,8 +53,8 @@ Fixed by the pack, the same for every product (the format file says it in full):
 
 Not part of this task:
 
-- any feature: its requirements, its pages, its data, its tests (only `tests/changes.md` may exist
-  under `tests/`);
+- any feature: its requirements, its pages, its data, its tests (under `tests/` there is the
+  tests' setup and the placeholder's one test, and nothing of a feature);
 - deploying, any provider command, any credential;
 - changing the architecture files: they are frozen.
 
@@ -63,7 +68,9 @@ question for a person:
   (the provider's settings, a person's eyes, a feature). It is written down with who can check it
   and when. It stops nothing.
 
-Done is the pack's validation in the order's `done` mode passing at the head: the gates, the launch
-check (the app started in Docker twice and stopped) and, when `app.yaml` has `deploy`, the
-rehearsal on the test environment. The pack runs it and gives its output to the writer and the
-reviewer. Neither of them deploys or repeats the rehearsal.
+Done is the pack's validation in the order's `done` mode passing at the head: the gates, the
+placeholder's test passing against the started app, the launch check (the app built from the
+files the commit holds, with nothing git ignores among them, then started in Docker twice and
+stopped) and, when `app.yaml` has `deploy`, the rehearsal on the test environment. The pack runs
+it and gives its output to the writer and the reviewer. Neither of them deploys or repeats the
+rehearsal.

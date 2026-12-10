@@ -2,7 +2,8 @@
 
 The UI tests check the examples of `docs/requirements/*.yaml` in a browser, through what a
 visitor meets. They are written and committed before the code and fail first; the code
-may correct a wrong test only as "After the code" says. The package runs them with
+may correct a wrong test only as "After the code" says. The one test a product's foundation
+writes is apart from this: "The foundation's test" below. The package runs them with
 Playwright; the app under test can be built with anything. `<pack>/.shared/gates/tests.py` checks
 them; its source is not to be read: what it checks is here.
 
@@ -92,6 +93,17 @@ in the test or its setup, that made it so. A place where no such line exists is 
 8. **Time, ids and fixed names**: a check on an id, a sequence number or a date the test did
    not fix; an order by time between records made in the same instant; a name fixed in the
    test that a second run meets again.
+
+## The foundation's test
+
+A product's foundation has no example. It still delivers this folder whole, as "Layout" says
+(`tests/run.sh`, the runner's configuration, the tests' own manifest and lock file), with one
+test. That test opens the home address and checks that the placeholder page shows the words
+"Coming soon", meeting the page as "Each test" says. It names no example. It is written with
+the page, not before it, and needs no line in `tests/changes.md`: "fail first" and "After the
+code" begin with the first feature sprint. That sprint's tests keep the setup and remove this
+test, before any code, and its code replaces the placeholder page; from then on every test
+names an example and no page says "Coming soon".
 
 ## After the code
 

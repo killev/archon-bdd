@@ -8,7 +8,8 @@ description: |
   skeleton every feature is built on; bdd-foundation-ship builds it); after it, a coding sprint of
   up to three features in the order of the feature list whose dependencies are delivered or
   come earlier in the same sprint (bdd-sprint-ship builds it). The first feature is the first page
-  a visitor sees working, built on the foundation. The sprint issue carries the product's
+  a visitor sees working, the one at the home address (/), built on the foundation in place of its
+  placeholder. The sprint issue carries the product's
   files the default branch lacks; its marker names its kind and features. It is linked as
   part of the product, and its run-ended binding starts the requirements workflow of its kind
   on it: bdd-foundation-requirements for the foundation, bdd-sprint-requirements for a

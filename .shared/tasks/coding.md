@@ -36,6 +36,11 @@ Fixed by the pack, the same for every product:
 - the foundation's interface keeps answering as the architecture format says: `ready`, `revision`,
   the seed endpoint with its key, the lifecycle scripts. With this sprint's data in place, the seed
   still loads a known state and `reset` still puts it back;
+- the foundation's placeholder does not outlive a feature sprint. When the page at the home
+  address (`/`) is still the placeholder that says "Coming soon", this sprint replaces it:
+  with the feature's page when one of the sprint's features is built at that address, else
+  with the smallest page of the product's own (its name is enough), so that the app opens on
+  the product. That page asks for no example and no test, and nothing more is built on it;
 - the lifecycle scripts and the deploy files were sealed by the foundation and are frozen with the
   architecture. A sealed file this sprint's data needs changed is listed in the order's `files` as
   `{path, unseal: <decision>}`: that file may be changed, as far as that decision needs and no

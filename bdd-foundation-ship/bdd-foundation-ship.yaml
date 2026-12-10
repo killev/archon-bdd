@@ -2,8 +2,8 @@ name: bdd-foundation-ship
 description: |
   The bdd package's build of the foundation sprint, a product's first, with no feature: the
   running skeleton every feature is built on (every service the architecture names in Docker, a
-  standard framework install in an empty configuration, the lifecycle scripts, the deploy files),
-  from the sprint order its requirements workflow published (C4).
+  standard framework install with one placeholder page and its test, the lifecycle scripts, the
+  deploy files), from the sprint order its requirements workflow published (C4).
 
   The same steps as bdd-sprint-ship, each either doing its job or saying "none" (design,
   section 4): take the order (whole, a foundation, this sprint's own, on a base whose order files
@@ -157,15 +157,15 @@ nodes:
         created: { type: integer }
       required: [comment, created]
 
-  # 6. The tests: none. A foundation has no examples.
+  # 6. The tests: no examples. The placeholder's one test is written with the skeleton, in the delivery.
   - id: tests
     depends_on: [provision, deploy_note]
     trigger_rule: none_failed_min_one_success
-    display: { label: "Tests: none" }
+    display: { label: "Tests: no examples; the placeholder's test is written with the skeleton" }
     bash: |
       exec 3>&1 1>&2
       set -euo pipefail
-      python3 -I -c 'import json, sys; print(json.dumps({"outcome": "none", "head": sys.argv[1], "summary": "a foundation has no examples"}))' "$(git rev-parse HEAD)" >&3
+      python3 -I -c 'import json, sys; print(json.dumps({"outcome": "none", "head": sys.argv[1], "summary": "a foundation has no examples; the placeholder's test is written with the skeleton"}))' "$(git rev-parse HEAD)" >&3
     output_format:
       type: object
       properties:

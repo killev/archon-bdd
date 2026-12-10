@@ -143,10 +143,11 @@ nodes:
             1. A feature is a vertical slice a user (a visitor, an editor, another system)
                can see working on its own: one or more parts of product.parts.md, never a
                layer or a technical task.
-            2. The first feature is the first page a visitor sees working, built on the
-               foundation: one complete page, deployed, with its edit-publish-render loop
-               and the frame every page shares; the content model and any import only as
-               far as that page needs. No more.
+            2. The first feature is the first page a visitor sees working, the one at the home
+               address (`/`), built on the foundation in place of its placeholder: one
+               complete page, deployed, with its edit-publish-render loop and the frame every
+               page shares; the content model and any import only as far as that page
+               needs. No more.
             3. Then what the brief says matters most, in its order, always after the
                features a feature really depends on. A preferred order is not a dependency:
                keep `depends_on` to what cannot work without the other.

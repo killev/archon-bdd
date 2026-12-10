@@ -212,8 +212,11 @@ nodes:
             Write the UI tests of this sprint's features ($INPUTS.features): one or more for every
             browser-checked example of their `docs/requirements/<feature>.yaml`, and nothing else.
             The tests format (bdd pack: `.shared/docs/tests-format.md`, at $PACK_DIR in this run
-            only) is the contract; read it first. When `tests/` does not exist yet, set it up as it
-            says.
+            only) is the contract; read it first. `tests/` is there from the foundation, with its
+            setup: keep it, and add what these tests need. When the foundation's placeholder test
+            (the one that names no example) is still there, remove it: the format's "The
+            foundation's test" says why. Only on an older product with no `tests/` do you set the
+            folder up, as the format says.
 
             The product's foundation is built and works: the gates start the real app (every
             service of docs/architecture/app.yaml, its data as seeded when the run starts; each
