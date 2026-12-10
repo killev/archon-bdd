@@ -25,18 +25,18 @@ function git(...args: string[]): string {
 
 const STEPS = {
   coding: [
-    '1. `requirements:` the sprint\'s architecture and its features\' requirements, frozen in `docs/frozen.json`.',
+    '1. `requirements:` the sprint\'s architecture and its features\' requirements, frozen in `docs/pack/frozen.json`.',
     '2. `tests:` the UI tests of the requirements\' examples, failing first.',
     '3. The code, delivered round by round, each round validated and, with a deploy target, rehearsed on the',
     '   test environment; this pull request is a draft until the delivery is ready.',
     '4. Before the merge, the snapshot: this commit deployed to the test environment.',
   ],
   foundation: [
-    '1. `architecture:` the product\'s architecture, frozen in `docs/frozen.json`, and `docs/foundation.json`.',
+    '1. `architecture:` the product\'s architecture, frozen in `docs/pack/frozen.json`, and `docs/pack/foundation.json`.',
     '2. `foundation:` the running skeleton: every service in Docker, the framework installed, the deploy files,',
     '   checked by the launch check and rehearsed on the test environment.',
     '3. The delivery\'s review and full validation, round by round; this pull request is a draft until it is ready.',
-    '4. `seal:` the deploy files and `docs/deploy.json` frozen; then the snapshot, then the merge.',
+    '4. `seal:` the deploy files and `docs/pack/deploy.json` frozen; then the snapshot, then the merge.',
   ],
 } as const;
 

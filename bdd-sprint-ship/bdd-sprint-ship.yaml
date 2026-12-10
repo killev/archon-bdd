@@ -7,7 +7,7 @@ description: |
   section 4): take the order (whole, a feature sprint, this sprint's own, on a base whose order
   files did not move) → commit and freeze its files → the draft pull request → base check (the
   foundation on the base still launches) → provision (what the order adds to the test
-  environment; docs/deploy.json committed) → bdd-tests (the UI tests, failing first, reviewed,
+  environment; docs/pack/deploy.json committed) → bdd-tests (the UI tests, failing first, reviewed,
   committed) → bdd-deliver (the rounds of write, check, review, ask) → seal: none, unless the
   order unsealed a sealed file for this sprint's data (then that file is sealed again) → the
   snapshot (the test environment serves the head) → merge. Ends `merged`; a
@@ -71,9 +71,9 @@ nodes:
       title=$take.output.title
       git -c core.hooksPath=/dev/null add -A -- .
       python3 "$PACK_DIR/.shared/gates/frozen.py" record >&2
-      git -c core.hooksPath=/dev/null add -- docs/frozen.json
+      git -c core.hooksPath=/dev/null add -- docs/pack/frozen.json
       python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" commit --staged \
-        -m "requirements: $title" -m "The sprint order, its requirements and architecture, frozen in docs/frozen.json." >&2
+        -m "requirements: $title" -m "The sprint order, its requirements and architecture, frozen in docs/pack/frozen.json." >&2
       python3 -I -c 'import json, sys; print(json.dumps({"head": sys.argv[1]}))' "$(git rev-parse HEAD)" >&3
     output_format:
       type: object
@@ -100,7 +100,7 @@ nodes:
 
   # 4. The base check: a feature is built on a working foundation. The base the sprint is pinned
   #    to (the commit this checkout was cut from, before the order's commit) holds
-  #    docs/foundation.json and passes the launch check, in a checkout of exactly that commit apart
+  #    docs/pack/foundation.json and passes the launch check, in a checkout of exactly that commit apart
   #    from this one; the quality files are here. Never retried: it starts Docker projects (each
   #    removed by its own label, whatever happens).
   - id: base_check
@@ -131,7 +131,7 @@ nodes:
       required: [checked, why]
 
   # 5. What the order adds to the test environment: read back first, only what is missing
-  #    created; docs/deploy.json committed (with the frozen record it is part of). A deterministic
+  #    created; docs/pack/deploy.json committed (with the frozen record it is part of). A deterministic
   #    step, never retried.
   - id: provision
     depends_on: [take, base_check]
@@ -203,7 +203,7 @@ nodes:
       fi
       python3 "$PACK_DIR/.shared/gates/frozen.py" record >&2
       python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" commit \
-        -m "seal: what this sprint's order unsealed" -m "Sealed again in docs/frozen.json: $unsealed" -- docs/frozen.json >&2
+        -m "seal: what this sprint's order unsealed" -m "Sealed again in docs/pack/frozen.json: $unsealed" -- docs/pack/frozen.json >&2
       python3 -I -c 'import json, sys; print(json.dumps({"sealed": True, "why": "sealed again: " + sys.argv[1]}))' "$unsealed" >&3
     output_format:
       type: object

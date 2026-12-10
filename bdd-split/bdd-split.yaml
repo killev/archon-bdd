@@ -3,7 +3,7 @@ description: |
   The bdd package's router: files only the next sprint of a product, never all of them. A
   script reads the product ticket (the product split into features) and the default branch
   as it is on the remote now ($PACK_DIR/.shared/gates/sprint.py, by script alone). Two kinds
-  of sprint: while the default branch lacks docs/foundation.json, the next sprint is the
+  of sprint: while the default branch lacks docs/pack/foundation.json, the next sprint is the
   foundation, a sprint with no feature (the architecture, and the running, deployed
   skeleton every feature is built on; bdd-foundation-ship builds it); after it, a coding sprint of
   up to three features in the order of the feature list whose dependencies are delivered or

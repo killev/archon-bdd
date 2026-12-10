@@ -71,9 +71,9 @@ nodes:
         reservation: { type: object }
       required: [ok]
 
-  # Read back first: what the ledger and docs/deploy.json record is found again; only what is
+  # Read back first: what the ledger and docs/pack/deploy.json record is found again; only what is
   # missing is created (a resource or a secret name the architecture added). A changed
-  # docs/deploy.json stops the snapshot: the sprint's own provision commits it (plan step 8).
+  # docs/pack/deploy.json stops the snapshot: the sprint's own provision commits it (plan step 8).
   - id: provision
     depends_on: [reserve]
     when: "$target.output.deploy == 'true'"
@@ -82,8 +82,8 @@ nodes:
       set -euo pipefail
       out="$(python3 "$PACK_DIR/.shared/deploy/vercel.py" provision --repo "$INPUTS_REPO" --phase provision)" || {
         printf '%s\n' "$out" >&2; exit 1; }
-      if [ -n "$(git -c core.hooksPath=/dev/null status --porcelain --untracked-files=all -- docs/deploy.json)" ]; then
-        echo "provision changed docs/deploy.json: what the architecture added is not provisioned and committed yet" >&2
+      if [ -n "$(git -c core.hooksPath=/dev/null status --porcelain --untracked-files=all -- docs/pack/deploy.json)" ]; then
+        echo "provision changed docs/pack/deploy.json: what the architecture added is not provisioned and committed yet" >&2
         exit 1
       fi
       printf '%s\n' "$out" >&3

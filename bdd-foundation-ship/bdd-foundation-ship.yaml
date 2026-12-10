@@ -7,9 +7,9 @@ description: |
 
   The same steps as bdd-sprint-ship, each either doing its job or saying "none" (design,
   section 4): take the order (whole, a foundation, this sprint's own, on a base whose order files
-  did not move) → commit and freeze its files and docs/foundation.json → the draft pull request →
+  did not move) → commit and freeze its files and docs/pack/foundation.json → the draft pull request →
   base check: none (a foundation has no base) → provision (the test environment, when the
-  architecture names one; docs/deploy.json committed) → tests: none (a foundation has no
+  architecture names one; docs/pack/deploy.json committed) → tests: none (a foundation has no
   examples) → bdd-deliver (the rounds of write, check, review, ask) → seal (the deploy files and
   the lifecycle scripts, which this sprint wrote, frozen) → the snapshot (the test environment
   serves the sealed head) → merge. Ends `merged`; a run-ended binding starts
@@ -62,7 +62,7 @@ nodes:
       required: [number, url, repo, title, product, features, feature_list, kind, base, order, revision, unseal, mutate]
 
   # 2. The order's files committed and frozen first (the foundation's history requires the
-  #    architecture before any implementation): docs/foundation.json, the frozen set recorded but
+  #    architecture before any implementation): docs/pack/foundation.json, the frozen set recorded but
   #    for the files the foundation writes before its seal; pushed at once. Run again, it commits
   #    nothing twice.
   - id: freeze
@@ -76,14 +76,15 @@ nodes:
       base=$take.output.base
       repo=$take.output.repo
       title=$take.output.title
+      mkdir -p docs/pack
       printf '{\n  "base": "%s",\n  "kind": "foundation",\n  "product": %s,\n  "sprint": %s,\n  "version": 1\n}\n' \
-        "$base" "$product" "$sprint" > docs/foundation.json.tmp
-      mv docs/foundation.json.tmp docs/foundation.json
+        "$base" "$product" "$sprint" > docs/pack/foundation.json.tmp
+      mv docs/pack/foundation.json.tmp docs/pack/foundation.json
       git -c core.hooksPath=/dev/null add -A -- .
       python3 "$PACK_DIR/.shared/gates/frozen.py" record --unsealed >&2
-      git -c core.hooksPath=/dev/null add -- docs/frozen.json
+      git -c core.hooksPath=/dev/null add -- docs/pack/frozen.json
       python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" commit --staged \
-        -m "architecture: $title" -m "The sprint order and the foundation's architecture, frozen in docs/frozen.json; docs/foundation.json." >&2
+        -m "architecture: $title" -m "The sprint order and the foundation's architecture, frozen in docs/pack/frozen.json; docs/pack/foundation.json." >&2
       python3 -I -c 'import json, sys; print(json.dumps({"head": sys.argv[1]}))' "$(git rev-parse HEAD)" >&3
     output_format:
       type: object
@@ -124,7 +125,7 @@ nodes:
       required: [checked, why]
 
   # 5. The test environment, when the architecture names one: read back first, only what is
-  #    missing created; docs/deploy.json committed. A deterministic step, never retried.
+  #    missing created; docs/pack/deploy.json committed. A deterministic step, never retried.
   - id: provision
     depends_on: [take, base_check]
     display: { label: "Provision the test environment" }
@@ -186,7 +187,7 @@ nodes:
       since: "$tests.output.head"
       mutate: "$take.output.mutate"
 
-  # 8. The seal: from here the deploy files, the lifecycle scripts and docs/deploy.json are frozen
+  # 8. The seal: from here the deploy files, the lifecycle scripts and docs/pack/deploy.json are frozen
   #    like the architecture (a later change needs its `requirements:` line in tests/changes.md).
   - id: seal
     depends_on: [take, deliver]
@@ -196,11 +197,11 @@ nodes:
       set -euo pipefail
       repo=$take.output.repo
       python3 "$PACK_DIR/.shared/gates/frozen.py" record >&2
-      paths="docs/frozen.json"
-      [ -f docs/deploy.json ] && paths="$paths docs/deploy.json"
+      paths="docs/pack/frozen.json"
+      [ -f docs/pack/deploy.json ] && paths="$paths docs/pack/deploy.json"
       # shellcheck disable=SC2086  # the paths are words on purpose
       python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" commit \
-        -m "seal: the foundation's deploy files" -m "The lifecycle scripts, the deploy files and docs/deploy.json frozen in docs/frozen.json." -- $paths >&2
+        -m "seal: the foundation's deploy files" -m "The lifecycle scripts, the deploy files and docs/pack/deploy.json frozen in docs/pack/frozen.json." -- $paths >&2
       echo '{"sealed": true, "why": "the deploy files and the lifecycle scripts this sprint wrote"}' >&3
     output_format:
       type: object
