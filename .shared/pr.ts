@@ -1,15 +1,22 @@
 /**
  * The pack's pull-request reads and writes, and the marked comment on an issue or
- * pull request, through the forge contract (`forge` of `archon:script`).
+ * pull request, through the forge contract (`forge` of ./forge.ts, which wraps
+ * `forge` of `archon:script`).
  *
  * Every write is performed and then read back by the forge plugin, which reports
- * which of the contract's four outcomes happened. Nothing here repeats a write.
+ * which of the contract's four outcomes happened. A transient failure (unavailable,
+ * a timeout, a status of 500 or above) is tried again, three attempts in all: a read,
+ * an edit of the body, a draft or ready switch and a marked comment by the same call
+ * again, even after an unknown outcome (a second call finds what the first left and
+ * writes the same state); a new pull request only after the forge, read by its head,
+ * shows none (./forge.ts). Anything else fails at once, as the forge reported it.
  * Authored content, such as a pull-request body or a comment, travels in a request
  * file, so it never reaches any process's argv.
  */
 
 import { readFileSync } from 'node:fs';
-import { forge, type ForgeOperations } from 'archon:script';
+import { type ForgeOperations } from 'archon:script';
+import { forge } from './forge.ts';
 import { type PrRecord, type QualifiedPr } from './identity.ts';
 import { record } from './inputs.ts';
 

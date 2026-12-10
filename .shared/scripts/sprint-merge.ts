@@ -22,7 +22,8 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { artifactsDir, emit, forge, ForgeError, input, packDir, recordMerge, refuse } from 'archon:script';
+import { artifactsDir, emit, ForgeError, input, packDir, recordMerge, refuse } from 'archon:script';
+import { forge } from '../forge.ts';
 import { closeIssue } from '../issue.ts';
 import { upsertComment, viewPr } from '../pr.ts';
 import { redact } from '../redact.ts';

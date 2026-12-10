@@ -4,7 +4,9 @@
 Fails on, anywhere in the pack outside fakes/ and the allow-list (fakes/lint-allow.txt):
 - a `retry:` block on a `bash:` or `script:` node (they do not retry unless told; a step with
   side effects must not run twice);
-- a `bash:` or `until_bash:` block without `set -euo pipefail`.
+- a `bash:` or `until_bash:` block without `set -euo pipefail`;
+- a script that imports `forge` from `archon:script` but .shared/forge.ts, which tries a transient
+  forge failure again (rc.18): every other script imports it from there, so no call skips that.
 
 The allow-list holds one entry per line: `<path> | <rule> | <what> | <reason>`, where <what> is
 the node id. An entry that no longer matches anything is reported, so the list only shrinks.
@@ -42,6 +44,17 @@ class _Strict:
 
 
 STRICT = _Strict()
+FORGE_WRAPPER = ".shared/forge.ts"
+FORGE_IMPORT = re.compile(r"import\s+(?:type\s+)?\{([^}]*)\}\s*from\s*['\"]archon:script['\"]")
+
+
+def imports_forge(text):
+    """Whether a script imports `forge` itself (also as another name) from archon:script."""
+    for m in FORGE_IMPORT.finditer(text):
+        names = [n.strip() for n in m.group(1).split(",")]
+        if any(re.fullmatch(r"forge(\s+as\s+\w+)?", n) for n in names):
+            return True
+    return False
 SKIP_DIRS = {".git", "node_modules", "fakes", "__pycache__"}
 SKIP_FILES = set()
 
@@ -73,6 +86,8 @@ def findings():
     out = []
     for p in files():
         text = open(os.path.join(PACK, p), encoding="utf-8", errors="replace").read()
+        if p.endswith((".ts", ".mjs", ".cjs", ".js")) and p != FORGE_WRAPPER and imports_forge(text):
+            out.append((p, "forge imported from archon:script", "forge", 0))
         if p.endswith((".yaml", ".yml")):
             try:
                 doc = yaml.safe_load(text)

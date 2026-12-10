@@ -114,4 +114,19 @@ if r.rc == 0 and remote_head() == head and json.loads(r.out.strip().splitlines()
 else:
     fail(f"no repo: exit {r.rc}: {r.out[-300:]} {r.err[-300:]}")
 
+# The answer to the create lost after the pull request was opened (a 504, outcome unknown; rc.18,
+# .shared/forge.ts): the forge read by the head finds it, and no second one is opened.
+git("-C", C, "switch", "-q", "-c", "lost")
+st = json.load(open(STATE))
+st["failures"] = [{"op": "pr.create", "kind": "unavailable", "status": 504, "times": 1, "apply": True,
+                   "outcome": "outcome_unknown"}]
+jdump(STATE, st)
+r, head = publish("f", title="Lost answer", body="pr-body.md")
+made = [p for p in pulls() if p["head"] == "lost"]
+creates = [c for c in map(json.loads, open(f"{F}/f.log")) if c.get("op") == "pr.create"]
+if r.rc == 0 and len(made) == 1 and len(creates) == 1 and json.loads(r.out.strip().splitlines()[-1]).get("number") == made[0]["number"]:
+    ok("pr.create's answer lost after the write: the pull request read by its head is the result; one opened, one create")
+else:
+    fail(f"lost create: exit {r.rc}: {r.out[-300:]} {r.err[-300:]} | pulls {len(made)} | creates {len(creates)}")
+
 finish()
