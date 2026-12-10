@@ -30,8 +30,10 @@ find it there: nothing is deployed, staged or committed twice, and the attempts'
                                                  copies answer HEAD
   snapshot.py shown    --repo R --pr N           (the merge) the evidence recorded, or null
   snapshot.py release  --repo R --pr N           (the merge) the reservation released
-  snapshot.py rehearse --repo R --pr N           (bdd-foundation-ship's author loop) the working tree as
-                                                 a candidate commit, deployed, revision, seed, probes
+  snapshot.py rehearse --repo R --pr N           (a delivery round's validation, author_check.py) the
+                                                 working tree as a candidate commit, deployed,
+                                                 revision, seed, probes; a failure's reason up to
+                                                 12000 characters
 
 The run is $WORKFLOW_ID. One JSON document on stdout; exit 0 when the step did its part, 1 when it
 failed (its reason recorded in the state), 2 when refused.
@@ -126,8 +128,10 @@ def last_attempt(repo, pr):
         return dict(al[-1]) if al else None
 
 
-def redacted(repo, text):
-    return state.redact(text, vercel.secrets_of(state.product_dir(repo)))[-3000:]
+def redacted(repo, text, limit=3000):
+    """Cut to its end: 3000 characters for the state file and the issue; the rehearsal's reason
+    goes whole (up to 12000) into the round's validation output, for the next writer."""
+    return state.redact(text, vercel.secrets_of(state.product_dir(repo)))[-limit:]
 
 
 # ------------------------------------------------------------------- steps
@@ -535,7 +539,7 @@ def rehearse(repo, pr):
         dep, seeded = _remote_checks(repo, "rehearsal", cand, f"rehearsal:{int(pr)}:{cand}", doc)
     except vercel.Failed as e:
         stop = e.cls not in vercel.REPAIRABLE
-        return 1, {"verdict": "stop" if stop else "repair", "class": e.cls, "reason": redacted(repo, str(e)),
+        return 1, {"verdict": "stop" if stop else "repair", "class": e.cls, "reason": redacted(repo, str(e), 12000),
                    "candidate": cand}
     except (vercel.Refused, state.Refused) as e:
         return 1, {"verdict": "stop", "class": "refused", "reason": redacted(repo, f"refused: {e}"), "candidate": cand}

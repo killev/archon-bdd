@@ -16,6 +16,9 @@ What must hold:
   refused nor carried; its record carries a key of its own (`bdd-tests-amendment`), apart from
   bdd-deliver's;
 - an `unseal` file of the order is code for the history gate (no `requirements:` line needed);
+- the delivery's validation reads the history from the ship's own base, the `unseal` files
+  allowed; with a deploy target, the rehearsal of the ship's pull request follows it in a feature
+  sprint as in a foundation (rc.17 L1), and both ships give bdd-deliver that pull request;
 - the dry runs: both ships reach `merged` with the same steps in the same order, the foundation
   with no tests and no mutation, the feature sprint with bdd-tests before bdd-deliver; no deploy
   target, no provision note; a delivery that ends without delivering (here: its report fails, as
@@ -396,7 +399,24 @@ check(rc == 0 and logged == f"validate.sh all --base {shipbase} --allow ops/rese
       "the validation reads the history from the ship's own base, with the opened file allowed", (rc, logged))
 rc, logged = standin_check()
 check(rc == 0 and logged == f"validate.sh all --base {ubase} --allow ops/reset.sh", "with no base given, the order's", (rc, logged))
-deliver_wf = yaml.safe_load(open(os.path.join(PACK, "bdd-deliver", "bdd-deliver.yaml")))
+# A feature sprint whose architecture names a deploy target (rc.17 L1): the stand-in validation is
+# followed by the rehearsal of the ship's pull request, as a foundation's is.
+open(os.path.join(STAND, ".shared", "deploy", "snapshot.py"), "w").write(
+    'import os, sys\nopen(os.environ["STANDIN_LOG"], "a").write("snapshot.py " + " ".join(sys.argv[1:]) + "\\n")\n'
+    'print(\'{"verdict": "pass", "class": "", "reason": ""}\')\n')
+app_before = open(os.path.join(U, "docs/architecture/app.yaml")).read()
+write(U, "docs/architecture/app.yaml", app_before + "deploy:\n  provider: vercel\n  files: [vercel.json]\n")
+rc, logged = standin_check("--base", shipbase, "--repo", "github.com/acme/unseal", "--pr", "5")
+check(rc == 0 and logged.splitlines() == [f"validate.sh all --base {shipbase} --allow ops/reset.sh",
+                                          "snapshot.py rehearse --repo github.com/acme/unseal --pr 5"],
+      "a feature sprint with a deploy target: its validation, then the rehearsal of the ship's pull request", (rc, logged))
+write(U, "docs/architecture/app.yaml", app_before)
+for name in ("bdd-foundation-ship", "bdd-sprint-ship"):
+    wf = yaml.safe_load(open(os.path.join(PACK, name, f"{name}.yaml")))
+    d = next(n for n in wf["nodes"] if n["id"] == "deliver")
+    check(d["with"].get("pull_request") == "$open_pr.output.number" and d["with"].get("repo") == "$take.output.repo",
+          f"{name} gives bdd-deliver the repository and the pull request the rehearsal needs", d["with"])
+deliver_wf =yaml.safe_load(open(os.path.join(PACK, "bdd-deliver", "bdd-deliver.yaml")))
 vbody = next(n for n in deliver_wf["nodes"][0]["loop_group"]["nodes"] if n["id"] == "validate")["bash"]
 check("base=$INPUTS.base" in vbody and '--base "$base"' in vbody, "bdd-deliver's validation passes its `base` on", vbody[-300:])
 for name in ("bdd-foundation-ship", "bdd-sprint-ship"):

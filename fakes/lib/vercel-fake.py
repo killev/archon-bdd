@@ -18,8 +18,11 @@ The state file (written by the scenario first, then by the server; read it back 
   "auth": [{"path", "ok"}]                     whether each call's token was the accepted one
 
 A deployment's behaviour comes from its own files, as a real build would: `vercel.json` with
-{"fake": {"build": "error"}} fails its build (the log names it), {"fake": {"revision": "wrong"}}
-makes it answer another commit; `content/seed.json` holds {"items": [...]}: the seed endpoint
+{"fake": {"build": "error"}} fails its build (ERROR, errorCode BUILD_FAILED, the log names it;
+"log_lines": n adds n numbered lines before the error), {"fake": {"build": "canceled"}} ends it
+CANCELED, {"fake": {"state": "QUEUED"}} (or any other state) keeps it in that state for ever,
+{"fake": {"revision": "wrong"}} makes it answer another commit; the events endpoint answers the
+log's last `limit` lines; `content/seed.json` holds {"items": [...]}: the seed endpoint
 answers {"loaded": <how many>} (0 for none) when called with `Authorization: Bearer <the
 project's BDD_SEED_KEY>`; GET <deployment>/<path> answers `public/<path>` (`/` is
 `public/index.html`). Deployments are served at http://127.0.0.1:<port>/d/<id>, the permanent
@@ -294,7 +297,9 @@ class H(http.server.BaseHTTPRequestHandler):
         m = re.match(r"^/v3/deployments/([^/]+)/events$", path)
         if m:
             dep = st["deployments"].get(m.group(1)) or {}
-            return 200, [{"text": line} for line in dep.get("log", [])]
+            log = dep.get("log", [])
+            limit = int(q.get("limit") or -1)
+            return 200, [{"type": "stdout", "text": line} for line in (log[-limit:] if limit > 0 else log)]
         m = re.match(r"^/v2/deployments/([^/]+)/aliases$", path)
         if m and method == "POST":
             if m.group(1) not in st["deployments"]:
@@ -309,12 +314,18 @@ class H(http.server.BaseHTTPRequestHandler):
 
     @staticmethod
     def dep_view(st, dep):
-        if dep["readyState"] == "BUILDING" and time.time() >= dep["createdAt"] / 1000 + float(st.get("build_delay", 0)):
-            conf = fake_conf(st, dep)
+        conf = fake_conf(st, dep)
+        if conf.get("state"):
+            dep["readyState"] = conf["state"]
+        elif dep["readyState"] == "BUILDING" and time.time() >= dep["createdAt"] / 1000 + float(st.get("build_delay", 0)):
             if conf.get("build") == "error":
                 dep["readyState"] = "ERROR"
+                dep["errorCode"] = "BUILD_FAILED"
                 dep["errorMessage"] = "Command \"npm run build\" exited with 1"
-                dep["log"] = ["Running build", f"Error: the deploy configuration is broken ({conf.get('why', 'vercel.json')})"]
+                dep["log"] = ["Running build"] + [f"build line {i:05d} " + "." * 40 for i in range(int(conf.get("log_lines", 0)))] \
+                    + [f"Error: the deploy configuration is broken ({conf.get('why', 'vercel.json')})"]
+            elif conf.get("build") == "canceled":
+                dep["readyState"] = "CANCELED"
             else:
                 dep["readyState"] = "READY"
         return {k: v for k, v in dep.items() if k not in ("files",)}

@@ -1,20 +1,24 @@
 #!/usr/bin/env python3
-"""bdd-foundation-ship's author check: what the author wrote this round, judged by scripts.
+"""A delivery round's validation with a rehearsal: what the writer wrote this round, judged by scripts.
 
-  author_check.py --repo R --pr N --base B [--out <file>]
+  author_check.py --repo R --pr N --base B [--mode foundation|all] [--allow <path>]... [--out <file>]
 
-1. The local acceptance: `validate.sh foundation --base B` (the architecture, the lint, the
-   foundation's history, the launch check, and the frozen set as recorded but for the files the
-   foundation writes before its seal).
+1. The local acceptance: `validate.sh <mode> --base B [--allow <path>]...` (foundation, the
+   default: the architecture, the lint, the foundation's tests and history, the launch check, and
+   the frozen set as recorded but for the files the foundation writes before its seal; all: a
+   feature sprint's full validation, the paths after --allow being the sealed files its order
+   unseals).
 2. Only when it passes, and when the architecture names a deploy target: the rehearsal on the test
    environment through the pack's provider operations (snapshot.py rehearse): the working tree as
-   a candidate commit, deployed, its revision, its seed, its content. The author never calls the
+   a candidate commit, deployed, its revision, its seed, its content. The writer never calls the
    provider itself.
 
 Prints one JSON document {verdict: pass|repair|stop, stage, class, reason, gates} (also written to
---out): `repair` when the author can fix it next round (a gate, a build, a revision, a seed, a
-probe), `stop` when no author can (an outage, a refused credential, a quota, a configuration the
-architecture must change), and then exits 1. The reason is redacted and cut to its end.
+--out): `repair` when the writer can fix it next round (a gate, a build, a revision, a seed, a
+probe, a request the provider calls invalid), `stop` when no writer can (an outage, a refused
+credential, a quota, a deployment canceled or never started, a configuration the architecture
+must change), and then exits 1. The reason is redacted and cut to its end (up to 12000
+characters: the whole build log the provider gave).
 """
 import json
 import os
@@ -27,25 +31,30 @@ GATES = os.path.join(os.path.dirname(HERE), "gates")
 
 
 def main(argv):
-    opts, i = {}, 0
+    opts, allow, i = {"mode": "foundation"}, [], 0
     while i < len(argv):
-        if argv[i] in ("--repo", "--pr", "--base", "--out") and i + 1 < len(argv):
-            opts[argv[i][2:]] = argv[i + 1]
+        if argv[i] in ("--repo", "--pr", "--base", "--out", "--mode", "--allow") and i + 1 < len(argv):
+            if argv[i] == "--allow":
+                allow += ["--allow", argv[i + 1]]
+            else:
+                opts[argv[i][2:]] = argv[i + 1]
             i += 2
         else:
             print(__doc__)
             return 2
-    if not all(opts.get(k) for k in ("repo", "pr", "base")):
+    if not all(opts.get(k) for k in ("repo", "pr", "base")) or opts["mode"] not in ("foundation", "all"):
         print(__doc__)
         return 2
-    gates = subprocess.run(["bash", os.path.join(GATES, "validate.sh"), "foundation", "--base", opts["base"]],
+    gates = subprocess.run(["bash", os.path.join(GATES, "validate.sh"), opts["mode"], "--base", opts["base"], *allow],
                            capture_output=True, text=True)
     # The gates' own lines first and whole, the tools' noise (npm's warnings) after and cut: the
     # reviewer reads this as what the gates proved (stage 3b, run 49d81de5: a 1.5 kB tail held only
     # npm warnings and no gate's line).
     text = gates.stdout[-12000:] + (f"\n--- stderr, last lines ---\n{gates.stderr[-2000:]}" if gates.stderr.strip() else "")
     if gates.returncode:
-        res = {"verdict": "repair", "stage": "gates", "class": "gates", "reason": "the local acceptance fails", "gates": text}
+        reason = "the local acceptance fails" if opts["mode"] == "foundation" else "the validation fails"
+        res = {"verdict": "repair" if gates.returncode == 1 else "stop", "stage": "gates", "class": "gates",
+               "reason": reason, "gates": text}
     else:
         r = subprocess.run([sys.executable, os.path.join(HERE, "snapshot.py"), "rehearse", "--repo", opts["repo"],
                             "--pr", opts["pr"]], capture_output=True, text=True)

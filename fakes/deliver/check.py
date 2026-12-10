@@ -18,6 +18,10 @@ What must hold (plan step 6, R2, R3, R6, R7, R9, E1):
 - the writer's file: absent reads as nothing; a wrong shape refuses; a moved head is a change;
 - the start of a round: its number from the last round; an amendment only after a question;
 - the writer's input: the first text on round 1, the second after, every placeholder filled;
+- the round's validation: a feature sprint with a deploy target rehearses after its gates pass,
+  as a foundation does (rc.17 L1): failing gates are a repair with no rehearsal, a failed build a
+  repair with the whole build log in the output file, a refused credential a stop; with no deploy
+  target, validate.sh alone;
 - the workflow: at most 6 rounds and a failure when they run out; mutation only for a feature
   sprint; the ask is the body's last step.
 """
@@ -435,7 +439,59 @@ write(repo, "docs/architecture/app.yaml", "version: 2\napp:\n  start: [bash, s.s
 rc, res, text = deliver_check(order)
 check(rc == 0 and res.get("verdict") == "stop" and "needs" in res.get("reason", ""),
       "a foundation with a deploy target and no pull request: the rehearsal cannot run, a stop", (rc, res))
+
+# A feature sprint's round with a deploy target (rc.17 L1): the rehearsal follows its gates, as a
+# foundation's does. The real deliver_check, author_check and frozen.py; a stand-in validate.sh and
+# a stand-in rehearsal (snapshot.py), each logging how it was called.
+import shutil  # noqa: E402
+
+STAND = os.path.join(ROOT, "standin")
+shutil.copytree(os.path.join(PACK, ".shared"), os.path.join(STAND, ".shared"),
+                ignore=shutil.ignore_patterns("node_modules", "__pycache__"))
+SLOG, SEXIT, SREH = (os.path.join(ROOT, n) for n in ("standin.log", "standin.exit", "rehearse.json"))
+open(os.path.join(STAND, ".shared", "gates", "validate.sh"), "w").write(
+    f'#!/usr/bin/env bash\necho "validate.sh $*" >> {SLOG}\necho "== stand-in gates: $*"\nexit "$(cat {SEXIT})"\n')
+open(os.path.join(STAND, ".shared", "deploy", "snapshot.py"), "w").write(
+    f'import sys\nopen({SLOG!r}, "a").write("snapshot.py " + " ".join(sys.argv[1:]) + "\\n")\n'
+    f'print(open({SREH!r}).read())\n')
+feature = dict(order, kind="coding", features=["counter"], done="all",
+               files=order["files"] + [{"path": "ops/reset.sh", "sha256": "0" * 64, "unseal": "the sprint's data"}])
+
+
+def standin(gates, rehearsal, order_doc=feature):
+    open(SLOG, "w").close()
+    open(SEXIT, "w").write(f"{gates}\n")
+    open(SREH, "w").write(json.dumps(rehearsal))
+    write(repo, "docs/order.yaml", json.dumps(order_doc))
+    out = os.path.join(ROOT, "validation.txt")
+    p = subprocess.run([sys.executable, "-B", os.path.join(STAND, ".shared", "gates", "deliver_check.py"), "--order", "docs/order.yaml",
+                        "--out", out, "--base", base, "--repo", "github.com/acme/counter", "--pr", "7"],
+                       cwd=repo, capture_output=True, text=True, env=GITENV, timeout=600)
+    try:
+        return json.loads(p.stdout.strip().splitlines()[-1]), open(out).read(), open(SLOG).read().splitlines()
+    except (ValueError, IndexError, OSError):
+        return {}, p.stderr, []
+
+
+res, text, calls = standin(1, {"verdict": "pass"})
+check(res.get("verdict") == "repair" and calls == [f"validate.sh all --base {base} --allow ops/reset.sh"] and "== stand-in gates" in text,
+      "a feature sprint with a deploy target, its gates failing: repair, no rehearsal", (res, calls))
+log = "BUILD LOG START\n" + "".join(f"build line {i:05d}\n" for i in range(700)) + "Error: Module not found: Can't resolve './x'"
+res, text, calls = standin(0, {"verdict": "repair", "class": "build", "reason": log})
+check(res.get("verdict") == "repair" and calls[-1] == "snapshot.py rehearse --repo github.com/acme/counter --pr 7"
+      and calls[0] == f"validate.sh all --base {base} --allow ops/reset.sh",
+      "its gates passing: the rehearsal on the test environment runs, of this pull request", (res, calls))
+check(log in text and "== rehearsal (rehearsal): repair build" in text and len(res.get("reason", "")) <= 1500,
+      "a failed build on the provider: repair, the whole build log in the round's output file, the JSON reason short",
+      (len(text), res.get("reason", "")[:100]))
+res, text, calls = standin(0, {"verdict": "stop", "class": "auth", "reason": "POST /v13/deployments: 403 Not authorized"})
+check(res.get("verdict") == "stop" and "403" in res.get("reason", ""), "a refused credential in the rehearsal: stop, with the reason", res)
+res, text, calls = standin(0, {"verdict": "pass", "class": "", "reason": ""})
+check(res.get("verdict") == "pass" and len(calls) == 2, "the gates and the rehearsal passing: pass", (res, calls))
 os.remove(os.path.join(repo, "docs/architecture/app.yaml"))
+res, text, calls = standin(0, {"verdict": "stop", "class": "auth", "reason": "never read"})
+check(res.get("verdict") == "pass" and calls == [f"validate.sh all --base {base} --allow ops/reset.sh"],
+      "a feature sprint with no deploy target: validate.sh alone, no rehearsal", (res, calls))
 git(repo, "checkout", "-q", "--", ".")
 
 # ------------------------------------------------------------------ the workflow's shape

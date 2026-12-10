@@ -32,7 +32,9 @@ phase: provision only in `provision`, alias only in `snapshot`, the others in `r
       create a production deployment of them that takes no domain (`autoAssignCustomDomains:
       false`), with BDD_REVISION=<sha> for its build. One deployment per key: run again (a crash,
       a resume), it finds the one it made (by the ledger, else by its `bddKey` meta) and waits for
-      it. Prints its id, URL and state; a build error is `build` (repairable).
+      it. Prints its id, URL and state; a build error, or a build not finished in time, is
+      `build` (repairable, with the end of the build log); a deployment canceled, or one the
+      provider never started building in time, is `provider`.
   vercel.py revision <url> --sha <sha> --repo R --phase P
       The deployment at <url> (one this product's ledger records, or its permanent address)
       answers app.yaml's `revision` with exactly <sha>; else `revision` (repairable).
@@ -45,9 +47,12 @@ phase: provision only in `provision`, alias only in `snapshot`, the others in `r
   vercel.py status --repo R
       The project, the permanent address and the deployment it serves.
 
-Failure classes: `build`, `revision`, `seed`, `probe`, `script` (the deploy files' fault: a deploy
-repair may follow); `auth`, `quota`, `provider` (an outage, a 5xx, no answer), `token` (no or a
-refused credential file), `alias`, `config` (stop the run, the reason on the issue).
+Failure classes: `build`, `revision`, `seed`, `probe`, `script` (a request the provider calls
+invalid, 400 or 422; a tree too large or holding a link): what a change of the product's files
+can mend, repairable; `auth` (401, 403), `quota` (402, 429), `provider` (an outage, a 5xx, no
+answer, a deployment canceled or never started), `token` (no or a refused credential file),
+`alias`, `config` (any other 4xx, such as 404 or 409; the product not provisioned): no change of
+code mends them; they stop the run, the reason on the issue.
 
 The API is https://api.vercel.com; $BDD_VERCEL_API replaces it only with http://127.0.0.1:<port>
 or http://localhost:<port> (a fake on this machine). $BDD_DEPLOY_ENV names another credential file
@@ -210,7 +215,11 @@ def http_class(status):
         return "quota"
     if status >= 500:
         return "provider"
-    return "script"
+    # Only a request the provider calls invalid is the product's to mend (C15: 400). Any other
+    # answer (404: the project gone or not ours; 409: the project being transferred) is no code's.
+    if status in (400, 422):
+        return "script"
+    return "config"
 
 
 class Api:
@@ -546,17 +555,22 @@ def wait_ready(api, dep_id):
         if rs in ("READY", "ERROR", "CANCELED"):
             return doc
         if time.monotonic() > end:
-            raise Failed("build", f"the deployment {dep_id} did not finish within {SETTINGS.get('build_seconds', 1500)} s")
+            limit = SETTINGS.get("build_seconds", 1500)
+            if rs == "BUILDING":
+                raise Failed("build", f"the deployment {dep_id} did not finish building within {limit} s")
+            # Still QUEUED, BLOCKED or INITIALIZING (C16): the provider never built it.
+            raise Failed("provider", f"the deployment {dep_id} was still {rs or 'not started'} after {limit} s: "
+                                     "the provider did not start its build")
         time.sleep(poll)
 
 
 def build_log(api, dep_id):
     try:
-        _, ev = api.call("GET", f"/v3/deployments/{dep_id}/events", query={"limit": "60", "direction": "backward"})
+        _, ev = api.call("GET", f"/v3/deployments/{dep_id}/events", query={"limit": "400", "direction": "backward"})
     except Failed:
         return ""
     lines = [str((e.get("payload") or {}).get("text") or e.get("text") or "") for e in (ev or []) if isinstance(e, dict)]
-    return "\n".join(x for x in lines if x)[-2500:]
+    return "\n".join(x for x in lines if x)[-10000:]
 
 
 def deploy(d, sha, key):
@@ -596,9 +610,13 @@ def deploy(d, sha, key):
     save_ledger(d, led)
     dep = wait_ready(api, dep["id"])
     rs = dep.get("readyState") or dep.get("status")
+    if rs == "CANCELED":
+        # Nobody's code cancels a deployment: the provider or a person did.
+        raise Failed("provider", f"the deployment {dep['id']} was canceled on the provider", deployment=dep["id"], url=url)
     if rs != "READY":
         log = build_log(api, dep["id"])
-        raise Failed("build", f"the deployment {dep['id']} ended {rs}: {dep.get('errorMessage') or dep.get('errorCode') or ''}\n{log}",
+        code = f" ({dep['errorCode']})" if dep.get("errorCode") else ""
+        raise Failed("build", f"the deployment {dep['id']} ended {rs}: {dep.get('errorMessage') or ''}{code}\n{log}",
                      deployment=dep["id"], url=url)
     return {"ok": True, "deployment": dep["id"], "url": url, "sha": sha}
 
@@ -662,7 +680,7 @@ def alias(d, url):
         try:
             api.call("POST", f"/v2/deployments/{dep['id']}/aliases", body={"alias": led["alias"]})
         except Failed as e:
-            raise Failed("alias" if e.cls == "script" else e.cls, f"the permanent address was not moved: {e}")
+            raise Failed("alias" if e.cls in ("script", "config") else e.cls, f"the permanent address was not moved: {e}")
     # The provider moves the address at once but serves it a little later: read it again for a while
     # (stage 3b, run 221de7a7: 404 DEPLOYMENT_NOT_FOUND right after the switch, the new commit a
     # minute on). Only a commit other than the one switched to, or the window running out, fails.
