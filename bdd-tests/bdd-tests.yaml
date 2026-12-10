@@ -522,7 +522,7 @@ nodes:
       # past the bound) fails here. Its rounds' commits stay on its own branch, read by nothing.
       done=$rounds.output.done
       if [ "$done" != "true" ]; then
-        echo "bdd-tests: the rounds ended without a done round (done: ${done:-none}); nothing is committed" >&2
+        echo "bdd-tests: the rounds ended without a done round (done: ${done:-none}); nothing goes to the delivery" >&2
         exit 1
       fi
       # The last round's commit_round left the checkout equal to HEAD.
