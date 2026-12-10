@@ -2,6 +2,64 @@
 
 ## Unreleased
 
+- **The tests lens may ask how a test sets up its state (rc.17, Q).** In T12c the tests lens of
+  the architecture interview was told never to ask about state between examples, while T1 needs
+  a way named; it asked anyway and proposed the app's own presses, which cannot empty data that
+  is only ever added to. The lens now says every test setting up its own state is the standard,
+  and that the way is asked once, when the sprint adds data a test can change and `tests.yaml`
+  names none; its default keeps every clause of T1 for every state a `given` can name. No
+  mechanism is named.
+
+- **The snapshot only deploys; no kept copy, no deploy repair (rc.17, K and L4).** The local
+  kept copy is removed: `live.py` is deleted, the reservation moved into `snapshot.py`, the
+  snapshot's `local` step, its state keys and Tailscale mentions are gone; running the merged
+  product locally is the operator's job. The snapshot's attempts loop and its repairer
+  (`repair`, `scope`, `review`, `commit`) are removed: the files it deploys passed the same
+  deploy in the delivery's last round, so a failure there is the provider's or does not repeat.
+  It is now target → reserve → provision → begin → remote → cutover → evidence → publish →
+  report; a failed deploy stops the run, and a resume opens the next attempt (a new deployment,
+  at most three in a run); `begin` runs again on every resume. A deploy file a feature sprint
+  must change is one question to a person. The snapshot fake is rewritten once for both.
+
+- **A late failure is a round's failure (rc.17, L1 to L3).** Every delivery round with a deploy
+  target rehearses on the test environment after its gates pass, a feature sprint's as a
+  foundation's (`deliver_check.py` → `author_check.py --mode`), so a build, deploy or check that
+  fails in the code goes back to the writer in the next round instead of stopping the run.
+  Only what a change of code can mend goes to the writer: 400 and 422 are `script`, any other
+  4xx `config`; a deployment that ends CANCELED, or stays queued past the limit, is `provider`;
+  one still building at the limit stays `build`. The writer gets the whole error: the build log
+  up to 10000 characters with its `errorCode`, the rehearsal's reason up to 12000 into
+  `validation.txt`. A canceled deployment is not reused when the same files are deployed again.
+
+- **The foundation has a placeholder page and its one test (rc.17, F).** The foundation makes a
+  page of its own at the home address that says "Coming soon", one UI test on it, and the whole
+  tests folder (runner, configuration, dependencies), so the product holds tests from the
+  foundation on. `foundation_history.py` allows `tests/`; `tests.py static --foundation` requires
+  at least one test and accepts one without an example; `validate.sh foundation` runs it and
+  `final`. The first feature is the page at `/`; the first feature sprint's tests remove the
+  placeholder's test and its code replaces the page; `launch.py local --no-placeholder`, in a
+  feature sprint's full validation, fails while `/` still says "Coming soon". The foundation's
+  writer and reviewer are given the tests format. Texts: `foundation.md`, `tests-format.md` ("The
+  foundation's test"), D5, the foundation principles, `engineering.md`, `coding.md`, the split's
+  principle 2, `bdd-tests`.
+
+- **The runner's output stays out of the checkout (rc.17, P).** The gates' runs of the tests
+  (`tests.py`, `serve.py test`) pass `--output` into a folder of their own, so a formatter never
+  meets `tests/test-results/`. The tests format asks for the repository's root `.gitignore` for a
+  run by hand; an ignore file inside `tests/` is not read by every tool.
+
+- **The launch check builds from the files a commit would hold (rc.17, G).** Stage 4 passed every
+  gate and then could not be built from a clean commit, because the build read `tests/` and its
+  modules existed only in the working checkout. `projects.export_tree` copies the tree a commit
+  made now would hold (tracked and new files, nothing ignored) through a temporary index, and
+  copies A and B are built there. A failed build keeps its last 8000 characters, not 600.
+
+- **A mutant whose test fails is killed (rc.17, M).** Each mutant runs with `--max-failures=1`,
+  and Playwright then reports that it stopped early among the run's own errors; the mutation step
+  read that as a broken run, so in stage 4 22 of 25 caught mutants were "not judged". The notice
+  is dropped when a test failed; a first failure on the harness still runs again without the
+  flag.
+
 - **The texts say what the tests are given (rc.16).** Fable's check of rc.15
   (`rc15-prompt-check.md` section 5, F1 to F3); texts only, no gate change. F1:
   `tests-format.md` Layout says that, run against the work's own copy, `tests/run.sh` and its
