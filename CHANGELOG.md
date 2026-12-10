@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+- **The pack's own records live under `docs/pack/` (rc.18, A).** `frozen.json`, `foundation.json`
+  and `deploy.json` are written only by the pack's scripts; they moved from `docs/` to
+  `docs/pack/`. The history rule (`tests.py kind()`) no longer counts `docs/pack/` as
+  requirements, except the files the frozen set names, so the ship's own `seal` commit after the
+  code passes: in S17-2 the first feature sprint that unsealed `ops/` scripts stopped at the merge
+  on exactly that. `frozen.py check` still fails a hand edit of the record. `sprint.py` refuses a
+  product whose records are at the old paths instead of filing a second foundation. Every gate,
+  deploy script, workflow and text names the new paths.
+
+- **An answer during delivery that changes no text passes the history (rc.18, B).** `amend.py`
+  wrote an amendment commit with no `requirements:` line in `tests/changes.md`, so every later
+  history check failed.
+
+- **A transient forge failure is tried again (rc.18, C).** One wrapper, `.shared/forge.ts`, that
+  every pack script imports: up to three attempts, after 30 s and 60 s, for `unavailable`,
+  `timeout` or a status of 500 and above, never a 4xx. Reads and marker-keyed writes are
+  repeated; `pr.create` and a thread reply are read back first after an unknown outcome;
+  `pr.merge` is never repeated. A lint rule keeps new call sites inside the wrapper. In S17-2 a
+  504 on the review report's `comment.upsert` failed the run though the comment had been written.
+
+- **The sprint reviewer no longer tries a browser without JavaScript (rc.18, D).** Its first
+  principle named it among the things to try; with JavaScript on as the norm, it cost two rounds
+  in S17-2 for a requirement the owner never set.
+
+- **`bdd-mutate` is an entry point (rc.18, E).** It can be run by hand on a product, as the
+  mutation replays need; `bdd-deliver` still includes it in a coding sprint.
+
+
 - **The tests lens may ask how a test sets up its state (rc.17, Q).** In T12c the tests lens of
   the architecture interview was told never to ask about state between examples, while T1 needs
   a way named; it asked anyway and proposed the app's own presses, which cannot empty data that
