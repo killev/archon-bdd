@@ -169,7 +169,7 @@ def state_block(state, p):
             p(f"state entry {i} must be {{table, columns}}, not {e!r}")
             continue
         t, cols = e["table"], e["columns"]
-        if not isinstance(t, str) or not NAME.match(t):
+        if not isinstance(t, str) or not NAME.fullmatch(t):
             p(f"state entry {i}: table {t!r} is not a name (letters, digits, _)")
         elif t in tables:
             p(f"state: table {t} is listed twice")
@@ -178,7 +178,7 @@ def state_block(state, p):
         if not isinstance(cols, list) or not cols:
             p(f"state entry {i} ({t}): columns must be a list of the columns the setup writes, not empty")
             continue
-        bad = [c for c in cols if not isinstance(c, str) or not NAME.match(c)]
+        bad = [c for c in cols if not isinstance(c, str) or not NAME.fullmatch(c)]
         if bad:
             p(f"state entry {i} ({t}): {', '.join(repr(c) for c in bad)} is not a column name (letters, digits, _)")
         twice = sorted({c for c in cols if isinstance(c, str) and cols.count(c) > 1})

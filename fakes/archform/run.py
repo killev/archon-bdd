@@ -580,7 +580,9 @@ for what, text, want in [
         ("a name with a space", TESTS + "state:\n  - { table: counter, columns: [created at] }\n", "is not a column name"),
         ("a table name with a space", TESTS + "state:\n  - { table: the counter, columns: [value] }\n", "is not a name"),
         ("a column twice", TESTS + "state:\n  - { table: changes, columns: [id, value, id] }\n", "column id is listed twice"),
-        ("a table twice", TESTS + STATE + "  - { table: counter, columns: [id] }\n", "table counter is listed twice")]:
+        ("a table twice", TESTS + STATE + "  - { table: counter, columns: [id] }\n", "table counter is listed twice"),
+        ("a table name ending in a newline", TESTS + 'state:\n  - { table: "counter\\n", columns: [value] }\n', "is not a name"),
+        ("a column name ending in a newline", TESTS + 'state:\n  - { table: counter, columns: ["value\\n"] }\n', "is not a column name")]:
     out = tests_form(text)
     if (want == "TESTS-OK" and out == want) or (want != "TESTS-OK" and want in out):
         ok(f"tests.yaml {what}: {'passes' if want == 'TESTS-OK' else 'refused'}")
