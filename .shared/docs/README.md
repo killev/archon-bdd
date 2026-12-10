@@ -274,7 +274,7 @@ that every check is made by the other provider holds only when these aliases are
 | `@bdd-checker` | Codex | `medium` | reviews what `@bdd-writer` wrote in the interviews; the source check |
 | `@review-tests` | Codex | `medium` | reviews the UI tests in `bdd-tests` |
 | `@bdd-mutator` | Claude Opus | `@bdd-writer`, then `large` | the mutation step's mistakes |
-| `@implementer` | Claude Opus | `large` | writes the code (`archon-implement`) |
+| `@implementer` | Claude Opus | `large` | writes the code (`bdd-implement`) |
 | `@review-code` | Codex, effort high | `@reviewer`, then `large` | the foundation reviewer; the feature reviewer's `break` (the code) |
 | `@review-ux` | Codex, effort high | `@reviewer`, then `large` | the feature reviewer's `use` (the pages, in a browser) |
 | `@review-verify` | Codex, effort high | `@reviewer`, then `large` | the verify step of both reviewers |

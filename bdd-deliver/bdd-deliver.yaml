@@ -9,7 +9,7 @@ description: |
   One loop of rounds. A round after a person's answer starts with the amendment (C6, plan R7):
   record the answer word for word in its log -> apply it to the order's files -> check by script
   (only the order's paths, the kind's gates; the ids it changed) -> write the order again
-  (revision + 1) -> save it into the sprint ticket -> commit and push. Then archon-implement (the
+  (revision + 1) -> save it into the sprint ticket -> commit and push. Then bdd-implement (the
   task text of the kind and the order; from round 2, what the last round left); its work committed
   and pushed by the pack; bdd-mutate (a feature sprint, once); the full validation of the order's
   `done` (with a deploy target, with the rehearsal on the test environment); a failing
@@ -259,7 +259,7 @@ nodes:
 
         - id: implement
           depends_on: [brief]
-          include: archon-implement
+          include: bdd-implement
           with:
             work: "$brief.output.work"
 

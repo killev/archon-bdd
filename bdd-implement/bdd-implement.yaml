@@ -1,4 +1,4 @@
-name: archon-implement
+name: bdd-implement
 description: |
   Implement a change and keep working until it is complete and the focused checks
   on what it changed pass. Commits nothing (the caller commits after it); opens no PR. The input is anything intent-shaped:

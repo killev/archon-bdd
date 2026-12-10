@@ -12,13 +12,13 @@ the label bdd-requirements on an issue holding the brief
   → bdd-requirements                      ⊃ bdd-interview-product
   → bdd-split                             ends foundation | sprint | complete
      foundation → bdd-foundation-requirements ⊃ bdd-interview-architecture (subject: skeleton)
-                → bdd-foundation-ship         ⊃ bdd-deliver ⊃ archon-implement, archon-pr,
+                → bdd-foundation-ship         ⊃ bdd-deliver ⊃ bdd-implement, archon-pr,
                                                               bdd-review-foundation
                                               ⊃ bdd-snapshot
      sprint     → bdd-sprint-requirements     ⊃ bdd-interview-architecture (subject: additions)
                                               + bdd-interview-feature, one child per feature
                 → bdd-sprint-ship             ⊃ bdd-tests
-                                              ⊃ bdd-deliver ⊃ archon-implement, bdd-mutate,
+                                              ⊃ bdd-deliver ⊃ bdd-implement, bdd-mutate,
                                                               archon-pr, bdd-review-sprint
                                               ⊃ bdd-snapshot
   → each ship ending merged starts bdd-split again, on the product
@@ -39,7 +39,7 @@ the label bdd-requirements on an issue holding the brief
 | `bdd-sprint-ship` | binding | `bdd-sprint-requirements` ending `ready` | takes the order, commits and freezes it, opens the draft pull request, checks the base, provisions, writes the tests, delivers, snapshots, merges | `merged` |
 | `bdd-tests` | include | `bdd-sprint-ship` | the UI tests before the code, each failing first: write → check → review → ask | `committed` |
 | `bdd-deliver` | include | both ships | rounds of implement → (mutate) → validate → pull request → review → ask, until the reviewer finds the sprint ready | `delivered` |
-| `archon-implement` | include | `bdd-deliver` | writes the code for the round, given the task text and the order (later rounds: the findings) | `green` |
+| `bdd-implement` | include | `bdd-deliver` | writes the code for the round, given the task text and the order (later rounds: the findings) | `green` |
 | `bdd-mutate` | include, or by hand | `bdd-deliver`, feature sprints only, once | puts realistic mistakes into the code and strengthens the tests against those they let through | (its report) |
 | `archon-pr` | include | `bdd-deliver` | pushes the branch and updates its pull request | (the pull request) |
 | `bdd-review-foundation` | include | `bdd-deliver`, a foundation | the foundation reviewer: runs the skeleton, reports findings; a script computes the verdict | `correct`, `ask`, `ready` |

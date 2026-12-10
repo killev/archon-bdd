@@ -3,14 +3,6 @@
 
 /** Each workflow's node outputs, as the node's `output_format` declares them. */
 export interface WorkflowOutputs {
-  'archon-implement': {
-    implement: {
-      readonly done: boolean;
-      readonly green: boolean;
-      readonly red_cause: 'introduced' | 'inherited' | 'environment' | 'incomplete' | '';
-      readonly summary: string;
-    };
-  };
   'archon-pr': {
     publish: {
       readonly schemaVersion: 1;
@@ -208,6 +200,14 @@ export interface WorkflowOutputs {
       readonly pr: number;
       readonly url: string;
       readonly commit: string;
+    };
+  };
+  'bdd-implement': {
+    implement: {
+      readonly done: boolean;
+      readonly green: boolean;
+      readonly red_cause: 'introduced' | 'inherited' | 'environment' | 'incomplete' | '';
+      readonly summary: string;
     };
   };
   'bdd-interview-architecture': {
@@ -963,7 +963,7 @@ export interface WorkflowOutputs {
   };
 }
 
-/** One node's output, for example `NodeOutput<'archon-implement', 'implement'>`. */
+/** One node's output, for example `NodeOutput<'archon-pr', 'publish'>`. */
 export type NodeOutput<
   W extends keyof WorkflowOutputs,
   N extends keyof WorkflowOutputs[W],
@@ -976,11 +976,6 @@ export type NodeOutput<
  * is the schema itself.
  */
 export const OUTPUT_ENUMS = {
-  'archon-implement': {
-    implement: {
-      red_cause: ['introduced', 'inherited', 'environment', 'incomplete', ''],
-    },
-  },
   'archon-pr': {
     publish: {
       schemaVersion: [1],
@@ -1015,6 +1010,11 @@ export const OUTPUT_ENUMS = {
     },
     merge: {
       outcome: ['merged'],
+    },
+  },
+  'bdd-implement': {
+    implement: {
+      red_cause: ['introduced', 'inherited', 'environment', 'incomplete', ''],
     },
   },
   'bdd-interview-architecture': {
