@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+- **The tests are committed after every round (rc.19).** `bdd-tests` gains `commit_round` in place
+  of `snapshot_round`: after the gates it commits `tests/` as "tests: round <n>" and pushes, or
+  only pushes when nothing changed, so a resumed round adds no second commit. The review reads
+  `git diff` between the rounds' commits. `commit_tests` commits nothing; it checks the last
+  round was done. In S18-1 the test writer removed the placeholder's test with `git rm`, and only
+  because the owner answered, the amendment's commit met that staged deletion and stopped the
+  run; now every round leaves a clean checkout, with or without an answer.
+
+- **The test writer's contract (rc.19).** `contract.py` runs before and after the writer:
+  before, nothing outside `tests/` differs from HEAD; after, still nothing outside `tests/`, and
+  the writer changed `tests/` or answered every open finding (or the round follows an answer).
+  Every writer's prompt says it does not stage, commit, stash or push and deletes with `rm`;
+  reading git is fine.
+
+- **The code writer no longer commits (rc.19).** `bdd-deliver`'s `commit_round` replaces
+  `published`: after the writer, the pack stages everything but `.archon/` and commits and
+  pushes it. `archon-implement` is renamed `bdd-implement`, and its command text says the pack
+  commits; merges are started with `--no-commit` and left for the pack.
+
+- **The architecture names what a test setup writes (rc.19).** `tests.yaml` gains a `state`
+  block: every table and column a test's setup writes, fixed before the tests are written.
+  `architecture.py` checks its form. In S18-1 the architecture named the history table but not
+  its columns, and the test writer guessed them from the schema and the page for three rounds.
+
+- **A resumed tests round no longer applies the answer twice (rc.19).** The amendment's commit
+  wrote `bdd-amendment:` where the record looks for `bdd-tests-amendment:`.
+
+
 - **The pack's own records live under `docs/pack/` (rc.18, A).** `frozen.json`, `foundation.json`
   and `deploy.json` are written only by the pack's scripts; they moved from `docs/` to
   `docs/pack/`. The history rule (`tests.py kind()`) no longer counts `docs/pack/` as
