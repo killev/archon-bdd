@@ -10,13 +10,15 @@
   on exactly that. `frozen.py check` still fails a hand edit of the record. `sprint.py` refuses a
   product whose records are at the old paths instead of filing a second foundation. Every gate,
   deploy script, workflow and text names the new paths.
+  To continue an rc.17 product: `git mv` its `docs/frozen.json`, `docs/foundation.json` and
+  `docs/deploy.json` into `docs/pack/`, run `frozen.py record`, commit and push.
 
 - **An answer during delivery that changes no text passes the history (rc.18, B).** `amend.py`
   wrote an amendment commit with no `requirements:` line in `tests/changes.md`, so every later
   history check failed.
 
 - **A transient forge failure is tried again (rc.18, C).** One wrapper, `.shared/forge.ts`, that
-  every pack script imports: up to three attempts, after 30 s and 60 s, for `unavailable`,
+  every pack script but the ticket and label helpers imports: up to three attempts, after 30 s and 60 s, for `unavailable`,
   `timeout` or a status of 500 and above, never a 4xx. Reads and marker-keyed writes are
   repeated; `pr.create` and a thread reply are read back first after an unknown outcome;
   `pr.merge` is never repeated. A lint rule keeps new call sites inside the wrapper. In S17-2 a

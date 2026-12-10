@@ -50,7 +50,7 @@ in BASE_URL; it stops everything after.
                       What a changed path is: under docs/ but docs/pack/
                       (requirements and architecture), .alint.yml and the frozen
                       set's named files are the requirements; under tests/ the
-                      tests; docs/pack/ (the pack's records), .archon/, *.md and
+                      tests; the rest of docs/pack/ (docs/pack/frozen.json), .archon/, *.md and
                       .gitignore none of the three; everything else code.
 
 The features are docs/requirements/*.yaml but the question catalogues

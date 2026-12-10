@@ -15,7 +15,7 @@ description: |
   in tests/ and runs again.
 
   Use when: bdd-deliver includes it in a feature sprint, with its `mutate` input (bdd-sprint-ship passes it);
-  or a person replays the step on a sprint's checkout:
+  or a person replays the step on a sprint's checkout, on its branch before the merge (what the sprint changed is read against the default branch):
   `archon workflow run killev/bdd:bdd-mutate --cwd <checkout> --no-worktree --input "heading=<a heading tests/mutations.md does not have yet>"`.
   NOT for: anything else.
 

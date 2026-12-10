@@ -1,7 +1,8 @@
 /**
  * The pack's one way to the forge: `forge` of `archon:script`, with a transient failure tried
- * again. Every script of the pack imports `forge` from here (fakes/lint-pack.py holds it to that),
- * so no call site can skip the rule below.
+ * again. Every script of the pack but .bdd/labels.ts and .bdd/tickets.ts (their own .bdd/retry.ts)
+ * imports `forge` from here (fakes/lint-pack.py holds it to that), so no other call site can skip the
+ * rule below.
  *
  * Transient: the failure's kind is `unavailable` or `timeout`, or its HTTP status is 500 or above
  * (S17-2's review comment: `unavailable`, 504, `outcome_unknown`). Never: a status from 400 to 499
