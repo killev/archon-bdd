@@ -233,9 +233,18 @@ nodes:
 
         # --- The writer.
 
+        # A run stopped by force while a mutant was in the code: the code is put back before
+        # the writer reads the checkout and commit_round stages it. Nothing without the journal.
+        - id: restore
+          depends_on: [start]
+          display: { label: "Put back what a stopped mutation left" }
+          bash: |
+            set -euo pipefail
+            python3 "$PACK_DIR/.shared/gates/mutate.py" restore >&2
+
         # The writer's input: the task text and the order; from round 2, what the last round left.
         - id: brief
-          depends_on: [start, commit]
+          depends_on: [start, restore, commit]
           trigger_rule: none_failed_min_one_success
           script: brief
           runtime: bun

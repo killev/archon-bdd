@@ -28,7 +28,8 @@ What must hold (plan step 6, R2, R3, R6, R7, R9, E1):
   (changed, new, deleted, staged or not) in one commit, pushed; run again, nothing; a writer that
   committed by itself is pushed, nothing more is committed; `writer` reads the pack's commit as a
   change; after the same leftover, the next round's amendment sees only the answer's paths, and a
-  round without an answer starts from a clean tree.
+  round without an answer starts from a clean tree; a mutant a stopped run left is put back by
+  the round's restore before the writer, so commit_round never commits it.
 """
 import json
 import os
@@ -637,6 +638,27 @@ count = git(d, "rev-list", "--count", "HEAD")
 rc, out, err = deliver_node("commit_round", d, {**CR, "$INPUTS.repo": f"file:{bare}"})
 check(rc == 0 and json.loads(out).get("committed") is False and git(d, "rev-list", "--count", "HEAD") == count and pushed(d, bare),
       "a writer that committed by itself: commit_round commits nothing, and the remote holds HEAD", (rc, out, err[-300:]))
+
+# A run stopped by force while a mutant was in the code (5b): the mutant is in a tracked file and
+# the journal in the git folder. The round's restore puts the code back before the writer and
+# commit_round; without it, commit_round would commit and push the mutant.
+d, bare = product("mutant")
+held = git(d, "rev-parse", "HEAD")
+write(d, "ops/old.sh", "echo mutant\n")
+journal = os.path.join(d, git(d, "rev-parse", "--git-dir"), "bdd-mutation.json")
+json.dump({"paths": ["ops/old.sh"], "created": [], "dirty": []}, open(journal, "w"))
+ids = [n["id"] for n in loop["nodes"]]
+brief_deps = next(n for n in loop["nodes"] if n["id"] == "brief")["depends_on"]
+r0 = deliver_node("restore", d, {}) if "restore" in ids else (None, "", "no restore node")
+rc, out, err = deliver_node("commit_round", d, {**CR, "$INPUTS.repo": f"file:{bare}"})
+remote = subprocess.run(["git", "--git-dir", bare, "rev-parse", "refs/heads/sprint"], capture_output=True, text=True).stdout.strip()
+check(r0[0] == 0 and "restore" in brief_deps and open(os.path.join(d, "ops/old.sh")).read() == "echo old\n"
+      and not os.path.exists(journal) and rc == 0 and json.loads(out).get("committed") is False and git(d, "rev-parse", "HEAD") == held
+      and remote == held,
+      "a mutant a stopped run left: restore puts the code back before the writer, and commit_round commits nothing of it",
+      (r0, brief_deps, rc, out, err[-300:]))
+rc, out, err = deliver_node("restore", d, {}) if "restore" in ids else (None, "", "")
+check(rc == 0 and git(d, "status", "--porcelain", "--untracked-files=all") == "", "restore with no journal changes nothing", (rc, err))
 
 # The same leftover, with and without an answer: after commit_round the next round's amendment sees
 # only the answer's paths, and the round without an answer starts from the same clean tree.
