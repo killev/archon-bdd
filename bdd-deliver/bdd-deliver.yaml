@@ -157,7 +157,7 @@ nodes:
             This step may be running again after an interruption: read `git diff` first. What the
             answer decides may already be in the files; then it is not applied twice.
 
-            Never touch the answer logs, `docs/order.yaml`, `docs/frozen.json`, the code, or any
+            Never touch the answer logs, `docs/order.yaml`, `docs/pack/frozen.json`, the code, or any
             file the order does not list (a script after you refuses the change otherwise and the
             run stops). Do not commit. Reply with `summary`: what you changed, by file and id, or
             that the answer changes no text.

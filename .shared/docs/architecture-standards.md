@@ -99,7 +99,7 @@ names a hosting target, on the deployment. Written into `app.yaml` (the format:
   architecture names the wished project name, the resources and their plans, and the secrets
   by name only (`secret_names`); their values live with the provider. The deployment loads its
   test content itself at `deploy.seed.endpoint`, a test-only endpoint the pack calls after it
-  has checked the revision. The pack's own deployment record, `docs/deploy.json`, which it
+  has checked the revision. The pack's own deployment record, `docs/pack/deploy.json`, which it
   writes and seals, holds the provider's ids (team, project, resources) and the test address;
   no secret value. A decision that keeps provider ids or addresses out of the repository
   covers the app's files and leaves that record out by name.

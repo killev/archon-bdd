@@ -121,7 +121,7 @@ nodes:
             answer decides may already be in the files; then it is not applied twice.
 
             Change only `docs/requirements/<feature>.yaml` of the features the answer is about.
-            Never touch the answer logs, `docs/order.yaml`, `docs/frozen.json`, `tests/` or any
+            Never touch the answer logs, `docs/order.yaml`, `docs/pack/frozen.json`, `tests/` or any
             other file (a script after you refuses the change otherwise and the run stops). Do not
             commit. Reply with `summary`: what you changed, by file and id, or that the answer
             changes no text.

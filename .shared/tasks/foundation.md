@@ -48,7 +48,7 @@ Fixed by the pack, the same for every product (the format file says it in full):
   `{"loaded": <how many items>}`, more than zero; `BDD_SEED_KEY` is a secret the pack sets on the
   provider, so it is not in `deploy.secret_names`;
 - `revision` answers `$BDD_REVISION`, which the pack gives the build, locally and on the provider;
-- `docs/deploy.json` is written by the pack: it is never the writer's to write and never the
+- `docs/pack/deploy.json` is written by the pack: it is never the writer's to write and never the
   reviewer's to judge.
 
 Not part of this task:

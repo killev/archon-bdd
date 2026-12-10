@@ -14,8 +14,10 @@ description: |
   resumed run starts the round again: this step then discards what its failed attempt left
   in tests/ and runs again.
 
-  Use when: bdd-deliver includes it in a feature sprint, with its `mutate` input (bdd-sprint-ship passes it).
-  NOT for: running by hand.
+  Use when: bdd-deliver includes it in a feature sprint, with its `mutate` input (bdd-sprint-ship passes it);
+  or a person replays the step on a sprint's checkout:
+  `archon workflow run killev/bdd:bdd-mutate --cwd <checkout> --no-worktree --input "heading=<a heading tests/mutations.md does not have yet>"`.
+  NOT for: anything else.
 
 model: ['@bdd-writer', large]
 

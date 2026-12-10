@@ -40,17 +40,17 @@ the label bdd-requirements on an issue holding the brief
 | `bdd-tests` | include | `bdd-sprint-ship` | the UI tests before the code, each failing first: write → check → review → ask | `committed` |
 | `bdd-deliver` | include | both ships | rounds of implement → (mutate) → validate → pull request → review → ask, until the reviewer finds the sprint ready | `delivered` |
 | `archon-implement` | include | `bdd-deliver` | writes the code for the round, given the task text and the order (later rounds: the findings) | `green` |
-| `bdd-mutate` | include | `bdd-deliver`, feature sprints only, once | puts realistic mistakes into the code and strengthens the tests against those they let through | (its report) |
+| `bdd-mutate` | include, or by hand | `bdd-deliver`, feature sprints only, once | puts realistic mistakes into the code and strengthens the tests against those they let through | (its report) |
 | `archon-pr` | include | `bdd-deliver` | pushes the branch and updates its pull request | (the pull request) |
 | `bdd-review-foundation` | include | `bdd-deliver`, a foundation | the foundation reviewer: runs the skeleton, reports findings; a script computes the verdict | `correct`, `ask`, `ready` |
 | `bdd-review-sprint` | include | `bdd-deliver`, a feature sprint | the feature reviewer: uses the pages in a browser and reads the change; a script computes the verdict | `correct`, `ask`, `ready` |
 | `bdd-snapshot` | include | both ships, before the merge | the head deployed to the test environment, with the evidence the merge requires | (its report) |
 | `bdd-validate` | by hand | a person | runs the pack's gates on a checkout | |
 
-Entry points (`archon-plugin.json`): the eight workflows a binding, a child start or a person
+Entry points (`archon-plugin.json`): the nine workflows a binding, a child start or a person
 starts: `bdd-requirements`, `bdd-split`, `bdd-foundation-requirements`,
 `bdd-sprint-requirements`, `bdd-interview-feature`, `bdd-foundation-ship`, `bdd-sprint-ship`,
-`bdd-validate`. The bindings are in `.pack/pack.yaml`.
+`bdd-validate`, `bdd-mutate`. The bindings are in `.pack/pack.yaml`.
 
 ## What every sprint is given
 

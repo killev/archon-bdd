@@ -33,7 +33,7 @@ architecture, and the running skeleton every feature is built on (every service 
 architecture names, the framework installed in an empty configuration with one placeholder
 page at `/` that says "Coming soon", `tests/` set up with that page's one test, how the app
 starts, stops and resets, the deploy files), deployed. Its marker is
-`<!-- bdd:sprint <product> @foundation -->`; its merge writes `docs/foundation.json`, and
+`<!-- bdd:sprint <product> @foundation -->`; its merge writes `docs/pack/foundation.json`, and
 while the default branch lacks that file `bdd-split` files the foundation. A **feature
 sprint** (`coding` in the order and the marker) carries one to three features
 (`<!-- bdd:sprint <product> <feature>+<feature> -->`). The first feature is the first page a
@@ -134,16 +134,17 @@ docs/architecture/app.yaml                how the gates start the app, and its d
 <lint config>                             the language linter's configuration, named in docs/architecture/code.yaml
 tests/                                    the UI tests (tests/run.sh runs them); tests/changes.md, why a test
                                           changed after the code; tests/mutations.md, the mutation step's record
-docs/frozen.json                          hashes of the frozen set (frozen.py)
-docs/foundation.json                      written by the foundation's merge
-docs/deploy.json                          the test environment's record, written by the pack
+docs/pack/                                the pack's own records, written only by its scripts
+docs/pack/frozen.json                     hashes of the frozen set (frozen.py)
+docs/pack/foundation.json                 written by the foundation's merge
+docs/pack/deploy.json                     the test environment's record, written by the pack
 ```
 
 **The quality files** (the foundation set): every `docs/architecture/*.yaml`,
 `docs/architecture/app.yaml`, `.alint.yml`, the lint configuration named in
 `docs/architecture/code.yaml`, and `docs/requirements/<feature>.yaml` of every feature a
 sprint delivers. A sprint never reaches its tests until they are committed and recorded
-in `docs/frozen.json`; after that only a sprint's own requirements step, or a change the
+in `docs/pack/frozen.json`; after that only a sprint's own requirements step, or a change the
 owner or the architect answered, changes them. The UI tests are committed before the code
 but are not frozen: the code may correct a wrong test, with its reason in
 `tests/changes.md` (`<pack>/.shared/docs/tests-format.md`, "After the code"), which the history
@@ -242,7 +243,7 @@ Run from the repository root.
 | `python3 <pack>/.shared/gates/feasibility.py` | each feature fits a sprint and its budget; every example can run in the one environment the gates start | feature interview |
 | `python3 <pack>/.shared/gates/order.py ids\|unsealed\|write\|take\|unseals` | the sprint order: this sprint's ids, its `unseal` entries, written by the requirements workflow, taken by the ship | requirements, ships |
 | `python3 <pack>/.shared/gates/amend.py check\|order` | an answer during a ship: only the order's files changed, the kind's gates pass, the order written again | `bdd-deliver`, `bdd-tests` |
-| `python3 <pack>/.shared/gates/frozen.py record\|check [--unsealed]\|paths\|unsealed\|deploy-files` | the frozen set's hashes (requirements, architecture, `.alint.yml`, the lint configuration, the files app.yaml names, its deploy files, `docs/foundation.json`, `docs/deploy.json`); `--unsealed`: the files a foundation writes before its seal stay out until it | ships, amendment, validation |
+| `python3 <pack>/.shared/gates/frozen.py record\|check [--unsealed]\|paths\|unsealed\|deploy-files` | the frozen set's hashes (requirements, architecture, `.alint.yml`, the lint configuration, the files app.yaml names, its deploy files, `docs/pack/foundation.json`, `docs/pack/deploy.json`); `--unsealed`: the files a foundation writes before its seal stay out until it | ships, amendment, validation |
 | `bash <pack>/.shared/gates/validate.sh requirements` | requirements and architecture forms | |
 | `bash <pack>/.shared/gates/validate.sh tests` | the above, then the tests: static, reference, red | `bdd-tests` |
 | `bash <pack>/.shared/gates/validate.sh all [--base <ref>] [--allow <path>]...` | a feature sprint's full validation: architecture (`alint check`), app.yaml's form, the language linter, every test of every active feature within budget, the standard checks on every page the tests opened, the history, every feature the base recorded still recorded, the launch check (with `--no-placeholder`: the home page no longer the foundation's placeholder), the frozen set (the paths after `--allow`, the order's `unseal` files, may differ) | `bdd-deliver`, merge |
@@ -251,10 +252,10 @@ Run from the repository root.
 | `python3 <pack>/.shared/gates/tests_round.py` | what a round of `bdd-tests` does next | `bdd-tests` |
 | `python3 <pack>/.shared/gates/skeleton.py open\|close\|--session <dir> <a\|b> <command>` | the foundation reviewer's two copies of the app at the reviewed head, under names the pack allocates, removed by their label afterwards | `bdd-review-foundation` |
 | `python3 <pack>/.shared/gates/launch.py form\|local [--no-placeholder]\|remote <sha>\|janitor` | app.yaml version 2's form; the app built, started (two copies), probed (with `--no-placeholder`, a feature sprint's: the home page does not say "Coming soon"), reset and stopped with real Docker; the deployment answering the commit; Docker projects of gone checks removed by their label | architecture interview, validation |
-| `python3 <pack>/.shared/gates/launch.py base [--base <ref>] [--record <file>]` | a feature sprint's pinned base holds `docs/foundation.json` and passes `launch.py local` in a checkout of that commit apart from the sprint's | `bdd-sprint-ship` (base check) |
+| `python3 <pack>/.shared/gates/launch.py base [--base <ref>] [--record <file>]` | a feature sprint's pinned base holds `docs/pack/foundation.json` and passes `launch.py local` in a checkout of that commit apart from the sprint's | `bdd-sprint-ship` (base check) |
 | `python3 <pack>/.shared/gates/look.py kind\|page\|run\|record\|marked\|unmarked` | looks at the reference (`reference` of app.yaml) in the pack's own browser; records a source check into the parts | feature interview |
 | `python3 <pack>/.shared/gates/mutate.py check\|patches\|logic\|report <dir>` | the mutation step after the code (mutation.md): code patches and Stryker logic mutants run against the tests; what survived | `bdd-mutate` |
-| `python3 <pack>/.shared/deploy/ship_provision.py` | the test environment created or brought up to the sprint's architecture, before the build; commits `docs/deploy.json` | ships |
+| `python3 <pack>/.shared/deploy/ship_provision.py` | the test environment created or brought up to the sprint's architecture, before the build; commits `docs/pack/deploy.json` | ships |
 | `python3 <pack>/.shared/deploy/vercel.py provision\|deploy\|revision\|seed\|alias\|status` | the pack's only holder of the deploy token: fixed operations on the product's Vercel project, bound to its ledger and a phase, no delete, every output redacted | provision, snapshot |
 | `python3 <pack>/.shared/deploy/snapshot.py <step>` | the snapshot's deterministic steps, each recorded before it answers; the product's reservation, held to the merge; the merge's recheck | snapshot, merge |
 

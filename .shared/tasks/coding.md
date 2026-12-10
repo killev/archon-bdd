@@ -48,8 +48,8 @@ Fixed by the pack, the same for every product:
   that is a contradiction (below). It is not worked around;
 - `tests/mutations.md` is the mutation step's record. A test it strengthened that fails shows a
   fault in the code: the code is fixed, not the test;
-- `docs/deploy.json` and `docs/frozen.json` are written by the pack: never the writer's to write,
-  never the reviewer's to judge.
+- `docs/pack/deploy.json` and `docs/pack/frozen.json` are written by the pack: never the writer's
+  to write, never the reviewer's to judge.
 
 Not part of this task:
 

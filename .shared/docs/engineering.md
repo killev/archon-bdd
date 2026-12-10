@@ -7,7 +7,7 @@ order (`docs/order.yaml`). Where this file and the task text differ, the task te
 - **What is frozen.** `docs/requirements/*.yaml` (behaviour), `docs/architecture/*.yaml`
   (decisions), `.alint.yml` (the rules decisions link to) and the language linter's
   configuration named in `docs/architecture/code.yaml` (`lint.config`) are committed and
-  recorded in `docs/frozen.json` before any code. Code never changes them. The foundation's
+  recorded in `docs/pack/frozen.json` before any code. Code never changes them. The foundation's
   lifecycle scripts and deploy files join them at its seal; a feature sprint may change one only
   when its order lists it as `{path, unseal: <decision>}`. When the work cannot be done without
   changing a frozen file, that is a contradiction for a person (the task text's first case); it

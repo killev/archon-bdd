@@ -177,12 +177,13 @@ reference:                       # optional, as in version 1
   pack sets) with JSON `{"loaded": <how many items>}`; the deployment answers `revision` with
   `$BDD_REVISION`, which the pack gives its build. The deploy and the seed are safe to run twice for one commit: an
   answer lost on the way is followed by the same call again. The provider's ids,
-  the team and the real address are not architecture: `docs/deploy.json` holds them, written
+  the team and the real address are not architecture: `docs/pack/deploy.json` holds them, written
   by the provision step, never by an agent. `launch.py form` refuses any other key.
 - **Frozen.** The files `app.yaml` names (the Compose file, each command's script and every
   file it sources, the helpers) are frozen with the architecture (`frozen.py`), as are
-  `docs/foundation.json` and `docs/deploy.json` once there: a later change to one needs its
-  `requirements:` line in `tests/changes.md`, like a change to `docs/`.
+  `docs/pack/foundation.json` and `docs/pack/deploy.json` once there: a later change to one needs
+  its `requirements:` line in `tests/changes.md`, like a change to the requirements or the
+  architecture.
 - **A sealed file a sprint's data needs changed.** When a feature sprint adds data the seed must
   load or the reset must put back, the lifecycle scripts or the deploy files that do it must
   change, and they are sealed. The architecture interview names each such file, once, in
@@ -227,7 +228,7 @@ Everything a writer needs from the gates is here; their source is not to be read
   image carrying that project's label (`com.docker.compose.project`), and only those. For a
   product with a foundation a failed start, reset or stop fails the test gates; there is no
   blank page. A coding sprint starts only on a working foundation: `launch.py base` checks
-  that the base it is pinned to holds `docs/foundation.json` and passes `launch.py local` in a
+  that the base it is pinned to holds `docs/pack/foundation.json` and passes `launch.py local` in a
   checkout of that commit apart from the sprint's. When a sprint's architecture adds a deploy
   target, resource or secret name, `launch.py deploy-delta` says so (`provision`), and the
   deterministic provision operation creates it before the snapshot deploys; no agent does. The launch check (`launch.py local`) runs two copies side by side (A and B) and checks

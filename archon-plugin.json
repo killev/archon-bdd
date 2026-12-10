@@ -15,6 +15,7 @@
     "bdd-interview-feature": "bdd-interview-feature/bdd-interview-feature.yaml",
     "bdd-foundation-ship": "bdd-foundation-ship/bdd-foundation-ship.yaml",
     "bdd-sprint-ship": "bdd-sprint-ship/bdd-sprint-ship.yaml",
-    "bdd-validate": "bdd-validate/bdd-validate.yaml"
+    "bdd-validate": "bdd-validate/bdd-validate.yaml",
+    "bdd-mutate": "bdd-mutate/bdd-mutate.yaml"
   }
 }

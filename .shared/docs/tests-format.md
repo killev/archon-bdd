@@ -132,7 +132,7 @@ A change of the requirements after the code started has a line `requirements: <w
   requirements-format.md says, and its test then follows the example: a test is never
   loosened below its example to pass there); `tests.py red` (every new or changed
   test fails on a check against the app as it is now). On a product with a foundation (its
-  `app.yaml` version 2, or `docs/foundation.json`) that is the **working foundation**: the
+  `app.yaml` version 2, or `docs/pack/foundation.json`) that is the **working foundation**: the
   gates start the real app (every service), reset its data and stop it after, and a start, a
   reset (the seed) or a stop that fails fails the gate; there is never a blank page. Only an
   older product whose app is not there yet meets a blank page at every address. A test counts
