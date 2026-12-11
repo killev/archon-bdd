@@ -71,7 +71,7 @@ Architectures written before these six lenses may hold other areas (`operations.
 
 ```yaml
 lint:
-  config: [<the linter's configuration file>]   # frozen with the quality files
+  config: [<the linter's and the formatter's configuration files>]   # frozen with the quality files
   command: "<runs the linter>"      # exits 0 when clean; run from the repository root
   install: "<installs it>"          # optional: what the command needs installed first
 ```

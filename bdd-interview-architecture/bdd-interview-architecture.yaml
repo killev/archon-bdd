@@ -733,7 +733,8 @@ nodes:
             4. `code.yaml` names the language's linter (its `lint` block): write the
                configuration files it names, at the paths it names; their ignores list the
                files the pack writes (`docs/`, `.alint.yml`, `tests/changes.md`,
-               `tests/mutations.md`), as standard C1 says. `tests.yaml` holds the environment,
+               `tests/mutations.md`) and the configuration files themselves (every path of
+               `lint.config`), as standard C1 says. `tests.yaml` holds the environment,
                the budget and the costs, and, when a decision has the tests write a store
                directly, `state`: every table that setup writes and each column it writes
                there. Where the decisions leave a name open, name it by the framework's

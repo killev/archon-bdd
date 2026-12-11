@@ -120,10 +120,10 @@ def single_problem(value):
 def lint_block(doc, p, form_only):
     lint = doc.get("lint")
     if not isinstance(lint, dict):
-        return p("no `lint` block: the linter's configuration files (config) and command (command)")
+        return p("no `lint` block: the linter's and the formatter's configuration files (config) and command (command)")
     files = lint.get("config")
     if not isinstance(files, list) or not files or not all(text(f) for f in files):
-        p("lint.config must be a list of the linter's configuration files, paths from the repository root")
+        p("lint.config must be a list of the linter's and the formatter's configuration files, paths from the repository root")
         files = []
     for f in files:
         f = str(f)

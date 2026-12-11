@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **The lint configuration is out of its own formatter's reach (rc.21).** Standard C1 and the
+  architecture writer's step 4 list the linter's and the formatter's configuration files in the
+  ignore files too: they are frozen with the architecture, written without running the formatter,
+  and a foundation (snf-site-5 on rc.20) stopped because its frozen `eslint.config.mjs` failed
+  `prettier --check` with no allowed way to fix it.
 - **The product deploys itself (rc.20).** How to commit is the pack's; how to deploy is the
   product's. `app.yaml`'s `deploy` block names three commands the foundation writes and seals
   (`provision`, `deploy`, `promote`, each a script under `ops/`), the names of the credential's
