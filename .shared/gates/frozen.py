@@ -17,9 +17,9 @@ the way) is refused, never hashed as its target or its text. A named file that i
 refused too, unless it is named after --allow, or is unsealed (below).
 
 The unsealed set: what a foundation writes after its architecture and before its seal (the
-bdd-foundation-ship step `seal`): the files app.yaml names but the lint configuration (the
-Compose file, the lifecycle and deploy scripts and what they source, the helpers, the deploy
-files). `record --unsealed` leaves them out of the record (the architecture's commit);
+bdd-foundation-ship step `seal`): the lint configuration files code.yaml names (the architecture
+names them and writes none) and the files app.yaml names (the Compose file, the lifecycle and
+deploy scripts and what they source, the helpers, the deploy files). `record --unsealed` leaves them out of the record (the architecture's commit);
 `check --unsealed` lets one that the record does not hold be added or changed, and holds every
 recorded one as it was. `check --committed` also requires docs/pack/frozen.json to be the one
 committed at HEAD (validate.sh foundation: the author's own uncommitted record counts for nothing). After the seal (a plain `record`) every one is recorded, so `check
@@ -132,10 +132,9 @@ def deploy_paths(root="."):
 
 
 def unsealed(root="."):
-    """What a foundation writes between its architecture and its seal: every file app.yaml names
-    but the lint configuration."""
-    lint = {clean(p) for p in lint_config(root)}
-    out = [clean(p) for p in [*app_paths(root), *deploy_paths(root)] if clean(p) not in lint]
+    """What a foundation writes between its architecture and its seal: the lint configuration
+    code.yaml names and every file app.yaml names."""
+    out = [clean(p) for p in [*lint_config(root), *app_paths(root), *deploy_paths(root)]]
     return list(dict.fromkeys(out))
 
 

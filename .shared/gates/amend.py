@@ -132,7 +132,7 @@ def gates(kind, stage="deliver"):
     if stage == "tests":
         cmds = [["bash", os.path.join(GATES, "validate.sh"), "requirements"]]
     elif kind == "foundation":
-        cmds = [[sys.executable, "-B", os.path.join(GATES, "architecture.py")],
+        cmds = [[sys.executable, "-B", os.path.join(GATES, "architecture.py"), "--form-only"],
                 [sys.executable, "-B", os.path.join(GATES, "launch.py"), "form", "--kind", "foundation"]]
     else:
         cmds = [["bash", os.path.join(GATES, "validate.sh"), "requirements"],

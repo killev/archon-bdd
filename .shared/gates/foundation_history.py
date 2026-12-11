@@ -12,8 +12,9 @@
       A foundation may write under tests/ (the tests' setup and the placeholder page's one test);
       those files are implementation, so they come after the architecture commit.
       Implementation: every path but docs/, .alint.yml, the lint configuration files
-      docs/architecture/code.yaml names (the architecture writes them), *.md, .gitignore, .archon/
-      and tests/changes.md.
+      docs/architecture/code.yaml names, *.md, .gitignore, .archon/ and tests/changes.md. The
+      foundation's delivery writes the lint configuration since rc.22 (in "code: round 1" or
+      later); an older foundation's architecture commit holds it: both histories pass.
   foundation_history.py features [--base <ref>]
       A coding sprint keeps every feature the base had: the features docs/pack/frozen.json
       records here are not fewer than the base's record holds, and none of the base's is missing.
@@ -76,8 +77,9 @@ def is_feature(path):
 
 
 def implementation(path, lint=frozenset()):
-    """Implementation: what is not the architecture (docs/, .alint.yml, the lint configuration
-    the architecture writes with it), nor tests/changes.md, *.md, .gitignore or .archon/."""
+    """Implementation: what is not the architecture (docs/, .alint.yml), nor the lint configuration
+    (written with the architecture before rc.22, by the delivery since), tests/changes.md, *.md,
+    .gitignore or .archon/."""
     if path.startswith("docs/") or path in (".alint.yml", ".gitignore", "tests/changes.md") or path in lint:
         return False
     if path.startswith(".archon/") or path.endswith(".md"):

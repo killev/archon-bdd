@@ -3,7 +3,8 @@ description: |
   The bdd package's build of the foundation sprint, a product's first, with no feature: the
   running skeleton every feature is built on (every service the architecture names in Docker, a
   standard framework install with one placeholder page and its test, the lifecycle scripts, the
-  deploy scripts and files), from the sprint order its requirements workflow published (C4).
+  deploy scripts and files, the lint configuration), from the sprint order its requirements
+  workflow published (C4).
 
   The same steps as bdd-sprint-ship, each either doing its job or saying "none" (design,
   section 4): take the order (whole, a foundation, this sprint's own, on a base whose order files
@@ -11,9 +12,9 @@ description: |
   base check: none (a foundation has no base) → tests: none (a foundation has no examples) →
   bdd-deliver (the rounds of write, check, review, ask; each round's validation runs the deploy
   scripts the delivery wrote, when the architecture names a deploy target) → seal (the lifecycle
-  and deploy scripts and the deploy files, which this sprint wrote, frozen) → the snapshot (the
-  test environment serves the sealed head) → merge. Ends `merged`; a run-ended binding starts
-  bdd-split on the product.
+  and deploy scripts, the deploy files and the lint configuration, which this sprint wrote,
+  frozen) → the snapshot (the test environment serves the sealed head) → merge. Ends `merged`; a
+  run-ended binding starts bdd-split on the product.
 
   Use when: bdd-foundation-requirements ends `ready` on the sprint (a run-ended binding on the
   sprint item).
@@ -152,19 +153,20 @@ nodes:
       since: "$tests.output.head"
       mutate: "$take.output.mutate"
 
-  # 7. The seal: from here the lifecycle and deploy scripts and the deploy files are frozen like the
-  #    architecture (a later change needs its `requirements:` line in tests/changes.md).
+  # 7. The seal: from here the lifecycle and deploy scripts, the deploy files and the lint
+  #    configuration are frozen like the architecture (a later change needs its `requirements:`
+  #    line in tests/changes.md).
   - id: seal
     depends_on: [take, deliver]
-    display: { label: "Seal the deploy files" }
+    display: { label: "Seal the deploy and lint files" }
     bash: |
       exec 3>&1 1>&2
       set -euo pipefail
       repo=$take.output.repo
       python3 "$PACK_DIR/.shared/gates/frozen.py" record >&2
       python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" commit \
-        -m "seal: the foundation's deploy files" -m "The lifecycle and deploy scripts and the deploy files frozen in docs/pack/frozen.json." -- docs/pack/frozen.json >&2
-      echo '{"sealed": true, "why": "the lifecycle and deploy scripts and the deploy files this sprint wrote"}' >&3
+        -m "seal: the foundation's deploy and lint files" -m "The lifecycle and deploy scripts, the deploy files and the lint configuration frozen in docs/pack/frozen.json." -- docs/pack/frozen.json >&2
+      echo '{"sealed": true, "why": "the lifecycle and deploy scripts, the deploy files and the lint configuration this sprint wrote"}' >&3
     output_format:
       type: object
       properties:

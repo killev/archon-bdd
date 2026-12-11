@@ -33,10 +33,11 @@ gates and judged by no one again.
   order.py unseals
       JSON list: the paths docs/order.yaml lists as `unseal` (the ship seals them again).
 
-A sealed file (the lifecycle scripts, the Compose file, the deploy files: `frozen.py unsealed`)
-that this sprint's data needs changed is named in docs/architecture/interview/unseal.yaml by the
-architecture interview, with the decision that needs it; the order lists it under `files` as
-`{path, unseal: <decision id>}`, with no hash: the ship lets that one file change.
+A sealed file (the lifecycle scripts, the Compose file, the deploy files, the lint configuration:
+`frozen.py unsealed`) that this sprint's data or one of its decisions needs changed is named in
+docs/architecture/interview/unseal.yaml by the architecture interview, with the decision that
+needs it; the order lists it under `files` as `{path, unseal: <decision id>}`, with no hash: the
+ship lets that one file change.
 
 Usage: run from the repository root.
 """

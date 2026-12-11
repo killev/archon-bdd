@@ -86,13 +86,6 @@ def feature_files(product, feature):
             if p.startswith(f"docs/requirements/{feature}.") or p.startswith(f"docs/requirements/{feature}.design/")]
 
 
-def lint_files(product):
-    path = os.path.join(product, "docs/architecture/code.yaml")
-    if not os.path.isfile(path):
-        return []
-    return list(((load_yaml(path) or {}).get("lint") or {}).get("config") or [])
-
-
 def choose(product):
     if os.path.lexists(OLD_FOUNDATION) and not os.path.lexists(FOUNDATION):
         print("this product's records are where rc.17 kept them; move them to docs/pack/ (CHANGELOG, rc.18)", file=sys.stderr)
