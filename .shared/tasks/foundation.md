@@ -59,8 +59,8 @@ Fixed by the pack, the same for every product (the format file says it in full):
   in `$BDD_STATE_DIR`: the provider's id of each thing, written when it is created. A wanted name
   that exists and is not in the record is someone else's: the script names it and exits 2. The
   pack refuses the words `delete`, `remove`, `destroy`, `purge`, `prune` and `rm` in these
-  scripts and what they source; they need no cleanup, since they run in a copy the pack throws
-  away.
+  scripts and what they source, in any letter case, inside a longer word and in a comment too;
+  they need no cleanup, since they run in a copy the pack throws away.
 
 Not part of this task:
 
@@ -86,6 +86,5 @@ stopped) and, when `app.yaml` has `deploy`, the rehearsal: the pack runs the dep
 round's files and checks the deployment. Its output is the proof of those scripts; the reviewer
 reads the scripts and that output, and runs none of them. A line of a deploy script that deletes,
 or that creates over, changes, deploys to or promotes anything the script's record does not hold,
-is a finding: it is shown by quoting the line. The pack runs it and gives its output to the
-writer and the reviewer. Neither of them deploys or repeats the
-rehearsal.
+is a finding: it is shown by quoting the line. The pack runs the validation and gives its output
+to the writer and the reviewer. Neither of them deploys or repeats the rehearsal.

@@ -177,7 +177,7 @@ reference:                       # optional, as in version 1
 
   | Command | Given (besides the credential's variables and `$BDD_STATE_DIR`) | Must do | Last line of stdout |
   |---|---|---|---|
-  | `provision` | `$BDD_SEED_KEY`, when `deploy.seed` is there | Make everything the deployment needs exist: created only when missing, found again by its name. Store `$BDD_SEED_KEY` as the deployment's variable of that name. The addresses answer anyone (no sign-in in front: the pack's checks send no credential). | the permanent address |
+  | `provision` | `$BDD_SEED_KEY`, when `deploy.seed` is there | Make everything the deployment needs exist: created only when missing, found again by its id in the script's record (below), never by its name alone. Store `$BDD_SEED_KEY` as the deployment's variable of that name. The addresses answer anyone (no sign-in in front: the pack's checks send no credential). | the permanent address |
   | `deploy` | `$BDD_REVISION` | Deploy the files of the current folder, built on the provider, as a deployment with an address of its own that answers `app.revision` with `$BDD_REVISION`. Leave the permanent address where it points. | that deployment's address |
   | `promote` | `$BDD_DEPLOYMENT` (the address `deploy` printed) | Point the permanent address at that deployment. | the permanent address |
 
@@ -267,8 +267,11 @@ Everything a writer needs from the gates is here; their source is not to be read
   own `stop` nothing of it is left. It builds from the files a commit would hold: nothing
   ignored (installed modules, a runner's output) is in the build. With a `deploy` block, every
   round's validation also rehearses: the pack runs `provision` and `deploy` on the round's files
-  and checks the deployment (in a foundation, `promote` too). No agent runs them. Every command runs
-  as the next item says.
+  and checks the deployment (in a foundation, `promote` too). No agent runs them. The pack refuses
+  the words `delete`, `remove`, `destroy`, `purge`, `prune` and `rm` in the deploy scripts and in
+  what they source, in any letter case, inside a longer word and in a comment too (`launch.py
+  deploy-words`): they need no cleanup, since they run in a copy the pack throws away. Every
+  command runs as the next item says.
 - **`app.yaml`.** A command is a list of words (`[bash, scripts/start.sh]`); an older plain
   string is accepted when it is a plain command line (words, quotes, `$PORT`, `$NAME`, `&&`
   between commands), and anything else (`;`, a pipe, a redirect, another variable, `$(…)`)

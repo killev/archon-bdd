@@ -661,7 +661,7 @@ nodes:
             $LOOP_PREV.review.output
 
             The bdd pack sits at $PACK_DIR in this run only: in any file you write, name a file of the pack as `bdd pack: .shared/<path>`, never by that path. Read only this checkout's `docs/`, the pack's `$PACK_DIR/.shared/docs/`, the files you write, and
-            files the brief or the architect names. Never read the source of
+            files the brief or the architect names (a context7 lookup apart). Never read the source of
             `$PACK_DIR/.shared/gates/`: run a gate and read what it prints, and
             `$PACK_DIR/.shared/docs/architecture-format.md` says what the gates do with each file and
             which alint rule kinds there are. Never install or run anything but the gates,
