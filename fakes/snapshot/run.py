@@ -920,9 +920,10 @@ def chk(cond, what, why):
     check(cond, what, str(why)[-1500:])
 
 
-def rehearse(name, mode="all", extra_env=None):
-    """snapshot.py rehearse on the working tree, the base the sprint's (H9); its JSON."""
-    rc_ = snap(S, f"run-r-{name}", 19, "rehearse", "--base", H9, "--mode", mode, extra_env=extra_env)
+def rehearse(name, mode="all", extra_env=None, unsealed=()):
+    """snapshot.py rehearse on the working tree, with the order's unsealed paths; its JSON."""
+    rc_ = snap(S, f"run-r-{name}", 19, "rehearse", "--mode", mode, "--unsealed", json.dumps(list(unsealed)),
+               extra_env=extra_env)
     try:
         return rc_, jload(f"{W}/run-r-{name}-rehearse.json")
     except (OSError, ValueError):
@@ -946,15 +947,15 @@ chk(rc == 0 and doc.get("verdict") == "pass" and aliased("shop") == deployments_
       and serves(f"http://127.0.0.1:{PORT}/a/shop", CAND),
       "a foundation's rehearsal also promotes: the permanent address answers the candidate and passes the probes", doc)
 fault(S, {"provision": {"exit": 1}})
-rc, doc = rehearse("sealed")
-chk(rc == 1 and doc.get("verdict") == "stop" and doc.get("class") == "script" and "sealed and not unsealed" in doc.get("reason", ""),
-      "a failing provision that is the base's, byte for byte: stop (no writer of this sprint may change it)", doc)
-with open(f"{S}/ops/deploy/provision.sh", "a") as fh:
-    fh.write("# changed this round\n")
-rc, doc = rehearse("unsealed")
+rc, doc = rehearse("sealed", unsealed=["ops/reset.sh"])
+chk(rc == 1 and doc.get("verdict") == "stop" and doc.get("class") == "script"
+    and "is sealed and this sprint's order does not unseal it" in doc.get("reason", ""),
+    "a feature sprint's failing provision its order does not unseal: stop (no writer of this sprint may change it)", doc)
+rc, doc = rehearse("unsealed", unsealed=["ops/deploy/provision.sh"])
 chk(rc == 1 and doc.get("verdict") == "repair" and doc.get("class") == "script" and "provision exited 1" in doc.get("reason", ""),
-      "a failing provision this round changed: repair (class script)", doc)
-git("-C", S, "checkout", "-q", "--", "ops/deploy/provision.sh")
+    "a failing provision the order unseals, unchanged: repair (class script), decided by the order, not by the bytes", doc)
+rc, doc = rehearse("fsealed", mode="foundation")
+chk(rc == 1 and doc.get("verdict") == "repair", "a foundation's failing provision: repair (the foundation writes it)", doc)
 for name, flt, verdict, cls, words in (
         ("exit1", {"deploy": {"exit": 1, "log_lines": 300}}, "repair", "script", "build line 00299"),
         ("exit2", {"deploy": {"exit": 2}}, "stop", "provider", "nothing in the files can mend it"),
@@ -962,10 +963,11 @@ for name, flt, verdict, cls, words in (
         ("slow", {"deploy": {"sleeps": True}}, "repair", "script", "ran past its 8 s and was stopped"),
         ("moves", {"deploy": {"moves_address": True}}, "repair", "script", "moved the permanent address"),
         ("wrong", {"deploy": {"revision": "wrong"}}, "repair", "revision", "answers 200"),
-        ("promote", {"promote": {"exit": 1}}, "stop", "script", "deploy.promote is the base's, sealed")):
+        ("promote", {"promote": {"exit": 1}}, "repair", "script", "deploy.promote exited 1"),
+        ("noswitch", {"promote": {"noop": True}}, "repair", "promote", "after promote the permanent address")):
     fault(S, flt)
     before = aliased("shop")
-    rc, doc = rehearse(name, mode="foundation" if name in ("promote", "moves") else "all")
+    rc, doc = rehearse(name, mode="foundation" if name in ("promote", "noswitch", "moves") else "all")
     chk(rc == 1, f"rehearse {name}: exit 1, as for every verdict but pass", (rc, doc))
     chk(doc.get("verdict") == verdict and doc.get("class") == cls and words in doc.get("reason", ""),
           f"rehearse {name}: {verdict} (class {cls}), the reason says why", doc)
@@ -985,6 +987,15 @@ ok = doc.get("verdict") == "repair" and "the token is [redacted]" in reason and 
     and not any(v in json.dumps(doc) for v in values)
 print("ok   what a script prints is redacted before the writer sees it: every value of the credential file" if ok else f"FAIL leak {doc}")
 ''', f"{W}/run-r-leak-rehearse.json", CRED)
+write(f"{S}/ops/deploy/deploy.sh", '#!/usr/bin/env bash\necho "https://x.example.app/$FAKE_TOKEN"\n')
+rc, doc = rehearse("tokenurl")
+chk(rc == 1 and doc.get("verdict") == "repair" and doc.get("class") == "script"
+    and "an address that holds a value of the credential file" in doc.get("reason", ""),
+    "an address that holds the token: class script, never recorded or returned", doc)
+write(f"{S}/ops/deploy/deploy.sh", '#!/usr/bin/env bash\necho "https://x.example.app:99999999/"\n')
+rc, doc = rehearse("badport")
+chk(rc == 1 and doc.get("verdict") == "repair" and doc.get("class") == "script" and "is no address" in doc.get("reason", ""),
+    "an address that does not parse (a bad port): class script, not a refusal", doc)
 git("-C", S, "checkout", "-q", "--", "ops/deploy/deploy.sh")
 write(f"{CR}/nostate.env", read(CRED).replace("FAKE_STATE=", "FAKE_OTHER="))
 rc, doc = rehearse("nostate", extra_env={"BDD_DEPLOY_ENV": f"{CR}/nostate.env"})

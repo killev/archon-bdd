@@ -30,7 +30,7 @@ The product deploys itself: the pack runs its `deploy.provision`, `deploy.deploy
                                                  permanent address answers HEAD
   snapshot.py shown     --repo R --pr N          (the merge) the evidence recorded, or null
   snapshot.py release   --repo R --pr N          (the merge) the reservation released
-  snapshot.py rehearse  --repo R --pr N --base B [--mode foundation|all]
+  snapshot.py rehearse  --repo R --pr N [--mode foundation|all] [--unsealed '<JSON list>']
                                                  (a delivery round's validation, author_check.py) the
                                                  working tree as a candidate commit: `provision`,
                                                  `deploy`, the permanent address left where it
@@ -194,11 +194,15 @@ def _remote_checks(repo, sha, key, tree, doc):
     deploy = _deploy_of(doc)
     path = doc["app"]["revision"]
     permanent = _permanent(repo)
+    # What the permanent address served before the deploy is recorded first; after it, any other
+    # answer, or none, is the address moved.
     before = product.answers(permanent, path)
     url = _deployed(repo, key, sha, tree, deploy, path)
-    if before != sha and product.answers(permanent, path) == sha:
-        raise product.Failed("script", f"deploy.deploy moved the permanent address {permanent} to the new deployment: "
-                                       "it must leave it where it points (promote moves it)", command="deploy", url=url)
+    after = product.answers(permanent, path)
+    if after != before:
+        raise product.Failed("script", f"deploy.deploy moved the permanent address {permanent}: it answered "
+                                       f"{before or 'nothing'} before the deploy and {after or 'nothing'} after; deploy "
+                                       "must leave it where it points (promote moves it)", command="deploy", url=url)
     product.revision(url, sha, path)
     loaded = None
     if deploy.get("seed"):
@@ -222,31 +226,24 @@ def _promoted(repo, tree, deploy, url, sha, path, permanent):
             return
         if time.monotonic() >= deadline:
             raise product.Failed("promote", f"after promote the permanent address {permanent} answers {status} "
-                                            f"{body.strip()[:60]!r}, not {sha}")
+                                            f"{body.strip()[:60]!r}, not {sha}", command="promote")
         time.sleep(poll)
 
 
-def _sealed(tree, base, deploy, name):
-    """True when deploy.<name>'s script and every file it sources are byte for byte the base's: a
-    sealed script this sprint did not unseal, which no writer of this sprint may change."""
-    if not base or name not in ("provision", "promote"):
+def _sealed(tree, deploy, name, mode, unsealed):
+    """True when deploy.<name> (`provision` or `promote`) is sealed for this round: a feature
+    sprint's (`mode` all) script none of whose files (itself and what it sources) the order
+    unseals. Such a script no writer of this sprint may change. A foundation writes its own."""
+    if mode != "all" or name not in ("provision", "promote"):
         return False
     try:
         script = appform._script(run.as_argvs(deploy[name])[0])
         if not script:
             return False
-        files = run.sourced(os.path.join(tree, script), tree, tree)
+        files = [os.path.normpath(rel).replace(os.sep, "/") for rel, _, _ in run.sourced(os.path.join(tree, script), tree, tree)]
     except (run.Refused, KeyError, IndexError):
         return False
-    for rel, _, _ in files:
-        p = subprocess.run(["git", *SAFE_GIT, "show", f"{base}:{rel}"], capture_output=True, timeout=60)
-        try:
-            here = open(os.path.join(tree, rel), "rb").read()
-        except OSError:
-            return False
-        if p.returncode or p.stdout != here:
-            return False
-    return True
+    return not (set(files) & unsealed)
 
 
 # ------------------------------------------------------------------- steps
@@ -303,7 +300,7 @@ def provision(repo, pr):
     try:
         doc = app_doc()
         deploy = _deploy_of(doc)
-        with product.Exported(h) as tree:
+        with product.deploy_lock(repo), product.Exported(h) as tree:
             url = _provision(repo, tree, deploy)
     except (product.Failed, product.Refused, state.Refused) as e:
         cls = getattr(e, "cls", "refused")
@@ -355,7 +352,7 @@ def remote(repo, pr):
         return {"verdict": "pass" if a["status"] == "pass" else "stop", "attempt": a["n"], "class": a.get("cls", ""),
                 "reason": a.get("reason", ""), "url": a.get("url", ""), "max": MAX}
     try:
-        with product.Exported(h) as tree:
+        with product.deploy_lock(repo), product.Exported(h) as tree:
             url, loaded = _remote_checks(repo, h, f"snapshot:{key_of(pr)}:{a['n']}:{h}", tree, app_doc())
     except product.Failed as e:
         reason = redacted(repo, str(e))
@@ -396,7 +393,7 @@ def cutover(repo, pr):
         # Where the address points is read first: a cutover run again (a resume after a late
         # address) finds it already moved and makes no second switch (stage 3b, run 221de7a7).
         if product.answers(permanent, path) != h:
-            with product.Exported(h) as tree:
+            with product.deploy_lock(repo), product.Exported(h) as tree:
                 _promoted(repo, tree, deploy, a["url"], h, path, permanent)
     except (product.Failed, product.Refused, state.Refused) as e:
         try:
@@ -412,7 +409,7 @@ def cutover(repo, pr):
     for p in deploy.get("probes") or []:
         why = projects.probe_problem(permanent, p)
         if why:
-            reason = f"the permanent address serves {h[:12]} but fails its probe: {why}"
+            reason = redacted(repo, f"the permanent address serves {h[:12]} but fails its probe: {why}")
             update_attempt(repo, pr, a["n"], cls="probe", reason=reason, aliased=True)
             raise Stop(reason)
     with state.locked(repo):
@@ -507,17 +504,19 @@ def recheck(repo, pr, base):
     doc = app_doc()
     status, body = projects.get(ev["remote"]["url"] + doc["app"]["revision"], timeout=30)
     if status != 200 or body.strip() != h:
-        return 1, {"ok": False, "reason": f"the permanent address answers {status} {body.strip()[:60]!r}, not {h[:12]}"}
+        return 1, {"ok": False, "reason": redacted(repo, f"the permanent address answers {status} {body.strip()[:60]!r}, "
+                                                          f"not {h[:12]}")}
     return 0, {"ok": True, "deploy": True, "remote": ev["remote"]["url"]}
 
 
-def rehearse(repo, pr, base=None, mode="all"):
+def rehearse(repo, pr, mode="all", unsealed=()):
     """The working tree (tracked and untracked, not ignored files) as a commit object of its own,
     never moving HEAD or the index; in a copy of it, the product's `provision` and `deploy`, the
     permanent address left where it pointed, revision, seed, content; in a foundation (`mode`
     foundation) also `promote`, then the permanent address answers the candidate and passes the
     probes. Same tree, same candidate: deployed once. A failure of a sealed `provision` or
-    `promote` the base already held byte for byte is a stop: no writer of this sprint may change it."""
+    `promote` (a feature sprint's, none of its files in `unsealed`, the order's unsealed paths) is
+    a stop: no writer of this sprint may change it. The product's deploy lock is held throughout."""
     doc = app_doc()
     if not deploy_target(doc):
         return 0, {"verdict": "pass", "skipped": True, "reason": "no deploy target", "candidate": ""}
@@ -537,7 +536,7 @@ def rehearse(repo, pr, base=None, mode="all"):
             os.unlink(index)
     deploy, url, loaded = None, "", None
     try:
-        with product.Exported(cand) as tree:
+        with product.deploy_lock(repo), product.Exported(cand) as tree:
             try:
                 deploy = _deploy_of(doc)
                 _provision(repo, tree, deploy)
@@ -552,10 +551,11 @@ def rehearse(repo, pr, base=None, mode="all"):
             except product.Failed as e:
                 reason = redacted(repo, str(e), 12000)
                 stop = e.cls not in product.REPAIRABLE
-                if not stop and e.cls == "script" and deploy and _sealed(tree, base, deploy, e.extra.get("command")):
+                if not stop and e.cls in ("script", "promote") and deploy \
+                        and _sealed(tree, deploy, e.extra.get("command"), mode, set(unsealed)):
                     stop = True
-                    reason += (f"\ndeploy.{e.extra.get('command')} is the base's, sealed and not unsealed by this sprint's "
-                               "order: no writer of this sprint may change it.")
+                    reason += (f"\ndeploy.{e.extra.get('command')} is sealed and this sprint's order does not unseal it: "
+                               "no writer of this sprint may change it.")
                 return 1, {"verdict": "stop" if stop else "repair", "class": e.cls, "reason": reason, "candidate": cand}
     except (product.Refused, state.Refused) as e:
         return 1, {"verdict": "stop", "class": "refused", "reason": redacted(repo, f"refused: {e}"), "candidate": cand}
@@ -609,7 +609,11 @@ def main(argv):
         elif op == "rehearse":
             if opts.get("mode", "all") not in ("foundation", "all"):
                 raise state.Refused("rehearse --mode foundation|all")
-            code, res = rehearse(repo, pr, opts.get("base"), opts.get("mode", "all"))
+            unsealed = json.loads(opts.get("unsealed", "[]"))
+            if not isinstance(unsealed, list) or not all(isinstance(x, str) for x in unsealed):
+                raise state.Refused("rehearse --unsealed <a JSON list of the order's unsealed paths>")
+            code, res = rehearse(repo, pr, opts.get("mode", "all"),
+                                 {os.path.normpath(x).replace(os.sep, "/") for x in unsealed})
         else:
             raise state.Refused(f"no step {op}")
     except Stop as e:

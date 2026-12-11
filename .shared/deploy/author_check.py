@@ -19,8 +19,8 @@ Prints one JSON document {verdict: pass|repair|stop, stage, class, reason, gates
 --out): `repair` when the writer can fix it next round (a gate; a deploy script that exits other
 than 0 or 2, runs past its deadline or prints no address; a revision, a seed, a probe, a promote
 the permanent address does not follow), `stop` when no writer can (a missing credential, a
-script's exit 2, the pack's own request unanswered, a sealed provision or promote of the base
-this sprint did not unseal), and then exits 1. The reason is redacted and cut to its end (up to
+script's exit 2, the pack's own request unanswered, a feature sprint's sealed provision or
+promote its order does not unseal), and then exits 1. The reason is redacted and cut to its end (up to
 12000 characters: the end of what the script printed).
 """
 import json
@@ -60,7 +60,8 @@ def main(argv):
                "reason": reason, "gates": text}
     else:
         r = subprocess.run([sys.executable, os.path.join(HERE, "snapshot.py"), "rehearse", "--repo", opts["repo"],
-                            "--pr", opts["pr"], "--base", opts["base"], "--mode", opts["mode"]], capture_output=True, text=True)
+                            "--pr", opts["pr"], "--mode", opts["mode"], "--unsealed", json.dumps(allow[1::2])],
+                           capture_output=True, text=True)
         try:
             doc = json.loads(r.stdout.strip() or "{}")
         except ValueError:

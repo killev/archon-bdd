@@ -145,6 +145,8 @@ found("deploy-credential-value", f"{V2}\n{DEPLOY}".replace("credentials: [HOST_T
       "deploy.credentials must be a list of variable names")
 found("deploy-credential-pack-name", f"{V2}\n{DEPLOY}".replace("credentials: [HOST_TOKEN, HOST_TEAM]", "credentials: [BDD_SEED_KEY]"),
       "deploy.credentials names BDD_SEED_KEY, which the pack sets itself")
+found("deploy-credential-placeholder", f"{V2}\n{DEPLOY}".replace("credentials: [HOST_TOKEN, HOST_TEAM]", "credentials: [HOST_TOKEN, PORT]"),
+      "deploy.credentials names PORT, which the pack sets itself")
 found("deploy-no-probes", f"{V2}\n{until(DEPLOY, '  probes:')}", "deploy.probes must list at least one")
 found("version-3", V2.replace("version: 2", "version: 3"), "version must be 1 or 2")
 
@@ -658,6 +660,9 @@ for word, line in (("delete", "curl -X DELETE https://api.example.app/x"), ("rem
 write(f"{DP}/ops/deploy/promote.sh", CLEAN + "echo transform terminal formal\n")
 r = words()
 ok("deploy-words: rm inside another word passes") if r.rc == 0 else fail(f"rm inside a word: {r.out}")
+write(f"{DP}/ops/deploy/promote.sh", CLEAN + "docker run --rm -v x:/y img; compose up --remove-orphans -d\n")
+r = words()
+ok("deploy-words: a word as part of a command-line flag (--rm, --remove-orphans) passes") if r.rc == 0 else fail(f"flags: {r.out}")
 write(f"{DP}/ops/deploy/promote.sh", CLEAN)
 write(f"{DP}/ops/deploy/lib.sh", "RECORD=1\nunset RECORD; rm -rf \"$BDD_STATE_DIR/x\"\n")
 r = words()

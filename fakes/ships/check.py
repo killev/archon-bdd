@@ -417,7 +417,7 @@ app_before = open(os.path.join(U, "docs/architecture/app.yaml")).read()
 write(U, "docs/architecture/app.yaml", app_before + "deploy:\n  deploy: [bash, ops/deploy/deploy.sh]\n  files: [host.json]\n")
 rc, logged = standin_check("--base", shipbase, "--repo", "github.com/acme/unseal", "--pr", "5")
 check(rc == 0 and logged.splitlines() == [f"validate.sh all --base {shipbase} --allow ops/reset.sh",
-                                          f"snapshot.py rehearse --repo github.com/acme/unseal --pr 5 --base {shipbase} --mode all"],
+                                          'snapshot.py rehearse --repo github.com/acme/unseal --pr 5 --mode all --unsealed ["ops/reset.sh"]'],
       "a feature sprint with a deploy target: its validation, then the rehearsal of the ship's pull request", (rc, logged))
 write(U, "docs/architecture/app.yaml", app_before)
 for name in ("bdd-foundation-ship", "bdd-sprint-ship"):

@@ -521,7 +521,7 @@ check(res.get("verdict") == "repair" and calls == [f"validate.sh all --base {bas
 log = "deploy.deploy exited 1\n" + "".join(f"build line {i:05d}\n" for i in range(700)) + "Error: Module not found: Can't resolve './x'"
 res, text, calls = standin(0, {"verdict": "repair", "class": "script", "reason": log})
 check(res.get("verdict") == "repair"
-      and calls[-1] == f"snapshot.py rehearse --repo github.com/acme/counter --pr 7 --base {base} --mode all"
+      and calls[-1] == 'snapshot.py rehearse --repo github.com/acme/counter --pr 7 --mode all --unsealed ["ops/reset.sh"]'
       and calls[0] == f"validate.sh all --base {base} --allow ops/reset.sh",
       "its gates passing: the rehearsal on the test environment runs, of this pull request", (res, calls))
 check(log in text and "== rehearsal (rehearsal): repair script" in text and len(res.get("reason", "")) <= 1500,
