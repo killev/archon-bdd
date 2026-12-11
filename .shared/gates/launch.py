@@ -44,8 +44,8 @@ commit it should.
   launch.py deploy-words [--if-unsealed <path>...]
       The word gate of the deploy scripts: the scripts app.yaml's `deploy.provision`, `deploy` and
       `promote` run, and every file they source, hold none of the words delete, remove, destroy,
-      purge, prune, nor rm as a word, in any letter case, comments included, but as part of a
-      command-line flag (right after a `-`: `--rm`, `--remove-orphans`) (the hard rule of
+      purge, prune, nor rm as a word, in any letter case, comments included; the flags `--rm`
+      and `--remove-orphans` are not refused (the hard rule of
       architecture-format.md's `deploy`: the scripts delete nothing). Each line found is named.
       Without a deploy block it passes. With --if-unsealed (the full validation, the order's
       unsealed paths after it) it checks only when one of those paths is a deploy script or a
@@ -77,8 +77,9 @@ from projects import StackError  # noqa: E402
 APP_YAML = appform.APP_YAML
 FOUNDATION_JSON = "docs/pack/foundation.json"
 # The word gate of the deploy scripts (deploy-words): any of these, anywhere, and rm as a word;
-# never as part of a command-line flag (`--rm`, `--remove-orphans`): not right after a `-`.
-DEPLOY_WORDS = re.compile(r"(?<!-)(delete|remove|destroy|purge|prune)|(?<![A-Za-z0-9_-])(rm)(?![A-Za-z0-9_])", re.I)
+# the flags `--rm` and `--remove-orphans` alone are not refused (taken out of a line before it is read).
+DEPLOY_WORDS = re.compile(r"(delete|remove|destroy|purge|prune)|(?<![A-Za-z0-9_])(rm)(?![A-Za-z0-9_])", re.I)
+EXEMPT_FLAGS = re.compile(r"(?<![A-Za-z0-9_-])--(?:rm|remove-orphans)(?![A-Za-z0-9_-])")
 SETTINGS = yaml.safe_load(open(os.path.join(HERE, "settings.yaml")))
 LAUNCH = SETTINGS.get("launch") or {}
 BUILD_S = int(LAUNCH.get("build_seconds", 1800))
@@ -491,7 +492,7 @@ def deploy_words(args):
     found = []
     for f in files:
         for n, line in enumerate(open(f, encoding="utf-8", errors="replace"), 1):
-            for m in DEPLOY_WORDS.finditer(line):
+            for m in DEPLOY_WORDS.finditer(EXEMPT_FLAGS.sub(" ", line)):
                 found.append(f"{f}:{n}: {m.group(0)!r} in: {line.strip()[:160]}")
     for line in refused + found:
         print(f"FAIL {line}")

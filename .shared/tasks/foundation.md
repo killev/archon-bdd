@@ -60,7 +60,7 @@ Fixed by the pack, the same for every product (the format file says it in full):
   that exists and is not in the record is someone else's: the script names it and exits 2. The
   pack refuses the words `delete`, `remove`, `destroy`, `purge`, `prune` and `rm` in these
   scripts and what they source, in any letter case, inside a longer word and in a comment too
-  (not as part of a command-line flag, such as `--rm`);
+  (the flags `--rm` and `--remove-orphans` are not refused);
   they need no cleanup, since they run in a copy the pack throws away.
 
 Not part of this task:

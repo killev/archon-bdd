@@ -662,7 +662,15 @@ r = words()
 ok("deploy-words: rm inside another word passes") if r.rc == 0 else fail(f"rm inside a word: {r.out}")
 write(f"{DP}/ops/deploy/promote.sh", CLEAN + "docker run --rm -v x:/y img; compose up --remove-orphans -d\n")
 r = words()
-ok("deploy-words: a word as part of a command-line flag (--rm, --remove-orphans) passes") if r.rc == 0 else fail(f"flags: {r.out}")
+ok("deploy-words: the flags --rm and --remove-orphans pass") if r.rc == 0 else fail(f"flags: {r.out}")
+for line in ("rsync -a --delete src/ dst/", "find . -name x -delete", "git push --delete origin x", "tool --prune",
+             "tool --purge", "tool -destroy", "docker run --rm-all x"):
+    write(f"{DP}/ops/deploy/promote.sh", CLEAN + line + "\n")
+    r = words()
+    if r.rc == 1 and "ops/deploy/promote.sh:4: " in r.out:
+        ok(f"deploy-words: another flag is refused ({line!r})")
+    else:
+        fail(f"deploy-words flag {line}: {r.rc} {r.out}")
 write(f"{DP}/ops/deploy/promote.sh", CLEAN)
 write(f"{DP}/ops/deploy/lib.sh", "RECORD=1\nunset RECORD; rm -rf \"$BDD_STATE_DIR/x\"\n")
 r = words()
