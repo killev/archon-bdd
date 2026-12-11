@@ -19,7 +19,8 @@ What the order's lists mean here:
   something a feature builds (a page, an action, a table only a feature uses) is not asked in this
   sprint: it is asked in the sprint that builds that feature.
 
-Build exactly what `docs/architecture/app.yaml` names:
+Build exactly what `docs/architecture/app.yaml` names, and the lint configuration
+`docs/architecture/code.yaml` names:
 
 - every service of `app.services`, each in Docker, in the Compose file `app.compose`; each with
   `restart: unless-stopped`; only the web service publishes its port, on 127.0.0.1, chosen by

@@ -666,8 +666,8 @@ nodes:
             `$PACK_DIR/.shared/docs/architecture-format.md` says what the gates do with each file and
             which alint rule kinds there are. Never install or run anything but the gates,
             `alint list` and `alint check` (no package managers, linters, browsers or
-            servers): what you configure is installed and run by the first sprint. Never
-            look elsewhere on this computer.
+            servers): what you decide and name is installed, configured and run by the
+            first sprint. Never look elsewhere on this computer.
 
             In this pass:
             1. Settle every question of this sprint with a decision in the area file its
