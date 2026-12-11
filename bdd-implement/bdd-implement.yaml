@@ -19,7 +19,7 @@ inputs:
       description, or the repair of an existing pull request when this run was
       launched on its branch. When empty, the run's trigger message is the work.
 
-returns: { node: implement, outcome: green, summary: summary }
+returns: { node: result, outcome: green, summary: summary }
 
 nodes:
   # Run success ≠ green. The loop completes on `done`, which deliberately includes
@@ -29,30 +29,63 @@ nodes:
   # workflow's returns.outcome records it as the outcome the run completes with.
   # Each turn is a fresh session: work that continues past a seam is carried by the
   # files and implementation.md, never by a conversation that grows with the work.
+  # A `loop_group` with one body node, not a `loop:` node: Archon does not load per-node MCP
+  # servers for loop nodes (rc.20), and `turn` declares the writers' documentation server
+  # (context7, optional: the node runs without it when the config file is absent). A loop_group
+  # returns raw text, so `result` after it collects the last turn's fields into the schema the
+  # callers read (`returns`).
   - id: implement
-    loop:
-      command: implement
-      until_field: done
+    loop_group:
       max_iterations: 5
       fresh_context: true
-    output_type: implementation
+      on_exhausted: fail
+      until_bash: |
+        set -euo pipefail
+        done=$turn.output.done
+        [ "$done" = true ]
+      nodes:
+        - id: turn
+          command: implement
+          mcp: { path: /etc/bdd/mcp/context7.json, optional: true }
+          output_type: implementation
+          output_format:
+            type: object
+            properties:
+              done:
+                type: boolean
+              green:
+                type: boolean
+              # Why the verdict is not green: a failing check's cause, or `incomplete`
+              # when the checks did not all run. A green turn has no red to
+              # explain, and the empty string is how it says so: OpenAI strict mode rejects
+              # any schema whose `required` omits a declared property, so optionality has to
+              # live inside the type rather than in what `required` leaves out: every
+              # archon-deliver run on a Codex config died at the first turn while this
+              # was optional by omission.
+              red_cause:
+                type: string
+                enum: [introduced, inherited, environment, incomplete, ""]
+              summary:
+                type: string
+            required: [done, green, red_cause, summary]
+
+  # The last turn's verdict, as a schema-enforced node: `returns` cannot select a loop_group.
+  - id: result
+    depends_on: [implement]
+    bash: |
+      exec 3>&1 1>&2
+      set -euo pipefail
+      done=$implement.output.done
+      green=$implement.output.green
+      red=$implement.output.red_cause
+      summary=$implement.output.summary
+      python3 -I -c 'import json, sys; print(json.dumps({"done": sys.argv[1] == "true", "green": sys.argv[2] == "true",
+        "red_cause": sys.argv[3], "summary": sys.argv[4]}))' "$done" "$green" "$red" "$summary" >&3
     output_format:
       type: object
       properties:
-        done:
-          type: boolean
-        green:
-          type: boolean
-        # Why the verdict is not green: a failing check's cause, or `incomplete`
-        # when the checks did not all run. A green turn has no red to
-        # explain, and the empty string is how it says so: OpenAI strict mode rejects
-        # any schema whose `required` omits a declared property, so optionality has to
-        # live inside the type rather than in what `required` leaves out: every
-        # archon-deliver run on a Codex config died at the first turn while this
-        # was optional by omission.
-        red_cause:
-          type: string
-          enum: [introduced, inherited, environment, incomplete, ""]
-        summary:
-          type: string
+        done: { type: boolean }
+        green: { type: boolean }
+        red_cause: { type: string, enum: [introduced, inherited, environment, incomplete, ""] }
+        summary: { type: string }
       required: [done, green, red_cause, summary]

@@ -107,6 +107,7 @@ nodes:
             number: $INPUTS.number
 
         - id: write
+          mcp: { path: /etc/bdd/mcp/context7.json, optional: true }
           depends_on: [record]
           when: "$record.output.approved != 'true'"
           output_format:
@@ -189,9 +190,19 @@ nodes:
             and no review finding overrides it. Fix what the check reported, then every finding
             of the last review marked for you. Do not stage, commit, stash or push: the pack
             does that after you. Delete a file with plain `rm`. Reading git (`git diff`,
-            `git status`, `git log`, `git show`) is fine. Reply with `table`: the list as a
-            Markdown table (id, title, scope, depends on, estimate) for the owner to approve,
-            then the rules as a short list.
+            `git status`, `git log`, `git show`) is fine.
+
+            When the brief or the architecture names the platform the product is built on, check in
+            context7 (the `mcp__context7__*` tools) what that platform already does out of the box and
+            what it cannot do as asked. What it already does is configuration: say so, and do not write
+            it as new work to build. What conflicts with it you name, with what the documentation says,
+            in the place this prompt already gives you for what you found or for what the owner must
+            decide, before a rule is written on it. When those tools are not in your tool list or a
+            lookup fails, go on and say in your reply what you assumed; a lookup is never a reason to
+            stop, and it adds no question but the conflict itself.
+
+            Reply with `table`: the list as a Markdown table (id, title, scope, depends on,
+            estimate) for the owner to approve, then the rules as a short list.
 
         # The list's shape, by script (plan_shape.py, the same check bdd-split's facts makes):
         # ids, scopes, dependencies that exist and form no cycle, and the rules file; the owner's

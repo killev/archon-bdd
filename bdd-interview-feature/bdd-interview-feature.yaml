@@ -101,6 +101,7 @@ nodes:
       required: [kind, where]
 
   - id: learn
+    mcp: { path: /etc/bdd/mcp/context7.json, optional: true }
     depends_on: [baseline, reference]
     when: "$baseline.output.briefed != 'true'"
     prompt: |
@@ -124,6 +125,15 @@ nodes:
       open, and ask nothing. Do not stage, commit, stash or push: the pack does that after you.
       Delete a file with plain `rm`. Reading git (`git diff`, `git status`, `git log`,
       `git show`) is fine.
+
+      When the brief or the architecture names the platform the product is built on, check in context7
+      (the `mcp__context7__*` tools) what that platform already does out of the box and what it cannot
+      do as asked. What it already does is configuration: say so, and do not write it as new work to
+      build. What conflicts with it you name, with what the documentation says, in the place this prompt
+      already gives you for what you found or for what the owner must decide, before a rule is written
+      on it. When those tools are not in your tool list or a lookup fails, go on and say in your reply
+      what you assumed; a lookup is never a reason to stop, and it adds no question but the conflict
+      itself.
 
       The reference the work copies, as `docs/architecture/app.yaml` names it:
       $reference.output.kind $reference.output.where (`none`: it copies no source that runs,
@@ -550,6 +560,7 @@ nodes:
             number: $INPUTS.number
 
         - id: write
+          mcp: { path: /etc/bdd/mcp/context7.json, optional: true }
           depends_on: [record]
           output_format:
             type: object
@@ -650,7 +661,18 @@ nodes:
 
             Do not stage, commit, stash or push: the pack does that after you. Delete a file
             with plain `rm`. Reading git (`git diff`, `git status`, `git log`, `git show`) is
-            fine. Reply with `questions`: the questions for the owner as Markdown, one per line,
+            fine.
+
+            When the brief or the architecture names the platform the product is built on, check in
+            context7 (the `mcp__context7__*` tools) what that platform already does out of the box and
+            what it cannot do as asked. What it already does is configuration: say so, and do not write
+            it as new work to build. What conflicts with it you name, with what the documentation says,
+            in the place this prompt already gives you for what you found or for what the owner must
+            decide, before a rule is written on it. When those tools are not in your tool list or a
+            lookup fails, go on and say in your reply what you assumed; a lookup is never a reason to
+            stop, and it adds no question but the conflict itself.
+
+            Reply with `questions`: the questions for the owner as Markdown, one per line,
             `**Qn** <question> — <why a user would notice> — default: <the question's default,
             or "none">`, and `ask: true`; or an empty `questions` and `ask: false` when nothing
             is left to ask.
@@ -948,6 +970,7 @@ nodes:
             required: [examples, holds, differs, not_seen]
 
         - id: source_fix
+          mcp: { path: /etc/bdd/mcp/context7.json, optional: true }
           depends_on: [source_record]
           when: "$source_record.output.differs > 0"
           output_format:
@@ -993,6 +1016,15 @@ nodes:
             never edit the parts or the owner's log; install or run nothing else. Do not stage,
             commit, stash or push: the pack does that after you. Delete a file with plain `rm`.
             Reading git (`git diff`, `git status`, `git log`, `git show`) is fine.
+
+            When the brief or the architecture names the platform the product is built on, check in
+            context7 (the `mcp__context7__*` tools) what that platform already does out of the box and
+            what it cannot do as asked. What it already does is configuration: say so, and do not write
+            it as new work to build. What conflicts with it you name, with what the documentation says,
+            in the place this prompt already gives you for what you found or for what the owner must
+            decide, before a rule is written on it. When those tools are not in your tool list or a
+            lookup fails, go on and say in your reply what you assumed; a lookup is never a reason to
+            stop, and it adds no question but the conflict itself.
 
         # An example unmarked only on the words of an answer or a rule (checked word for word).
         - id: source_unmarked

@@ -160,6 +160,7 @@ nodes:
       required: [survived, killed, not_reached, not_judged]
 
   - id: harden
+    mcp: { path: /etc/bdd/mcp/context7.json, optional: true }
     depends_on: [needed, run_mutants]
     when: "$needed.output.run == true && $run_mutants.output.survived > 0"
     output_format:
@@ -197,9 +198,16 @@ nodes:
       `tests/changes.md` as tests-format.md ("After the code") says. Change nothing outside
       `tests/`; never the code or `docs/`. Never read the source of `$PACK_DIR/.shared/gates/`.
       Do not stage, commit, stash or push: the pack does that after you. Delete a file with
-      plain `rm`. Reading git (`git diff`, `git status`, `git log`, `git show`) is fine. The bdd
-      pack sits at $PACK_DIR in this run only: in any file you write, name a file of the pack as
-      `bdd pack: .shared/<path>`, never by that path.
+      plain `rm`. Reading git (`git diff`, `git status`, `git log`, `git show`) is fine.
+
+      Before you rely on how a call, a flag, a configuration key or a default of a library, a framework,
+      a CLI or a provider behaves, check it in context7 (the `mcp__context7__*` tools) for the version
+      this repository pins, whatever you write it into, a script under `ops/` included. When those tools
+      are not in your tool list or a lookup fails, go on and say in your reply what you assumed; a
+      lookup is never a reason to stop or to ask a person.
+
+      The bdd pack sits at $PACK_DIR in this run only: in any file you write, name a file of the
+      pack as `bdd pack: .shared/<path>`, never by that path.
 
   # The record and the stronger tests, committed once the test writer finished: every survivor
   # has its line (one it did not answer gets "not answered"), nothing outside tests/ changed.

@@ -67,6 +67,7 @@ nodes:
       required: [restored, why, files, learnt, features, architecture, done]
 
   - id: learn
+    mcp: { path: /etc/bdd/mcp/context7.json, optional: true }
     depends_on: [restore]
     when: "$restore.output.learnt != 'true'"
     prompt: |
@@ -80,6 +81,15 @@ nodes:
       nothing the brief leaves open, and ask nothing. Do not stage, commit, stash or push: the
       pack does that after you. Delete a file with plain `rm`. Reading git (`git diff`,
       `git status`, `git log`, `git show`) is fine.
+
+      When the brief or the architecture names the platform the product is built on, check in context7
+      (the `mcp__context7__*` tools) what that platform already does out of the box and what it cannot
+      do as asked. What it already does is configuration: say so, and do not write it as new work to
+      build. What conflicts with it you name, with what the documentation says, in the place this prompt
+      already gives you for what you found or for what the owner must decide, before a rule is written
+      on it. When those tools are not in your tool list or a lookup fails, go on and say in your reply
+      what you assumed; a lookup is never a reason to stop, and it adds no question but the conflict
+      itself.
 
   # Each stage is saved into the ticket as soon as it is done (.shared/scripts/checkpoint.ts).
   - id: save_learn

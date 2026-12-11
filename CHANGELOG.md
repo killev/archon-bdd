@@ -2,6 +2,52 @@
 
 ## Unreleased
 
+- **The product deploys itself (rc.20).** How to commit is the pack's; how to deploy is the
+  product's. `app.yaml`'s `deploy` block names three commands the foundation writes and seals
+  (`provision`, `deploy`, `promote`, each a script under `ops/`), the names of the credential's
+  variables (`credentials`), and what the pack checks (`seed`, `probes`, `files`). `provider`,
+  `project`, `resources`, `secret_names` and `build` leave; an old block is refused with one
+  message (`killev/bdd-v4-*` are retired, no migration). In run `a38efd25` (snf-site-4, rc.19) the
+  pack's own Vercel code met a Blob store, which is no Marketplace integration's store, and stopped
+  at the foundation ship's provision with no step the owner could take.
+
+- **The pack runs the scripts and checks the result (rc.20).** `.shared/deploy/product.py`
+  replaces `vercel.py`: it runs a command in a clean copy of the commit with the variables
+  `deploy.credentials` names set for that process alone, gives it `$BDD_STATE_DIR` (the product's
+  own folder outside the repository, where the scripts record what they created), and decides
+  the class: a missing credential `token` and an exit 2 `provider` stop; any other failure, a
+  deadline passed or no address on the last line is `script`, the writer's to repair with the
+  output's end. The pack keeps its own checks: the revision, the seed, the probes, and a `deploy`
+  that moved the permanent address. Every round's rehearsal runs `provision` and `deploy`, and a
+  foundation's also `promote`; a sealed `provision` or `promote` of the base that fails is a stop.
+  The snapshot's `provision`, `remote` and `cutover` run the same scripts. Everything they print is
+  redacted.
+
+- **Only the product's own resources (rc.20).** The provider's account holds other people's
+  projects: the format and the foundation's task text say a script creates and updates only what
+  its record holds, deletes nothing and exits 2 on a name someone else holds. The reviewer reads
+  the scripts against that; a word gate (`launch.py deploy-words`, in `validate.sh foundation`,
+  and in `all` when the order unseals a deploy script) refuses `delete`, `remove`, `destroy`,
+  `purge`, `prune` and `rm` in them and what they source.
+
+- **The provider code leaves (rc.20).** `vercel.py`, `ship_provision.py`, `deploy-note.ts`,
+  `launch.py deploy-delta`, both ships' `provision` and `deploy_note` steps and
+  `docs/pack/deploy.json` as a written record; `launch.py remote` takes `--url`. An older product's
+  `docs/pack/deploy.json` stays a frozen file nobody reads. A lint rule keeps every provider's
+  name out of the pack but this file and ORIGIN.md. The fakes' stand-in provider serves
+  deployments only and is reached through a fake product's own scripts.
+
+- **context7 for every writer (rc.20).** The nine writer nodes (every node with the git sentence
+  but the two `apply` nodes) declare `mcp: { path: /etc/bdd/mcp/context7.json, optional: true }`
+  and say, by role, when to look up the documentation: the requirements writers what the platform
+  already provides or cannot do, the architecture writer versions and resource kinds, the code
+  and test writers how a call or flag behaves at the pinned version. Each ends with what to do
+  without the tools: go on and say what was assumed. `bdd-implement`'s `implement` becomes a
+  `loop_group` with one body node, `turn`, since Archon loads no MCP servers on a `loop:` node,
+  and a `result` node collects its output for `returns`. A lint rule holds the sentences, the
+  roles and the declarations. The workshop image installs the server; removing the config file
+  turns it off.
+
 - **The tests are committed after every round (rc.19).** `bdd-tests` gains `commit_round` in place
   of `snapshot_round`: after the gates it commits `tests/` as "tests: round <n>" and pushes, or
   only pushes when nothing changed, so a resumed round adds no second commit. The review reads

@@ -10,7 +10,14 @@ Fails on, anywhere in the pack outside fakes/ and the allow-list (fakes/lint-all
 - a deploy provider's name, in any file of the pack (fakes/ included) but CHANGELOG.md and
   ORIGIN.md (rc.20): how to commit is the pack's, how to deploy is the product's, so no sentence
   or line of the pack knows a provider. The words are held below in pieces, so this file passes
-  its own rule.
+  its own rule;
+- context7 for the writers (rc.20, plan section 10): W is every node whose prompt, or whose
+  `command:` file, holds the writers' git sentence ("Do not stage, commit, stash or push"). A node
+  of W whose id is `apply` declares no `mcp` and holds none of the three sentences; every other
+  node of W is in a workflow of the role table, holds its role's sentence exactly once (whitespace
+  folded), neither of the other two, and declares exactly
+  `mcp: { path: /etc/bdd/mcp/context7.json, optional: true }`. No node outside W declares `mcp`
+  or holds any of the three; no `loop:` node declares `mcp` (Archon drops it there).
 
 The allow-list holds one entry per line: `<path> | <rule> | <what> | <reason>`, where <what> is
 the node id. An entry that no longer matches anything is reported, so the list only shrinks.
@@ -111,8 +118,88 @@ def provider_findings():
     return out
 
 
+# rc.20, section 10: the three sentences, word for word, and which workflow's writers say which.
+CONTEXT7 = {
+    "R": "When the brief or the architecture names the platform the product is built on, check in context7 "
+         "(the `mcp__context7__*` tools) what that platform already does out of the box and what it cannot "
+         "do as asked. What it already does is configuration: say so, and do not write it as new work to "
+         "build. What conflicts with it you name, with what the documentation says, in the place this "
+         "prompt already gives you for what you found or for what the owner must decide, before a rule is "
+         "written on it. When those tools are not in your tool list or a lookup fails, go on and say in "
+         "your reply what you assumed; a lookup is never a reason to stop, and it adds no question but the "
+         "conflict itself.",
+    "A": "Before you fix a version, an adapter, a provider's resource or its kind, or rely on two of them "
+         "working together, check it in context7 (the `mcp__context7__*` tools): which versions exist and "
+         "fit each other, what kind of thing each resource is at its provider and how it is created. Go by "
+         "what the documentation says over what you remember. When those tools are not in your tool list "
+         "or a lookup fails, decide as before and say in your reply what you assumed; a lookup is never a "
+         "reason to stop or to ask the architect.",
+    "C": "Before you rely on how a call, a flag, a configuration key or a default of a library, a "
+         "framework, a CLI or a provider behaves, check it in context7 (the `mcp__context7__*` tools) for "
+         "the version this repository pins, whatever you write it into, a script under `ops/` included. "
+         "When those tools are not in your tool list or a lookup fails, go on and say in your reply what "
+         "you assumed; a lookup is never a reason to stop or to ask a person.",
+}
+ROLES = {"bdd-requirements": "R", "bdd-interview-product": "R", "bdd-interview-feature": "R",
+         "bdd-interview-architecture": "A", "bdd-tests": "C", "bdd-mutate": "C", "bdd-implement": "C"}
+MCP = {"path": "/etc/bdd/mcp/context7.json", "optional": True}
+GIT_SENTENCE = "Do not stage, commit, stash or push"
+
+
+def _fold(text):
+    return re.sub(r"\s+", " ", text or "")
+
+
+def context7_findings():
+    out = []
+    for p in files():
+        if not p.endswith((".yaml", ".yml")) or "/" not in p:
+            continue
+        try:
+            doc = yaml.safe_load(open(os.path.join(PACK, p), encoding="utf-8"))
+        except (OSError, yaml.YAMLError):
+            continue
+        if not isinstance(doc, dict) or not isinstance(doc.get("nodes"), list):
+            continue
+        wf = doc.get("name")
+        for nid, node in nodes(doc["nodes"]):
+            if not isinstance(nid, str) or not isinstance(node, dict):
+                continue
+            text = node.get("prompt") if isinstance(node.get("prompt"), str) else ""
+            cmd = node.get("command")
+            if cmd is None and isinstance(node.get("loop"), dict):
+                cmd = node["loop"].get("command")
+            if isinstance(cmd, str):
+                f = os.path.join(PACK, os.path.dirname(p), "commands", f"{cmd}.md")
+                if os.path.isfile(f):
+                    text += "\n" + open(f, encoding="utf-8").read()
+            folded = _fold(text)
+            counts = {r: folded.count(_fold(t)) for r, t in CONTEXT7.items()}
+            where = f"{wf}: {nid}"
+            if "mcp" in node and "loop" in node:
+                out.append((p, "context7: mcp on a loop: node (Archon drops it)", where, 0))
+            if GIT_SENTENCE not in folded:
+                if "mcp" in node or any(counts.values()):
+                    out.append((p, "context7: mcp or a context7 sentence on a node that is no writer", where, 0))
+                continue
+            if nid == "apply":
+                if "mcp" in node or any(counts.values()):
+                    out.append((p, "context7: an apply node declares mcp or holds a context7 sentence", where, 0))
+                continue
+            role = ROLES.get(wf)
+            if role is None:
+                out.append((p, "context7: a writer in a workflow with no role", where, 0))
+                continue
+            if counts[role] != 1 or any(n for r, n in counts.items() if r != role):
+                out.append((p, f"context7: a writer without its role's sentence ({role}) exactly once, or with another's",
+                            f"{where} {counts}", 0))
+            if node.get("mcp") != MCP:
+                out.append((p, "context7: a writer whose mcp is not exactly the optional context7 config", where, 0))
+    return out
+
+
 def findings():
-    out = provider_findings()
+    out = provider_findings() + context7_findings()
     for p in files():
         text = open(os.path.join(PACK, p), encoding="utf-8", errors="replace").read()
         if p.endswith((".ts", ".mjs", ".cjs", ".js")) and p != FORGE_WRAPPER and imports_forge(text):

@@ -621,6 +621,7 @@ nodes:
             number: $INPUTS.number
 
         - id: write
+          mcp: { path: /etc/bdd/mcp/context7.json, optional: true }
           depends_on: [record]
           output_format:
             type: object
@@ -764,7 +765,16 @@ nodes:
 
             Do not stage, commit, stash or push: the pack does that after you. Delete a file
             with plain `rm`. Reading git (`git diff`, `git status`, `git log`, `git show`) is
-            fine. Reply with `questions`: the questions for the architect as Markdown, one per
+            fine.
+
+            Before you fix a version, an adapter, a provider's resource or its kind, or rely on two of
+            them working together, check it in context7 (the `mcp__context7__*` tools): which versions
+            exist and fit each other, what kind of thing each resource is at its provider and how it is
+            created. Go by what the documentation says over what you remember. When those tools are not
+            in your tool list or a lookup fails, decide as before and say in your reply what you
+            assumed; a lookup is never a reason to stop or to ask the architect.
+
+            Reply with `questions`: the questions for the architect as Markdown, one per
             line, `**Qn** <question> — <why it matters> — default: <the question's default, or
             "none">`, and `ask: true`; or an empty `questions` and `ask: false` when nothing is
             left to ask.

@@ -211,6 +211,7 @@ nodes:
             required: [head]
 
         - id: write
+          mcp: { path: /etc/bdd/mcp/context7.json, optional: true }
           depends_on: [before_write]
           display: { label: "Write the tests" }
           output_format:
@@ -245,9 +246,9 @@ nodes:
             error or the test's own error. A test that passes there asks for nothing the sprint
             builds; one that fails for any other reason proves nothing.
 
-            Read only this checkout's `docs/`, the pack's `.shared/docs/` and `tests/`. Never read
-            the source of the pack's `.shared/gates/`: run `bash $PACK_DIR/.shared/gates/validate.sh
-            tests` and read what it prints. Change nothing outside `tests/`, and work only in this
+            Read only this checkout's `docs/`, the pack's `.shared/docs/` and `tests/` (a context7
+            lookup apart). Never read the source of the pack's `.shared/gates/`: run
+            `bash $PACK_DIR/.shared/gates/validate.sh tests` and read what it prints. Change nothing outside `tests/`, and work only in this
             checkout: never build or start the app, or anything standing in for it.
 
             On a later round, what the gates said of the last round:
@@ -271,7 +272,15 @@ nodes:
             An example a test cannot check as written is never bent to fit: name it in your
             summary. Do not stage, commit, stash or push: the pack does that after you. Delete a
             file with plain `rm`. Reading git (`git diff`, `git status`, `git log`, `git show`) is
-            fine. Reply with `replies`, one per open finding of kind `test`: its `id`, `done`
+            fine.
+
+            Before you rely on how a call, a flag, a configuration key or a default of a library, a
+            framework, a CLI or a provider behaves, check it in context7 (the `mcp__context7__*` tools)
+            for the version this repository pins, whatever you write it into, a script under `ops/`
+            included. When those tools are not in your tool list or a lookup fails, go on and say in
+            your reply what you assumed; a lookup is never a reason to stop or to ask a person.
+
+            Reply with `replies`, one per open finding of kind `test`: its `id`, `done`
             (fixed or declined) and `why`; and `summary`: what you wrote or changed.
 
         # The writer's contract, after (contract.py): nothing changed outside tests/, and the
