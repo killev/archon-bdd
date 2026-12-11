@@ -16,11 +16,16 @@
   The seal freezes them with the lifecycle and deploy scripts (`frozen.py unsealed` now lists
   `lint.config`; the architecture's commit records them no more), and a feature sprint changes
   one only through `interview/unseal.yaml`. `architecture.py --interview`, run by the
-  architecture interview, refuses a `lint.config` file written or changed there (git: untracked
-  or modified); a foundation's amendment checks the form only (`--form-only`). Products past
-  their foundation keep their record and need no migration. snf-site-5 (rc.20) stopped because
-  the architect wrote `eslint.config.mjs` without being allowed to run the formatter, and the file
-  was frozen before the one who could run it saw it.
+  architecture interview, refuses a `lint.config` file written or changed there (anything git shows
+  against HEAD: staged, unstaged or untracked, renames included); `lint.config` may name no path
+  the pack writes (`docs/`, `code.yaml` itself among them, `.alint.yml`, `tests/changes.md`,
+  `tests/mutations.md`), or the architecture's record would leave it out; a foundation's
+  amendment checks the form only (`--form-only`). Products past their foundation keep their
+  record and need no migration. snf-site-5 (rc.20) stopped because the architect wrote
+  `eslint.config.mjs` without being allowed to run the formatter, and the file was frozen before
+  the one who could run it saw it. Not closed here (queued): a feature sprint can still change a
+  sealed file, a lint file among them, outside the architecture interview without `unseal.yaml`,
+  as before rc.22.
 - **The lint configuration is out of its own formatter's reach (rc.21).** Standard C1 and the
   architecture writer's step 4 list the linter's and the formatter's configuration files in the
   ignore files too: they are frozen with the architecture, written without running the formatter,
