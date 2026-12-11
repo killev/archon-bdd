@@ -135,6 +135,8 @@ git(repo, "init", "-q")
 write(repo, "README.md", "product\n")
 write(repo, "docs/architecture/app.yaml", "version: 2\napp:\n  reset: [bash, ops/reset.sh]\n")
 write(repo, "ops/reset.sh", "#!/bin/bash\necho reset\n")
+write(repo, "docs/architecture/code.yaml", "lint:\n  config: [.lintrc]\n  command: [bash, ops/lint.sh]\n")
+write(repo, ".lintrc", "rules: recommended\n")
 git(repo, "add", "-A")
 git(repo, "commit", "-qm", "base")
 base = git(repo, "rev-parse", "HEAD")
@@ -184,6 +186,9 @@ rc, out, err = py(repo, TAKE, *ARGS)
 check(rc == 0 and json.loads(out)["unseal"] == ["ops/reset.sh"], "an `unseal` entry naming a sealed file is taken, and named", (rc, out, err))
 rc, out, err = py(repo, TAKE, "unseals")
 check(rc == 0 and json.loads(out) == ["ops/reset.sh"], "`order.py unseals` lists what the ship seals again", (rc, out, err))
+order(files=[{"path": p, "sha256": sha(repo, p)} for p in FILES] + [{"path": ".lintrc", "unseal": "A3"}])
+rc, out, err = py(repo, TAKE, *ARGS)
+check(rc == 0 and json.loads(out)["unseal"] == [".lintrc"], "an `unseal` entry naming a lint configuration file (sealed with the foundation since rc.22) is taken", (rc, out, err))
 # The base rule: the default branch moved after the order was gathered; the ticket's files are
 # written over its tip.
 def tip(path, text, msg):

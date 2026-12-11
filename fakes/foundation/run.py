@@ -6,7 +6,8 @@
      kind's ticket alone; the draft pull request opens from the pushed branch; the fake host
      refuses what GitHub's adapter refuses;
   B. the seal: the frozen set without the foundation's unsealed files until the seal, the
-     deploy files named by the architecture, validate.sh's mode when none is given;
+     deploy files and the lint configuration named by the architecture, validate.sh's mode when
+     none is given;
   C. the author's check (author_check.py) with a stand-in validation: a failing gate is for the
      author's next round, a missing credential stops; against the stand-in provider, the classes
      the pack decides from what the product's own deploy scripts did (rc.20): a script that exits
@@ -201,6 +202,7 @@ deploy:
   probes: [{path: /, status: 200, contains: marker}]
 '''
 write(f"{T}/docs/architecture/app.yaml", APP)
+write(f"{T}/docs/architecture/code.yaml", "lint:\n  config: [.lintrc, .lintignore]\n  command: [bash, ops/lint.sh]\n")
 write(f"{T}/docs/pack/foundation.json", '{"base": "x", "kind": "foundation"}\n')
 
 
@@ -223,11 +225,13 @@ else:
 judge(r'''import json, sys
 rec, unsealed = json.load(open(sys.argv[1])), json.loads(sys.argv[2])
 ok = "docs/architecture/app.yaml" in rec and "docs/pack/foundation.json" in rec and not any(p in rec for p in unsealed)
-want = {"compose.yaml", "ops/build.sh", "host.json", "content/seed.json", "ops/deploy/provision.sh", "ops/deploy/promote.sh"}
-print("ok   the unsealed set: the lifecycle and deploy scripts, the Compose file, the deploy files; none recorded" if ok and want <= set(unsealed) else f"FAIL {sorted(rec)} {unsealed}")
+want = {"compose.yaml", "ops/build.sh", "host.json", "content/seed.json", "ops/deploy/provision.sh", "ops/deploy/promote.sh", ".lintrc", ".lintignore"}
+ok = ok and "docs/architecture/code.yaml" in rec
+print("ok   the unsealed set: the lint configuration, the lifecycle and deploy scripts, the Compose file, the deploy files; none recorded" if ok and want <= set(unsealed) else f"FAIL {sorted(rec)} {unsealed}")
 ''', f"{T}/docs/pack/frozen.json", fz("unsealed").out)
 for f in ("compose.yaml", "ops/build.sh", "ops/start.sh", "ops/stop.sh", "ops/reset.sh", "ops/dirty.sh", "ops/fingerprint.sh",
-          "host.json", "content/seed.json", "ops/deploy/provision.sh", "ops/deploy/deploy.sh", "ops/deploy/promote.sh"):
+          "host.json", "content/seed.json", "ops/deploy/provision.sh", "ops/deploy/deploy.sh", "ops/deploy/promote.sh",
+          ".lintrc", ".lintignore"):
     write(f"{T}/{f}", "x\n")
 r = fz("check", "--unsealed")
 ok("check --unsealed: the foundation's files may be added before the seal") if r.rc == 0 else fail(f"check --unsealed: {r.out}")
@@ -251,6 +255,16 @@ elif "changed host.json" in r.out:
 else:
     fail(f"after seal: {r.out}")
 write(f"{T}/host.json", "x\n")
+with open(f"{T}/.lintrc", "a") as fh:
+    fh.write("rule: off\n")
+r = fz("check", "--unsealed")
+if r.rc == 0:
+    fail("after the seal a lint configuration file changed unnoticed")
+elif "changed .lintrc" in r.out:
+    ok("after the seal, a changed lint configuration file is named (sealed with the deploy files)")
+else:
+    fail(f"after seal, lint: {r.out}")
+write(f"{T}/.lintrc", "x\n")
 T0 = git("-C", T, "rev-parse", "HEAD").out.strip()
 
 

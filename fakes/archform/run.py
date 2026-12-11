@@ -1,6 +1,7 @@
 """The form of docs/architecture/app.yaml (versions 1 and 2, the deploy target), the frozen set's named
 files, the history's order and the foundation's history, and tests.yaml's `state` (rc.19; with
-S18-1's tests.yaml replayed): model-free, inside the wall."""
+S18-1's tests.yaml replayed), and the lint configuration sealed with the foundation and refused in
+the interview (rc.22): model-free, inside the wall."""
 import json
 import os
 import re
@@ -425,12 +426,13 @@ def head(r_):
 def arch(r_):
     write(f"{r_}/docs/architecture/app.yaml", V2 + "\n")
     write(f"{r_}/docs/architecture/code.yaml", "lint:\n  config: [.lintrc]\n")
-    write(f"{r_}/.lintrc", "r\n")
 
 
 def impl(r_):
+    """The foundation's implementation; the lint configuration with it (rc.22: the delivery writes it)."""
     write(f"{r_}/ops/start.sh", "true\n")
     write(f"{r_}/compose.yaml", "{}\n")
+    write(f"{r_}/.lintrc", "r\n")
 
 
 def hist(r_, base):
@@ -448,9 +450,21 @@ write(f"{r}/tests/changes.md", "requirements: x\n")
 commit(r, "implementation")
 h = hist(r, b)
 if h.rc == 0 and "foundation history: the architecture at" in h.out:
-    ok("foundation history: the architecture (with its lint configuration), then the implementation, tests/changes.md only")
+    ok("foundation history: the architecture, then the implementation with the lint configuration, tests/changes.md only")
 else:
     fail(f"history good: {h.rc} {h.out}")
+r = repo("lint-in-architecture")
+b = head(r)
+arch(r)
+write(f"{r}/.lintrc", "r\n")
+commit(r, "architecture")
+impl(r)
+commit(r, "implementation")
+h = hist(r, b)
+if h.rc == 0 and "foundation history: the architecture at" in h.out:
+    ok("foundation history: the older shape (the lint configuration in the architecture's commit, rc.21 and before) still passes")
+else:
+    fail(f"history lint-in-architecture: {h.rc} {h.out}")
 r = repo("early")
 b = head(r)
 impl(r)
@@ -683,6 +697,136 @@ else:
 r = words("--if-unsealed", "ops/deploy/lib.sh")
 ok("deploy-words --if-unsealed: an unsealed sourced file is checked") if r.rc == 1 else fail(f"if-unsealed lib: {r.out}")
 
+# 7. The lint configuration (rc.22): named by the architecture, written by the foundation's
+#    delivery, sealed with the lifecycle and deploy scripts. frozen.py leaves it out of the record
+#    until the seal; architecture.py --interview refuses one written or changed in the interview.
+LC = f"{FAKE_ROOT}/lint-config"
+for sub in ("docs/architecture", "docs/pack", "ops"):
+    os.makedirs(f"{LC}/{sub}", exist_ok=True)
+write(f"{LC}/docs/architecture/app.yaml", V2 + "\n")
+write(f"{LC}/docs/architecture/code.yaml", "lint:\n  config: [.lintrc, .lintignore]\n  command: [bash, ops/lint.sh]\n")
+write(f"{LC}/.alint.yml", "version: 1\n")
+write(f"{LC}/Dockerfile", "FROM scratch\n")
+write(f"{LC}/compose.yaml", "{}\n")
+for c in ("build", "start", "stop", "reset", "dirty", "fingerprint"):
+    write(f"{LC}/ops/{c}.sh", "#!/usr/bin/env bash\ntrue\n")
+must(["git", "init", "-q"], cwd=LC)
+
+
+def lc(*args):
+    r_ = run(["python3", f"{G}/frozen.py", *args], cwd=LC, merge=True)
+    r_.out = r_.out.rstrip("\n")
+    return r_
+
+
+unsealed = json.loads(lc("unsealed").out or "[]")
+if ".lintrc" in unsealed and ".lintignore" in unsealed and "ops/start.sh" in unsealed:
+    ok("frozen.py unsealed: the lint configuration is the foundation's, sealed with the lifecycle scripts")
+else:
+    fail(f"lint unsealed: {unsealed}")
+r = lc("record", "--unsealed")
+rec = jload(f"{LC}/docs/pack/frozen.json") if r.rc == 0 else {}
+if r.rc == 0 and ".lintrc" not in rec and "docs/architecture/code.yaml" in rec:
+    ok("frozen.py record --unsealed: the architecture's commit records no lint configuration file while there is none")
+else:
+    fail(f"record --unsealed, no lint file: {r.rc} {r.out} {sorted(rec)}")
+write(f"{LC}/.lintrc", "rules: recommended\n")
+write(f"{LC}/.lintignore", "docs/\n")
+r = lc("record", "--unsealed")
+rec = jload(f"{LC}/docs/pack/frozen.json") if r.rc == 0 else {}
+if r.rc == 0 and ".lintrc" not in rec and ".lintignore" not in rec:
+    ok("frozen.py record --unsealed: a lint configuration file on disk is left out too (an older order that carries one)")
+else:
+    fail(f"record --unsealed, lint file there: {r.rc} {r.out} {sorted(rec)}")
+r = lc("check", "--unsealed")
+if r.rc == 0 and "unsealed .lintrc (allowed)" in lines(r.out):
+    ok("frozen.py check --unsealed: the foundation's rounds may add and change the lint configuration before the seal")
+else:
+    fail(f"check --unsealed, lint added: {r.rc} {r.out}")
+r = lc("check")
+if r.rc == 1 and "added .lintrc" in lines(r.out):
+    ok("frozen.py check: a strict check names the unrecorded lint configuration added")
+else:
+    fail(f"strict check, lint added: {r.rc} {r.out}")
+os.remove(f"{LC}/.lintignore")
+r = lc("record")
+if r.rc == 1 and "missing .lintignore: the frozen set names it" in r.out:
+    ok("frozen.py record (the seal) refuses a lint configuration file the architecture names and nobody wrote")
+else:
+    fail(f"seal, lint file missing: {r.rc} {r.out}")
+write(f"{LC}/.lintignore", "docs/\n")
+r = lc("record")
+rec = jload(f"{LC}/docs/pack/frozen.json") if r.rc == 0 else {}
+if r.rc == 0 and ".lintrc" in rec and ".lintignore" in rec:
+    ok("frozen.py record (the seal): the lint configuration is recorded")
+else:
+    fail(f"seal, lint: {r.rc} {r.out} {sorted(rec)}")
+write(f"{LC}/.lintrc", "rules: recommended\nno-unused-vars: off\n")
+r = lc("check", "--unsealed")
+if r.rc == 1 and "changed .lintrc" in lines(r.out):
+    ok("frozen.py check --unsealed: once recorded (after the seal, or an older product's record) the lint configuration is held")
+else:
+    fail(f"check --unsealed, lint recorded: {r.rc} {r.out}")
+r = lc("check", "--allow", ".lintrc")
+if r.rc == 0 and "changed .lintrc (allowed)" in r.out:
+    ok("frozen.py check --allow: a feature sprint's order that unseals a lint configuration file lets it change")
+else:
+    fail(f"check --allow .lintrc: {r.rc} {r.out}")
+write(f"{LC}/.lintrc", "rules: recommended\n")
+
+LINT = '''import sys, yaml
+sys.path.insert(0, sys.argv[1])
+import architecture
+problems = []
+architecture.lint_block(yaml.safe_load(open("docs/architecture/code.yaml")), problems.append, None if sys.argv[2] == "plain" else sys.argv[2])
+print("\\n".join(problems) if problems else "LINT-OK")
+'''
+LI = f"{FAKE_ROOT}/lint-interview"
+os.makedirs(f"{LI}/docs/architecture")
+write(f"{LI}/README.md", "# p\n")
+must(["git", "init", "-q"], cwd=LI)
+must(["git", "add", "-A"], cwd=LI)
+must(["git", "commit", "-qm", "base"], cwd=LI)
+write(f"{LI}/docs/architecture/code.yaml", "lint:\n  config: [.lintrc, conf/lint.ignore]\n  command: [bash, ops/lint.sh]\n")
+
+
+def lint_gate(mode):
+    return run(["python3", "-c", LINT, G, mode], cwd=LI, merge=True).out.rstrip("\n")
+
+
+WROTE = "is written or changed here: the architecture names the lint configuration files and writes none"
+out = lint_gate("plain")
+ok("architecture.py: the validation wants each lint configuration file on disk") if "lint.config: .lintrc is not on disk" in out else fail(f"plain missing: {out}")
+out = lint_gate("--form-only")
+ok("architecture.py --form-only: the lint configuration is not looked for") if out == "LINT-OK" else fail(f"form-only: {out}")
+out = lint_gate("--interview")
+ok("architecture.py --interview: a foundation's interview passes with no lint configuration file") if out == "LINT-OK" else fail(f"interview none: {out}")
+write(f"{LI}/.lintrc", "rules: recommended\n")
+os.makedirs(f"{LI}/conf")
+write(f"{LI}/conf/lint.ignore", "docs/\n")
+out = lint_gate("--interview")
+if f"lint.config: .lintrc {WROTE}" in out and f"lint.config: conf/lint.ignore {WROTE}" in out:
+    ok("architecture.py --interview: a lint configuration file the interview wrote (untracked) is refused, each named")
+else:
+    fail(f"interview untracked: {out}")
+out = lint_gate("plain")
+ok("architecture.py: with every file on disk the validation passes the lint block") if out == "LINT-OK" else fail(f"plain on disk: {out}")
+must(["git", "add", "-A"], cwd=LI)
+must(["git", "commit", "-qm", "the foundation, merged"], cwd=LI)
+out = lint_gate("--interview")
+ok("architecture.py --interview: a feature sprint's interview passes the base's lint configuration, untouched") if out == "LINT-OK" else fail(f"interview tracked: {out}")
+write(f"{LI}/.lintrc", "rules: recommended\nno-unused-vars: off\n")
+out = lint_gate("--interview")
+if f"lint.config: .lintrc {WROTE}" in out and "conf/lint.ignore" not in out:
+    ok("architecture.py --interview: a feature sprint's interview that changes the base's lint configuration is refused (unseal.yaml is the way)")
+else:
+    fail(f"interview modified: {out}")
+must(["git", "checkout", "-q", "--", ".lintrc"], cwd=LI)
+os.remove(f"{LI}/conf/lint.ignore")
+out = lint_gate("--interview")
+ok("architecture.py --interview: a deleted lint configuration file is a change too") if f"lint.config: conf/lint.ignore {WROTE}" in out else fail(f"interview deleted: {out}")
+must(["git", "checkout", "-q", "--", "conf/lint.ignore"], cwd=LI)
+
 # The replay: S18-1's tests.yaml (bdd-v4-s18-1, run 9ccba59c) with the `state` block of the plan
 # passes the architecture gate's check of that file (its architect's quotes in a log of their own).
 S18 = f"{FAKE_ROOT}/s18-1"
@@ -698,7 +842,7 @@ CHECK = '''import sys
 sys.path.insert(0, sys.argv[1])
 import architecture
 problems = []
-n = architecture.check("docs/architecture/tests.yaml", {}, [], problems, False, set())
+n = architecture.check("docs/architecture/tests.yaml", {}, [], problems, None, set())
 print("\\n".join(problems) if problems else f"CHECK-OK {n}")
 '''
 out = run(["python3", "-c", CHECK, G], cwd=S18, merge=True).out.rstrip("\n")
