@@ -1,32 +1,43 @@
 #!/usr/bin/env python3
 """The snapshot before a sprint's merge (bdd-snapshot/bdd-snapshot.yaml): its deterministic steps,
-one command per node, from the sprint's checkout. Every step reads the checkout's HEAD itself and
-records what it did in the product's state (state.py) before it answers, so a crash and a resume
-find it there: nothing is deployed twice, and the attempts' budget is kept.
+one command per node, from the sprint's checkout; and a delivery round's rehearsal. Every step
+reads the checkout's HEAD itself and records what it did in the product's state (state.py) before
+it answers, so a crash and a resume find it there: nothing is deployed twice, and the attempts'
+budget is kept.
 
-  snapshot.py reserve  --repo R --pr N           the product's reservation for this run (held to merge)
-  snapshot.py begin    --repo R --pr N           debit an attempt (at most settings deploy.attempts):
+The product deploys itself: the pack runs its `deploy.provision`, `deploy.deploy` and
+`deploy.promote` (product.py, each in a clean copy of the commit) and checks what they did.
+
+  snapshot.py reserve   --repo R --pr N          the product's reservation for this run (held to merge)
+  snapshot.py provision --repo R --pr N          the product's `provision` at HEAD; the permanent
+                                                 address it printed recorded in the state
+  snapshot.py begin     --repo R --pr N          debit an attempt (at most settings deploy.attempts):
                                                  an attempt still open at this head (a crash, an
                                                  outage) or already passed is continued, not debited
                                                  again; after a failed one a resume opens the next
-  snapshot.py remote   --repo R --pr N           deploy HEAD, check its revision, seed it, check its
+  snapshot.py remote    --repo R --pr N          the product's `deploy` of HEAD (the permanent address
+                                                 left where it pointed), its revision, its seed, its
                                                  content (deploy.probes): verdict pass or stop (the
                                                  delivery's last round rehearsed these files: no
                                                  failure here goes back to a writer)
-  snapshot.py cutover  --repo R --pr N           the permanent address to the passed deployment,
-                                                 read back
-  snapshot.py evidence --repo R --pr N --base B --product P --sprint S
+  snapshot.py cutover   --repo R --pr N          the product's `promote` of the passed deployment; the
+                                                 permanent address read until it answers HEAD; probes
+  snapshot.py evidence  --repo R --pr N --base B --product P --sprint S
                                                  the record the merge requires
-  snapshot.py summary  --repo R --pr N           how the snapshot of this run ended; on a failure its
+  snapshot.py summary   --repo R --pr N          how the snapshot of this run ended; on a failure its
                                                  reservation released
-  snapshot.py recheck  --repo R --pr N --base B  (the merge) evidence for exactly HEAD and B, and the
+  snapshot.py recheck   --repo R --pr N --base B (the merge) evidence for exactly HEAD and B, and the
                                                  permanent address answers HEAD
-  snapshot.py shown    --repo R --pr N           (the merge) the evidence recorded, or null
-  snapshot.py release  --repo R --pr N           (the merge) the reservation released
-  snapshot.py rehearse --repo R --pr N           (a delivery round's validation, author_check.py) the
-                                                 working tree as a candidate commit, deployed,
-                                                 revision, seed, probes; a failure's reason up to
-                                                 12000 characters
+  snapshot.py shown     --repo R --pr N          (the merge) the evidence recorded, or null
+  snapshot.py release   --repo R --pr N          (the merge) the reservation released
+  snapshot.py rehearse  --repo R --pr N --base B [--mode foundation|all]
+                                                 (a delivery round's validation, author_check.py) the
+                                                 working tree as a candidate commit: `provision`,
+                                                 `deploy`, the permanent address left where it
+                                                 pointed, revision, seed, probes; in a foundation
+                                                 also `promote`, then the permanent address answers
+                                                 the candidate and passes the probes. A failure's
+                                                 reason up to 12000 characters
 
 The run is $WORKFLOW_ID. One JSON document on stdout; exit 0 when the step did its part, 1 when it
 failed (its reason recorded in the state), 2 when refused.
@@ -47,13 +58,13 @@ sys.path.insert(0, GATES)
 import yaml  # noqa: E402
 
 import appform  # noqa: E402
+import product  # noqa: E402
 import projects  # noqa: E402
+import run  # noqa: E402
 import state  # noqa: E402
-import vercel  # noqa: E402
 
 SETTINGS = (yaml.safe_load(open(os.path.join(GATES, "settings.yaml"))) or {}).get("deploy") or {}
 MAX = int(SETTINGS.get("attempts", 3))
-TRANSIENT = {"auth", "quota", "provider", "token"}
 SAFE_GIT = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]
 SHA = re.compile(r"^[0-9a-f]{40}$")
 
@@ -124,7 +135,118 @@ def last_attempt(repo, pr):
 def redacted(repo, text, limit=3000):
     """Cut to its end: 3000 characters for the state file and the issue; the rehearsal's reason
     goes whole (up to 12000) into the round's validation output, for the next writer."""
-    return state.redact(text, vercel.secrets_of(state.product_dir(repo)))[-limit:]
+    return state.redact(text, product.secrets_of(state.product_dir(repo)))[-limit:]
+
+
+def _deploy_of(doc):
+    """app.yaml's deploy block, checked; a form problem is the files' (class script)."""
+    d = doc.get("deploy")
+    problems = []
+    appform.deploy_problems(d, problems, ".")
+    if problems:
+        raise product.Failed("script", "docs/architecture/app.yaml's deploy block: " + "; ".join(problems))
+    if not (isinstance(doc.get("app"), dict) and isinstance(doc["app"].get("revision"), str)):
+        raise product.Failed("script", "app.revision is not given: the pack cannot check what a deployment serves")
+    return d
+
+
+def _permanent(repo):
+    """The permanent address `provision` last printed, as the state records it."""
+    d = state.product_dir(repo)
+    with state.locked(repo):
+        url = (state.load(d).get("address") or {}).get("url")
+    if not url:
+        raise product.Failed("script", "no permanent address is recorded: provision has not run for this product")
+    return url
+
+
+def _provision(repo, tree, deploy):
+    """The product's `provision` in `tree`; the permanent address it printed, recorded."""
+    d = state.product_dir(repo)
+    extra = {"BDD_SEED_KEY": product.seed_key(d, create=True)} if deploy.get("seed") else {}
+    url, _ = product.command("provision", tree, repo, deploy, extra)
+    with state.locked(repo):
+        st = state.load(d)
+        st["address"] = {"url": url, "at": state.now()}
+        state.save(d, st)
+    return url
+
+
+def _deployed(repo, key, sha, tree, deploy, path):
+    """The address of a deployment of `sha` under `key`: one recorded that still answers its
+    revision is reused; else the product's `deploy`, recorded when it returns."""
+    d = state.product_dir(repo)
+    with state.locked(repo):
+        rec = (state.load(d).get("deployments") or {}).get(key)
+    if rec and rec.get("sha") == sha and product.answers(rec["url"], path) == sha:
+        return rec["url"]
+    url, _ = product.command("deploy", tree, repo, deploy, {"BDD_REVISION": sha})
+    with state.locked(repo):
+        st = state.load(d)
+        st.setdefault("deployments", {})[key] = {"sha": sha, "url": url, "at": state.now()}
+        state.save(d, st)
+    return url
+
+
+def _remote_checks(repo, sha, key, tree, doc):
+    """deploy (the permanent address left where it pointed), revision, seed, content: the
+    deployment's address and what the seed loaded, or product.Failed."""
+    deploy = _deploy_of(doc)
+    path = doc["app"]["revision"]
+    permanent = _permanent(repo)
+    before = product.answers(permanent, path)
+    url = _deployed(repo, key, sha, tree, deploy, path)
+    if before != sha and product.answers(permanent, path) == sha:
+        raise product.Failed("script", f"deploy.deploy moved the permanent address {permanent} to the new deployment: "
+                                       "it must leave it where it points (promote moves it)", command="deploy", url=url)
+    product.revision(url, sha, path)
+    loaded = None
+    if deploy.get("seed"):
+        loaded = product.seed(url, sha, deploy["seed"]["endpoint"], product.seed_key(state.product_dir(repo)))
+    for p in deploy.get("probes") or []:
+        why = projects.probe_problem(url, p)
+        if why:
+            raise product.Failed("probe", f"{url}: {why}", url=url)
+    return url, loaded
+
+
+def _promoted(repo, tree, deploy, url, sha, path, permanent):
+    """The product's `promote` of `url`; then the permanent address read until it answers `sha` or
+    settle_seconds pass (the provider moves an address at once and serves it a little later)."""
+    product.command("promote", tree, repo, deploy, {"BDD_DEPLOYMENT": url})
+    deadline = time.monotonic() + int(SETTINGS.get("settle_seconds", 120))
+    poll = float(os.environ.get("BDD_DEPLOY_POLL_SECONDS") or 5)
+    while True:
+        status, body = projects.get(permanent + path, timeout=int(SETTINGS.get("http_seconds", 60)))
+        if status == 200 and body.strip() == sha:
+            return
+        if time.monotonic() >= deadline:
+            raise product.Failed("promote", f"after promote the permanent address {permanent} answers {status} "
+                                            f"{body.strip()[:60]!r}, not {sha}")
+        time.sleep(poll)
+
+
+def _sealed(tree, base, deploy, name):
+    """True when deploy.<name>'s script and every file it sources are byte for byte the base's: a
+    sealed script this sprint did not unseal, which no writer of this sprint may change."""
+    if not base or name not in ("provision", "promote"):
+        return False
+    try:
+        script = appform._script(run.as_argvs(deploy[name])[0])
+        if not script:
+            return False
+        files = run.sourced(os.path.join(tree, script), tree, tree)
+    except (run.Refused, KeyError, IndexError):
+        return False
+    for rel, _, _ in files:
+        p = subprocess.run(["git", *SAFE_GIT, "show", f"{base}:{rel}"], capture_output=True, timeout=60)
+        try:
+            here = open(os.path.join(tree, rel), "rb").read()
+        except OSError:
+            return False
+        if p.returncode or p.stdout != here:
+            return False
+    return True
 
 
 # ------------------------------------------------------------------- steps
@@ -173,6 +295,31 @@ def reserve(repo, pr):
     return take(repo, run_id(), int(pr), head())
 
 
+def provision(repo, pr):
+    """The product's `provision` at HEAD: everything the deployment needs exists; the permanent
+    address recorded. A failure stops the run, its reason recorded for the summary."""
+    h = head()
+    d = state.product_dir(repo)
+    try:
+        doc = app_doc()
+        deploy = _deploy_of(doc)
+        with product.Exported(h) as tree:
+            url = _provision(repo, tree, deploy)
+    except (product.Failed, product.Refused, state.Refused) as e:
+        cls = getattr(e, "cls", "refused")
+        reason = redacted(repo, f"provision at {h[:12]} failed ({cls}): {e}")
+        with state.locked(repo):
+            st = state.load(d)
+            st["provisioned"] = {"run": run_id(), "pr": int(pr), "head": h, "ok": False, "class": cls, "reason": reason}
+            state.save(d, st)
+        raise Stop(reason)
+    with state.locked(repo):
+        st = state.load(d)
+        st["provisioned"] = {"run": run_id(), "pr": int(pr), "head": h, "ok": True, "url": url}
+        state.save(d, st)
+    return {"ok": True, "url": url}
+
+
 def begin(repo, pr):
     h = head()
     d = state.product_dir(repo)
@@ -199,20 +346,6 @@ def begin(repo, pr):
     return {"attempt": a["n"], "head": h, "resumed": resumed, "max": MAX}
 
 
-def _remote_checks(repo, phase, sha, key, doc):
-    """Deploy, revision, seed, content: the deployment's URL, or vercel.Failed."""
-    args = ["--repo", repo, "--phase", phase]
-    dep = vercel.run("deploy", [sha, *args, "--key", key])
-    url = dep["url"]
-    vercel.run("revision", [url, *args, "--sha", sha])
-    seeded = vercel.run("seed", [url, *args, "--sha", sha])
-    for p in (doc.get("deploy") or {}).get("probes") or []:
-        why = projects.probe_problem(url, p)
-        if why:
-            raise vercel.Failed("probe", f"{url}: {why}", deployment=dep["deployment"], url=url)
-    return dep, seeded
-
-
 def remote(repo, pr):
     h = head()
     a = last_attempt(repo, pr)
@@ -222,29 +355,29 @@ def remote(repo, pr):
         return {"verdict": "pass" if a["status"] == "pass" else "stop", "attempt": a["n"], "class": a.get("cls", ""),
                 "reason": a.get("reason", ""), "url": a.get("url", ""), "max": MAX}
     try:
-        dep, seeded = _remote_checks(repo, "snapshot", h, f"snapshot:{key_of(pr)}:{a['n']}:{h}", app_doc())
-    except vercel.Failed as e:
+        with product.Exported(h) as tree:
+            url, loaded = _remote_checks(repo, h, f"snapshot:{key_of(pr)}:{a['n']}:{h}", tree, app_doc())
+    except product.Failed as e:
         reason = redacted(repo, str(e))
-        # An outage, a refused credential, a quota, a canceled deployment: the attempt stays open, so
-        # a resume (once it is fixed) continues it, debiting nothing. Anything else ends the attempt,
-        # and a resume opens the next: a new deployment of the same files.
-        transient = e.cls in TRANSIENT
+        # A missing credential, a script's exit 2, no answer to the pack's own request: the attempt
+        # stays open, so a resume (once it is fixed) continues it, debiting nothing. Anything else
+        # ends the attempt, and a resume opens the next: a new deployment of the same files.
+        transient = e.cls in product.TRANSIENT
         if not transient and a["n"] >= MAX:
             reason = f"{MAX} attempts failed; the last: {reason}"
-        elif e.cls in vercel.REPAIRABLE:
+        elif e.cls in product.REPAIRABLE:
             reason += ("\nThe same files passed these checks in the delivery's last round; resume the run to deploy "
                        "again.")
         update_attempt(repo, pr, a["n"], status="begun" if transient else "stop", cls=e.cls, reason=reason,
                        url=e.extra.get("url", ""))
         return {"verdict": "stop", "attempt": a["n"], "class": e.cls, "reason": reason, "url": e.extra.get("url", ""),
                 "max": MAX}
-    except (vercel.Refused, state.Refused) as e:
+    except (product.Refused, state.Refused) as e:
         reason = redacted(repo, f"refused: {e}")
         update_attempt(repo, pr, a["n"], status="stop", cls="refused", reason=reason)
         return {"verdict": "stop", "attempt": a["n"], "class": "refused", "reason": reason, "url": "", "max": MAX}
-    update_attempt(repo, pr, a["n"], status="pass", deployment=dep["deployment"], url=dep["url"],
-                   loaded=seeded.get("loaded"))
-    return {"verdict": "pass", "attempt": a["n"], "class": "", "reason": "", "url": dep["url"], "max": MAX}
+    update_attempt(repo, pr, a["n"], status="pass", deployment=url, url=url, loaded=loaded)
+    return {"verdict": "pass", "attempt": a["n"], "class": "", "reason": "", "url": url, "max": MAX}
 
 
 # ------------------------------------------------------------------- cutover, evidence, merge
@@ -256,36 +389,42 @@ def cutover(repo, pr):
         raise Stop("no attempt passed at HEAD: nothing to cut over")
     d = state.product_dir(repo)
     try:
-        moved = vercel.run("alias", [a["url"], "--repo", repo, "--phase", "snapshot"])
-    except (vercel.Failed, vercel.Refused) as e:
-        # The switch may have applied with its answer lost: where the address points is read back.
+        doc = app_doc()
+        deploy = _deploy_of(doc)
+        path = doc["app"]["revision"]
+        permanent = _permanent(repo)
+        # Where the address points is read first: a cutover run again (a resume after a late
+        # address) finds it already moved and makes no second switch (stage 3b, run 221de7a7).
+        if product.answers(permanent, path) != h:
+            with product.Exported(h) as tree:
+                _promoted(repo, tree, deploy, a["url"], h, path, permanent)
+    except (product.Failed, product.Refused, state.Refused) as e:
         try:
-            now = vercel.run("status", ["--repo", repo]).get("deployment")
-        except (vercel.Failed, vercel.Refused, state.Refused):
-            now = None
-        moved = now is not None and now == a.get("deployment")
+            moved = product.answers(_permanent(repo), app_doc()["app"]["revision"]) == h
+        except (product.Failed, KeyError, TypeError):
+            moved = False
         reason = redacted(repo, (f"the permanent address was switched to {h[:12]}, then failed its check: {e}" if moved else
                                  f"the permanent address was not switched to {h[:12]}: {e}"))
         # The attempt's `status` stays the deploy's verdict (`pass`): a cutover that failed is run
         # again whole on a resume (stage 3b, run 221de7a7, refused its own `stop` here).
-        update_attempt(repo, pr, a["n"], cls=getattr(e, "cls", "alias"), reason=reason, aliased=moved)
+        update_attempt(repo, pr, a["n"], cls=getattr(e, "cls", "refused"), reason=reason, aliased=moved)
         raise Stop(reason)
-    for p in (app_doc().get("deploy") or {}).get("probes") or []:
-        why = projects.probe_problem(moved["url"], p)
+    for p in deploy.get("probes") or []:
+        why = projects.probe_problem(permanent, p)
         if why:
             reason = f"the permanent address serves {h[:12]} but fails its probe: {why}"
-            update_attempt(repo, pr, a["n"], cls="alias", reason=reason, aliased=True)
+            update_attempt(repo, pr, a["n"], cls="probe", reason=reason, aliased=True)
             raise Stop(reason)
     with state.locked(repo):
         st = state.load(d)
-        st["remote"] = {"url": moved["url"], "deployment": moved["deployment"], "sha": h, "at": state.now(),
+        st["remote"] = {"url": permanent, "deployment": a["url"], "sha": h, "at": state.now(),
                         "run": run_id(), "pr": int(pr)}
         state.save(d, st)
     update_attempt(repo, pr, a["n"], cutover=True)
-    return {"ok": True, "remote": moved["url"]}
+    return {"ok": True, "remote": permanent}
 
 
-def evidence(repo, pr, base, product, sprint):
+def evidence(repo, pr, base, product_n, sprint):
     h = head()
     doc = app_doc()
     d = state.product_dir(repo)
@@ -304,12 +443,10 @@ def evidence(repo, pr, base, product, sprint):
                 raise Stop("the test environment does not serve HEAD")
         else:
             rem = {}
-        led = vercel.ledger(d)
-        ev = {"repo": repo, "product": int(product), "sprint": int(sprint), "pr": int(pr), "head": h, "base": base,
+        ev = {"repo": repo, "product": int(product_n), "sprint": int(sprint), "pr": int(pr), "head": h, "base": base,
               "run": run_id(), "deploy": target,
               "validation": "the merge runs the full validation at this head",
               "remote": {"url": rem.get("url"), "deployment": rem.get("deployment"), "revision": rem.get("sha")} if target else None,
-              "database": [r.get("store") for r in ((led.get("record") or {}).get("resources") or [])] if target else [],
               "attempts": len(attempts(st, pr)), "at": state.now()}
         st["evidence"][str(int(pr))] = ev
         state.save(d, st)
@@ -326,11 +463,15 @@ def summary(repo, pr):
         ev = st["evidence"].get(str(int(pr)))
         al = list(attempts(st, pr))
         rem = st.get("remote")
+        prov = st.get("provisioned") or {}
     if ev and ev.get("head") == h and ev.get("run") == run_id():
         return 0, {"passed": True, "reason": "", "evidence": ev}
     last = al[-1] if al else None
-    reason = (last or {}).get("reason") or ("the snapshot stopped before its first attempt; the run's log says why"
-                                            if not al else f"the snapshot stopped at attempt {last['n']} ({last['status']}); the run's log says why")
+    failed_provision = prov.get("reason") if (prov.get("run") == run_id() and prov.get("head") == h
+                                              and not prov.get("ok")) else None
+    reason = (last or {}).get("reason") or failed_provision or (
+        "the snapshot stopped before its first attempt; the run's log says why"
+        if not al else f"the snapshot stopped at attempt {last['n']} ({last['status']}); the run's log says why")
     aliased = any(x.get("aliased") for x in al)
     # The stopped run does nothing more until it is resumed (its reserve runs again then): the
     # product is not held for it meanwhile.
@@ -370,10 +511,13 @@ def recheck(repo, pr, base):
     return 0, {"ok": True, "deploy": True, "remote": ev["remote"]["url"]}
 
 
-def rehearse(repo, pr):
+def rehearse(repo, pr, base=None, mode="all"):
     """The working tree (tracked and untracked, not ignored files) as a commit object of its own,
-    never moving HEAD or the index; deployed, revision, seed, content. Same tree, same candidate:
-    deployed once."""
+    never moving HEAD or the index; in a copy of it, the product's `provision` and `deploy`, the
+    permanent address left where it pointed, revision, seed, content; in a foundation (`mode`
+    foundation) also `promote`, then the permanent address answers the candidate and passes the
+    probes. Same tree, same candidate: deployed once. A failure of a sealed `provision` or
+    `promote` the base already held byte for byte is a stop: no writer of this sprint may change it."""
     doc = app_doc()
     if not deploy_target(doc):
         return 0, {"verdict": "pass", "skipped": True, "reason": "no deploy target", "candidate": ""}
@@ -386,21 +530,36 @@ def rehearse(repo, pr):
     try:
         git("read-tree", "HEAD", env=env)
         git("add", "-A", "--", ".", env=env)
-        tree = git("write-tree", env=env).strip()
-        cand = git("commit-tree", tree, "-p", head(), "-m", "bdd rehearsal candidate", env=env).strip()
+        tree_id = git("write-tree", env=env).strip()
+        cand = git("commit-tree", tree_id, "-p", head(), "-m", "bdd rehearsal candidate", env=env).strip()
     finally:
         if os.path.lexists(index):
             os.unlink(index)
+    deploy, url, loaded = None, "", None
     try:
-        dep, seeded = _remote_checks(repo, "rehearsal", cand, f"rehearsal:{int(pr)}:{cand}", doc)
-    except vercel.Failed as e:
-        stop = e.cls not in vercel.REPAIRABLE
-        return 1, {"verdict": "stop" if stop else "repair", "class": e.cls, "reason": redacted(repo, str(e), 12000),
-                   "candidate": cand}
-    except (vercel.Refused, state.Refused) as e:
+        with product.Exported(cand) as tree:
+            try:
+                deploy = _deploy_of(doc)
+                _provision(repo, tree, deploy)
+                url, loaded = _remote_checks(repo, cand, f"rehearsal:{int(pr)}:{cand}", tree, doc)
+                if mode == "foundation":
+                    permanent = _permanent(repo)
+                    _promoted(repo, tree, deploy, url, cand, doc["app"]["revision"], permanent)
+                    for p in deploy.get("probes") or []:
+                        why = projects.probe_problem(permanent, p)
+                        if why:
+                            raise product.Failed("probe", f"the permanent address {permanent} after promote: {why}")
+            except product.Failed as e:
+                reason = redacted(repo, str(e), 12000)
+                stop = e.cls not in product.REPAIRABLE
+                if not stop and e.cls == "script" and deploy and _sealed(tree, base, deploy, e.extra.get("command")):
+                    stop = True
+                    reason += (f"\ndeploy.{e.extra.get('command')} is the base's, sealed and not unsealed by this sprint's "
+                               "order: no writer of this sprint may change it.")
+                return 1, {"verdict": "stop" if stop else "repair", "class": e.cls, "reason": reason, "candidate": cand}
+    except (product.Refused, state.Refused) as e:
         return 1, {"verdict": "stop", "class": "refused", "reason": redacted(repo, f"refused: {e}"), "candidate": cand}
-    return 0, {"verdict": "pass", "class": "", "reason": "", "candidate": cand, "url": dep["url"],
-               "loaded": seeded.get("loaded")}
+    return 0, {"verdict": "pass", "class": "", "reason": "", "candidate": cand, "url": url, "loaded": loaded}
 
 
 def main(argv):
@@ -424,6 +583,8 @@ def main(argv):
         if op == "reserve":
             res = reserve(repo, pr)
             code = 0 if res.get("ok") else 1
+        elif op == "provision":
+            res = provision(repo, pr)
         elif op == "begin":
             res = begin(repo, pr)
         elif op == "remote":
@@ -446,13 +607,15 @@ def main(argv):
         elif op == "release":
             res = release(repo, run_id(), int(pr))
         elif op == "rehearse":
-            code, res = rehearse(repo, pr)
+            if opts.get("mode", "all") not in ("foundation", "all"):
+                raise state.Refused("rehearse --mode foundation|all")
+            code, res = rehearse(repo, pr, opts.get("base"), opts.get("mode", "all"))
         else:
             raise state.Refused(f"no step {op}")
     except Stop as e:
         print(json.dumps({"ok": False, "reason": redacted(repo, str(e))}))
         return 1
-    except (state.Refused, vercel.Refused, ValueError) as e:
+    except (state.Refused, product.Refused, ValueError) as e:
         print(json.dumps({"ok": False, "reason": f"refused: {e}"}))
         return 2
     print(json.dumps(res, sort_keys=True))

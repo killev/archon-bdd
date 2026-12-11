@@ -65,7 +65,7 @@ COMMANDS = ("provision", "deploy", "promote")
 REPAIRABLE = {"script", "revision", "seed", "probe", "promote"}
 TRANSIENT = {"token", "provider"}
 SHA = re.compile(r"^[0-9a-f]{40}$")
-OUTPUT = 12000
+OUTPUT = 11500  # of a command's output in a reason: with the line that names the command, 12000 at most
 
 
 class Failed(Exception):
@@ -233,8 +233,11 @@ def address(stdout):
 def _tail(p, secret):
     out = state.redact(p.stdout or "", secret).rstrip()
     err = state.redact(p.stderr or "", secret).rstrip()
-    text = (f"--- stdout, last lines ---\n{out[-OUTPUT // 3:]}\n" if out else "") + \
-           (f"--- stderr, last lines ---\n{err[-OUTPUT * 2 // 3:]}\n" if err else "")
+    # Up to OUTPUT characters in all: stdout's end (a third, when stderr has more), then stderr's.
+    out = out[-(OUTPUT // 3 if len(err) > OUTPUT * 2 // 3 else OUTPUT):]
+    err = err[max(0, len(err) - (OUTPUT - len(out))):]
+    text = (f"--- stdout, last lines ---\n{out}\n" if out else "") + \
+           (f"--- stderr, last lines ---\n{err}\n" if err else "")
     return text or "(it printed nothing)\n"
 
 

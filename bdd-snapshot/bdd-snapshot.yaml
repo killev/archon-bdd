@@ -5,16 +5,20 @@ description: |
   published head is deployed to the product's test environment; it must serve exactly that
   commit, with the content loaded and every probe passing, before the merge may go on.
 
+  The product deploys itself: the pack runs the product's own deploy scripts (app.yaml's
+  `deploy.provision`, `deploy` and `promote`) and checks what they did.
+
   target (the pull request at HEAD, clean, published, the base pinned) → reserve (the product's
-  reservation, held to the merge) → provision (read back, only what is missing is created) →
-  begin (a deployment debited, at most three in a run; one a crash left unfinished is
-  continued) → remote (deploy, revision, seed, content, probes) → cutover (the permanent
-  address to the passed deployment, read back) → evidence → publish (the links on the issue and
-  the pull request) → report (the evidence, or the reason on the issue and the run fails). The
-  delivery's last round rehearsed these files on the test environment, so a failure here is
-  not the code's: the run stops with the reason, the permanent address keeps what it served,
-  and a resume deploys again. Without a deploy target in the architecture: no deployment; the
-  evidence says so.
+  reservation, held to the merge) → provision (the product's `provision` at HEAD: everything the
+  deployment needs exists; the permanent address recorded) → begin (a deployment debited, at
+  most three in a run; one a crash left unfinished is continued) → remote (the product's
+  `deploy`, the permanent address left where it pointed, revision, seed, content, probes) →
+  cutover (the product's `promote`; the permanent address answers HEAD; probes) → evidence →
+  publish (the links on the issue and the pull request) → report (the evidence, or the reason
+  on the issue and the run fails). The delivery's last round rehearsed these files on the test
+  environment, so a failure here is not the code's: the run stops with the reason, the
+  permanent address keeps what it served, and a resume deploys again. Without a deploy target in
+  the architecture: no deployment; the evidence says so.
 
   Use when: included by a build workflow before its merge, with the sprint's pull request.
   NOT for: running by hand.
@@ -71,29 +75,21 @@ nodes:
         reservation: { type: object }
       required: [ok]
 
-  # Read back first: what the ledger and docs/pack/deploy.json record is found again; only what is
-  # missing is created (a resource or a secret name the architecture added). A changed
-  # docs/pack/deploy.json stops the snapshot: the sprint's own provision commits it (plan step 8).
+  # The product's own `provision` at HEAD (safe to run again; it creates only what is missing, by
+  # its own record): the permanent address it prints is recorded for the cutover and the merge.
   - id: provision
     depends_on: [reserve]
     when: "$target.output.deploy == 'true'"
     bash: |
       exec 3>&1 1>&2
       set -euo pipefail
-      out="$(python3 "$PACK_DIR/.shared/deploy/vercel.py" provision --repo "$INPUTS_REPO" --phase provision)" || {
-        printf '%s\n' "$out" >&2; exit 1; }
-      if [ -n "$(git -c core.hooksPath=/dev/null status --porcelain --untracked-files=all -- docs/pack/deploy.json)" ]; then
-        echo "provision changed docs/pack/deploy.json: what the architecture added is not provisioned and committed yet" >&2
-        exit 1
-      fi
-      printf '%s\n' "$out" >&3
+      python3 "$PACK_DIR/.shared/deploy/snapshot.py" provision --repo "$INPUTS_REPO" --pr "$INPUTS_PR" >&3
     output_format:
       type: object
       properties:
         ok: { type: boolean }
         url: { type: string }
-        created: { type: array, items: { type: string } }
-      required: [ok, url, created]
+      required: [ok, url]
 
   # One deployment per attempt: an attempt a crash or an outage left open, or one that passed, is
   # continued; after a failed one a resume opens the next, at most deploy.attempts in a run. Run

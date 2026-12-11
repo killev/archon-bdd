@@ -15,15 +15,17 @@ The state folder (made by the scenario, which writes `token.sha256`):
   control.json                 {"alias_lag": n}: the next n reads of a permanent address answer 404
   calls.jsonl                  one line per tool run: {command, project, created, deployment, exit}
   spy.jsonl                    one line per tool run: whether the token is in its own argument list,
-                               and in the environment or argument list of each process above it
+                               and in the environment or argument list of each process above it;
+                               its process group and $BDD_STATE_DIR
 
 The tool reads, as a product's script would: FAKE_TOKEN and FAKE_STATE (the credential's
 variables), $BDD_STATE_DIR (its record: record.json, {name: project id}, written when it creates a
 project), $BDD_SEED_KEY (provision), $BDD_REVISION (deploy), $BDD_DEPLOYMENT (promote); the
 project's name from ops/deploy/name in the folder it runs in; its faults from fault.json there,
 {<command>: {"exit": n, "log_lines": n, "revision": "wrong", "moves_address": true,
-"prints": "nothing", "sleeps": true, "once": true}} (`once`: only the first run of that command
-on these files fails). A token that is not the fake's: exit 2. A project of the wanted name that
+"prints": "nothing", "sleeps": true or <seconds>, "noop": true, "once": true}} (`noop`: promote
+exits 0 and moves nothing) (`once`: only the first run of
+that command on these files fails). A token that is not the fake's: exit 2. A project of the wanted name that
 the record does not hold: exit 2, the project left as it was. It never removes anything.
 
 Served: http://127.0.0.1:<port>/d/<id>/<path> (a deployment), /a/<name>/<path> (the permanent
@@ -172,7 +174,8 @@ def _spy(command, token):
         chain.append({"cmd": cmd.replace(b"\0", b" ").decode("utf-8", "replace")[:300],
                       "env_has": token.encode() in env, "argv_has": token.encode() in cmd})
         pid = ppid
-    append("spy.jsonl", {"command": command, "argv_has": token in " ".join(sys.argv), "chain": chain})
+    append("spy.jsonl", {"command": command, "argv_has": token in " ".join(sys.argv), "chain": chain,
+                         "pgid": os.getpgid(0), "state_dir": os.environ.get("BDD_STATE_DIR", "")})
 
 
 def tool(command):
@@ -199,7 +202,7 @@ def tool(command):
         if not first:
             fault = {}
     if fault.get("sleeps"):
-        time.sleep(3600)
+        time.sleep(3600 if fault["sleeps"] is True else float(fault["sleeps"]))
     if fault.get("exit"):
         for i in range(int(fault.get("log_lines", 0))):
             print(f"build line {i:05d} " + "." * 40, file=sys.stderr)
@@ -259,8 +262,9 @@ def tool(command):
         if not meta or meta.get("project") != name:
             print(f"{os.environ.get('BDD_DEPLOYMENT')} is no deployment of {name}", file=sys.stderr)
             return 1
-        aliases[name] = m.group(1)
-        jwrite(os.path.join(STATE, "aliases.json"), aliases)
+        if not fault.get("noop"):
+            aliases[name] = m.group(1)
+            jwrite(os.path.join(STATE, "aliases.json"), aliases)
         append("calls.jsonl", {"command": command, "project": name, "deployment": m.group(1), "exit": 0})
         if fault.get("prints") == "nothing":
             return 0

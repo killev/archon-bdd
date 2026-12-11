@@ -1,14 +1,20 @@
-"""The snapshot before a merge (plan step 7), inside fakes/run's wall: the pack's provider operations
-(.shared/deploy/vercel.py) against a fake Vercel API on this machine (fakes/lib/vercel-fake.py), the
-snapshot's steps (snapshot.py), and its scripts and the merge (snapshot-*.ts, sprint-merge.ts)
-through the fake host with a forge backed by real refs. No network, no Docker, no real deploy: the
-snapshot deploys only (rc.17: no copy is kept on this machine, and a failed deployment stops the
-run, which a resume deploys again). The full validation is a stand-in here (the other fakes and
-step 9 hold the real one)."""
+"""The snapshot before a merge (plan step 7) and a round's rehearsal, inside fakes/run's wall: the
+product's own deploy scripts (ops/deploy/*.sh, run by .shared/deploy/product.py) against a stand-in
+provider on this machine (fakes/lib/deploy-fake.py), the snapshot's steps (snapshot.py), and its
+scripts and the merge (snapshot-*.ts, sprint-merge.ts) through the fake host with a forge backed by
+real refs. No network, no Docker, no real deploy: the snapshot deploys only, and a failed
+deployment stops the run, which a resume deploys again. The full validation is a stand-in here
+(the other fakes and step 9 hold the real one).
+
+rc.20: the product deploys itself. The pack runs its three scripts with the credential's variables
+set for their process alone, decides the class from the exit code and its own checks (exit 2 a
+stop; any other failure the files'), redacts what they print, and keeps their record folder
+($BDD_STATE_DIR) outside the tree, the same in every run."""
 import atexit
 import fcntl
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -28,7 +34,7 @@ def bare(rc):
         sys.exit(rc)
 
 
-# The pack, with a stand-in full validation that records how it was called.
+# The pack, with a stand-in full validation that records how it was called, and short deadlines.
 AP = copy_pack(f"{FAKE_ROOT}/pack")
 write(f"{AP}/.shared/gates/validate.sh", '''#!/usr/bin/env bash
 set -euo pipefail
@@ -40,59 +46,94 @@ if [ -f "$here/validate.exit" ]; then code="$(cat "$here/validate.exit")"; fi
 echo "== the stand-in validation: exit $code"
 exit "$code"
 ''')
+SETTINGS = read(f"{AP}/.shared/gates/settings.yaml")
+for k, v in (("provision_seconds: 600", "provision_seconds: 20"), ("deploy_seconds: 1800", "deploy_seconds: 8"),
+             ("promote_seconds: 300", "promote_seconds: 20"), ("settle_seconds: 120", "settle_seconds: 3")):
+    assert k in SETTINGS, k
+    SETTINGS = SETTINGS.replace(k, v)
+write(f"{AP}/.shared/gates/settings.yaml", SETTINGS)
 D = f"{AP}/.shared/deploy"
 
 # git's own identity.
 os.environ["GIT_CONFIG_GLOBAL"] = f"{FAKE_ROOT}/gitconfig"
 write(os.environ["GIT_CONFIG_GLOBAL"], "[user]\n\tname = fake\n\temail = fake@example.invalid\n[init]\n\tdefaultBranch = main\n")
 
-# The credential: written by python, never held in a variable of this scenario, an argument or an
-# environment value.
+# The stand-in provider and the credential: the token written by python, never held in a variable
+# of this scenario, an argument or an environment value. The file also names the provider's state
+# folder (FAKE_STATE), as a real one names its team: a value of the file, redacted wherever shown.
+HS = f"{FAKE_ROOT}/host"
+os.makedirs(HS)
 os.mkdir(f"{os.environ['HOME']}/.bdd-pack", 0o700)
 os.environ["BDD_DEPLOY_ENV"] = f"{os.environ['HOME']}/.bdd-pack/deploy.env"
 os.environ["BDD_LIVE_DIR"] = f"{FAKE_ROOT}/live"
 os.environ["BDD_DEPLOY_POLL_SECONDS"] = "0.1"
 CRED = os.environ["BDD_DEPLOY_ENV"]
-PRODUCTS = os.environ["BDD_LIVE_DIR"]  # the products' own folders (state.py; the name is kept)
-VS = f"{FAKE_ROOT}/vercel/state.json"
-os.makedirs(f"{FAKE_ROOT}/vercel")
-must(["python3", "-", CRED, VS], input='''import hashlib, json, os, secrets, sys
-cred, vs = sys.argv[1:]
-token = "vcp_fake_" + secrets.token_hex(20)
+PRODUCTS = os.environ["BDD_LIVE_DIR"]  # the products' own folders (state.py)
+must(["python3", "-", CRED, HS], input='''import hashlib, os, secrets, sys
+cred, hs = sys.argv[1:]
+token = "fake_tok_" + secrets.token_hex(20)
 fd = os.open(cred, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
 with os.fdopen(fd, "w") as f:
-    f.write(f"VERCEL_TOKEN={token}\\nVERCEL_TEAM=factory\\n")
-json.dump({"token_sha256": hashlib.sha256(token.encode()).hexdigest(),
-           "integrations": [{"id": "icfg_1", "slug": "neon"}]}, open(vs, "w"))
+    f.write(f"FAKE_TOKEN={token}\\nFAKE_STATE={hs}\\nFAKE_UNUSED=another-value-of-the-file\\n")
+open(os.path.join(hs, "token.sha256"), "w").write(hashlib.sha256(token.encode()).hexdigest())
 ''')
-VPID = subprocess.Popen(["python3", f"{FAKES}/lib/vercel-fake.py", "--state", VS, "--port-file", f"{FAKE_ROOT}/vercel/port"])
-
+HPID = subprocess.Popen(["python3", f"{FAKES}/lib/deploy-fake.py", "serve", "--state", HS])
 
 
 @atexit.register
 def cleanup():
-    VPID.terminate()
+    HPID.terminate()
     try:
-        VPID.wait(timeout=10)
+        HPID.wait(timeout=10)
     except subprocess.TimeoutExpired:
-        VPID.kill()
-
+        HPID.kill()
 
 
 for _ in range(100):
-    if os.path.isfile(f"{FAKE_ROOT}/vercel/port") and os.path.getsize(f"{FAKE_ROOT}/vercel/port") > 0:
+    if os.path.isfile(f"{HS}/port") and os.path.getsize(f"{HS}/port") > 0:
         break
     time.sleep(0.1)
-os.environ["BDD_VERCEL_API"] = f"http://127.0.0.1:{read(f'{FAKE_ROOT}/vercel/port').strip()}"
+PORT = read(f"{HS}/port").strip()
 
 
-def vset(statement):
-    """Change the fake Vercel's state: a Python statement on `st`."""
-    with open(VS + ".lock", "a") as lk:
+def hset(statement):
+    """Change the stand-in provider's control file under its lock: a Python statement on `ctl`."""
+    with open(f"{HS}/.lock", "a") as lk:
         fcntl.flock(lk, fcntl.LOCK_EX)
-        st = jload(VS)
-        exec(statement, {"st": st})
-        write(VS, json.dumps(st))
+        try:
+            ctl = jload(f"{HS}/control.json")
+        except (OSError, ValueError):
+            ctl = {}
+        exec(statement, {"ctl": ctl})
+        write(f"{HS}/control.json", json.dumps(ctl))
+
+
+def calls():
+    """Every run of the product's scripts, as the stand-in provider logged them."""
+    try:
+        return [json.loads(l) for l in open(f"{HS}/calls.jsonl")]
+    except OSError:
+        return []
+
+
+def deployments_of(sha):
+    """The stand-in provider's deployments of a commit (their ids)."""
+    out = []
+    for did in sorted(os.listdir(f"{HS}/deployments")):
+        try:
+            if jload(f"{HS}/deployments/{did}/meta.json").get("revision") == sha:
+                out.append(did)
+        except (OSError, ValueError):
+            pass
+    return out
+
+
+def aliased(name):
+    """The deployment the stand-in provider's permanent address of `name` serves."""
+    try:
+        return jload(f"{HS}/aliases.json").get(name)
+    except (OSError, ValueError):
+        return None
 
 
 # ---------------------------------------------------------------------------------------------
@@ -153,6 +194,17 @@ app:
     - {path: /, status: 200, contains: fake-framework-marker}
     - {path: /__bdd/ready, status: 200, contains: '"database":"ok"', needs: [db]}
 '''
+DEPLOY = '''deploy:
+  credentials: [FAKE_TOKEN, FAKE_STATE]
+  provision: [bash, ops/deploy/provision.sh]
+  deploy: [bash, ops/deploy/deploy.sh]
+  promote: [bash, ops/deploy/promote.sh]
+  seed: {endpoint: /__bdd/seed}
+  files: [ops/deploy/tool.py, ops/deploy/name, content/seed.json, public/index.html]
+  probes:
+    - {path: /, status: 200, contains: fake-framework-marker}
+    - {path: /, status: 200, contains: "seeded 3"}
+'''
 COMPOSE = '''{"services": {
    "web": {"build": {"context": ".", "args": ["BDD_REVISION"]}, "ports": ["127.0.0.1::8000"], "restart": "unless-stopped", "x-fake": {"role": "web"}},
    "db": {"image": "fake/db", "volumes": ["data:/data"], "restart": "unless-stopped", "healthcheck": {"test": ["CMD", "true"]}, "x-fake": {"role": "db"}}},
@@ -161,56 +213,51 @@ COMPOSE = '''{"services": {
 COMPOSE_CMD = 'docker compose -p "$NAME" -f compose.yaml -f "$BDD_COMPOSE_OVERRIDE"'
 
 
+def deploy_script(c):
+    """A fake product's deploy script: the stand-in provider's tool, as a real one calls its CLI."""
+    return f"#!/usr/bin/env bash\n# {c}: the stand-in provider's own tool does the work\npython3 ops/deploy/tool.py {c}\n"
+
+
 def frozen_record(c):
     bare(run(["python3", f"{AP}/.shared/gates/frozen.py", "record"], cwd=c).rc)
 
 
 def mkproduct(name, wished, nodeploy=False):
     """A product: app.yaml version 2 (services in Docker, the deploy target unless nodeploy), its
-    lifecycle scripts (never run here: nothing of the product runs on this machine), the deploy files."""
+    lifecycle scripts (never run here: nothing of the product runs on this machine), its deploy
+    scripts (run by the pack, against the stand-in provider) and the deploy files."""
     P = f"{FAKE_ROOT}/p/{name}"
     must(["git", "init", "-q", "--bare", "-b", "main", f"{F}/{name}.git"])
-    for sub in ("docs/architecture", "ops", "content", "public", "tests"):
+    for sub in ("docs/architecture", "ops/deploy", "content", "public", "tests"):
         os.makedirs(f"{P}/{sub}", exist_ok=True)
     must(["git", "-C", P, "init", "-q", "-b", "main"])
     must(["git", "-C", P, "remote", "add", "origin", f"https://github.com/acme/{name}.git"])
     must(["git", "-C", P, "config", f"url.{F}/{name}.git.insteadOf", f"https://github.com/acme/{name}.git"])
-    app = APP
-    if not nodeploy:
-        app += f'''deploy:
-  provider: vercel
-  project: {wished}
-  resources: [{{id: db, integration: neon, plan: free}}]
-  secret_names: [DATABASE_URL, APP_SECRET]
-  build: vercel
-  seed: {{endpoint: /__bdd/seed}}
-  files: [vercel.json, content/seed.json, public/index.html]
-  probes:
-    - {{path: /, status: 200, contains: fake-framework-marker}}
-    - {{path: /, status: 200, contains: "seeded 3"}}
-'''
-    write(f"{P}/docs/architecture/app.yaml", app)
+    write(f"{P}/docs/architecture/app.yaml", APP + ("" if nodeploy else DEPLOY))
     write(f"{P}/compose.yaml", COMPOSE)
     write(f"{P}/ops/build.sh", f"#!/usr/bin/env bash\n{COMPOSE_CMD} build\n")
     write(f"{P}/ops/start.sh", f"#!/usr/bin/env bash\n{COMPOSE_CMD} up -d\n")
     write(f"{P}/ops/stop.sh", f"#!/usr/bin/env bash\n{COMPOSE_CMD} down -v\n")
     for c in ("reset", "dirty", "fingerprint"):
         write(f"{P}/ops/{c}.sh", f"#!/usr/bin/env bash\n{COMPOSE_CMD} exec -T db {c}\n")
-    write(f"{P}/vercel.json", "{}\n")
+    if not nodeploy:
+        for c in ("provision", "deploy", "promote"):
+            write(f"{P}/ops/deploy/{c}.sh", deploy_script(c))
+        shutil.copy(f"{FAKES}/lib/deploy-fake.py", f"{P}/ops/deploy/tool.py")
+        write(f"{P}/ops/deploy/name", f"{wished}\n")
     write(f"{P}/content/seed.json", '{"items": [1, 2, 3]}\n')
     write(f"{P}/public/index.html", "<p>fake-framework-marker</p><p>seeded {{seeded}}</p>\n")
     write(f"{P}/README.md", f"# {name}\n")
     write(f"{P}/tests/changes.md", "# changes\n")
-    if not nodeploy:
-        r_ = run(["python3", f"{D}/vercel.py", "provision", "--repo", f"github.com/acme/{name}", "--phase", "provision"], cwd=P)
-        write(f"{W}/provision-{name}.json", r_.out)
-        write(f"{W}/provision-{name}.err", r_.err)
-        if r_.rc != 0:
-            fail(f"provision {name}: {r_.out}{r_.err}".rstrip("\n"))
     frozen_record(P)
     gitc("-C", P, "add", "-A")
     gitc("-C", P, "commit", "-qm", "the foundation")
     gitc("-C", P, "push", "-q", "origin", "main")
+
+
+def fault(c, doc):
+    """The tree's fault file for the stand-in provider's tool ({} for none)."""
+    write(f"{c}/fault.json", json.dumps(doc) + "\n")
 
 
 def branch(c, name):
@@ -301,105 +348,76 @@ def permanent(name):
     return (jload(f"{PRODUCTS}/acme__{name}/state.json").get("remote") or {}).get("url", "")
 
 
-def deployments_of(sha):
-    """The fake Vercel's deployments of a commit: [readyState]."""
-    return [d["readyState"] for d in jload(VS)["deployments"].values() if d["meta"].get("bddSha") == sha]
-
-
-def provision(c, repo, env=None, merge=False):
-    r_ = run(["python3", f"{D}/vercel.py", "provision", "--repo", repo, "--phase", "provision"], cwd=c, env=env, merge=merge)
-    return r_
+def provisioned(name):
+    return jload(f"{PRODUCTS}/acme__{name}/state.json").get("provisioned") or {}
 
 
 # =============================================================================================
-# B. Provision: created once, read back after; a name the pack did not create is never adopted;
-#    a create whose answer was lost is found again, not made twice.
+# B. Provision: the product's own script, at HEAD in a copy of it; created once and found again by
+#    its own record in $BDD_STATE_DIR; a name the record does not hold is someone else's: exit 2,
+#    a stop, and the foreign project as it was.
 S = f"{FAKE_ROOT}/p/shop"
 mkproduct("shop", "shop")
-judge(r'''import json, os, sys
-out, s, vs = json.load(open(sys.argv[1])), sys.argv[2], json.load(open(sys.argv[3]))
-dj = json.load(open(os.path.join(s, "docs/pack/deploy.json")))
-ok = out["ok"] and out["project"]["name"] == "shop" and any("project shop" in c for c in out["created"]) \
-    and any("neon store shop-db" in c for c in out["created"]) and sorted(out["generated"]) == ["APP_SECRET", "BDD_SEED_KEY"]
-print("ok   provision created the project, the neon store, APP_SECRET and the seed key (DATABASE_URL came with the store)" if ok else f"FAIL provision: {out}")
-ok = dj["project"]["id"] == out["project"]["id"] and dj["team"] == "factory" and dj["git_auto_deploy"] is False \
-    and dj["url"].endswith("/a/shop.vercel.app") and dj["resources"][0]["store"].startswith("store_")
-print("ok   docs/pack/deploy.json records the ids and the permanent address, team factory, no Git auto-deploy" if ok else f"FAIL deploy.json {dj}")
-text = json.dumps(dj)
-values = [e["value"] for envs in vs["envs"].values() for e in envs.values()]
-print("ok   docs/pack/deploy.json holds no secret value" if values and not any(v in text for v in values) else f"FAIL secret in {dj}")
-p = vs["projects"][out["project"]["id"]]
-print("ok   the project has no Git repository linked" if p.get("link") is None else "FAIL linked")
-''', f"{W}/provision-shop.json", S, VS)
-r = provision(S, "github.com/acme/shop")
-try:
-    counts = (lambda d: f"{len(d['created'])} {len(d['generated'])}")(json.loads(r.out))
-except (ValueError, KeyError):
-    counts = "?"
-if r.rc == 0 and counts == "0 0" and not run(["git", "-C", S, "status", "--porcelain"]).out.strip():
-    ok("provision again creates nothing and writes docs/pack/deploy.json the same")
+rc = snap(S, "run-prov", 3, "provision")
+judge(r'''import json, os, stat, sys
+rc, out, hs, live, s, port = sys.argv[1], json.load(open(sys.argv[2])), sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6]
+proj = json.load(open(os.path.join(hs, "projects", "shop.json")))
+sd = os.path.join(live, "acme__shop", "deploy")
+rec = json.load(open(os.path.join(sd, "record.json")))
+ok = rc == "0" and out == {"ok": True, "url": f"http://127.0.0.1:{port}/a/shop"}
+print("ok   provision: the product's script made its project and printed the permanent address" if ok else f"FAIL provision {rc} {out}")
+ok = rec == {"shop": proj["id"]} and stat.S_IMODE(os.stat(sd).st_mode) == 0o700 and not os.path.realpath(sd).startswith(os.path.realpath(s) + "/")
+print("ok   $BDD_STATE_DIR (700, outside the tree) holds the id of what provision created, written when it created it" if ok else f"FAIL record {rec} {proj}")
+st = json.load(open(os.path.join(live, "acme__shop", "state.json")))
+ok = st["address"]["url"] == out["url"] and proj["env"].get("BDD_SEED_KEY") and "BDD_SEED_KEY" not in json.dumps(rec)
+print("ok   the permanent address recorded; the seed key stored as the deployment's variable, and not in the record" if ok else f"FAIL state {st.get('address')} {proj}")
+''', rc, f"{W}/run-prov-provision.json", HS, PRODUCTS, S, PORT)
+n_before = len(calls())
+rc = snap(S, "run-prov", 3, "provision")
+new = calls()[n_before:]
+if rc == 0 and [c.get("created") for c in new] == [False] and not run(["git", "-C", S, "status", "--porcelain"]).out.strip():
+    ok("provision again: found again by its record, nothing created, nothing written in the tree")
 else:
-    fail(f"provision again: exit {r.rc}: {r.out.rstrip()}")
+    fail(f"provision again: rc {rc} {new}")
+write(f"{HS}/projects/taken.json", '{"id": "prj_someone_else", "name": "taken", "env": {"THEIRS": "kept"}}\n')
+FOREIGN = read(f"{HS}/projects/taken.json")
+mkproduct("other", "taken")
 O = f"{FAKE_ROOT}/p/other"
-os.makedirs(f"{O}/docs/architecture")
-write(f"{O}/docs/architecture/app.yaml", read(f"{S}/docs/architecture/app.yaml"))
-must(["git", "-C", O, "init", "-q"])
-r = provision(O, "github.com/acme/other")
-if '"name": "shop-bdd-' in r.out:
-    ok("a wished name taken by a project the pack did not create for this product gets the product's suffix")
-else:
-    fail(f"taken name: {r.out.rstrip()}")
-vset('st["failures"].append({"method": "POST", "path": "/v11/projects", "status": 502, "times": 1, "after": True})')
-C2 = f"{FAKE_ROOT}/p/crashy"
-os.makedirs(f"{C2}/docs/architecture")
-write(f"{C2}/docs/architecture/app.yaml", read(f"{S}/docs/architecture/app.yaml").replace("project: shop", "project: crashy"))
-must(["git", "-C", C2, "init", "-q"])
-r1 = provision(C2, "github.com/acme/crashy")
-r2 = provision(C2, "github.com/acme/crashy")
-judge(r'''import json, sys
-vs, rc1, rc2, out2 = json.load(open(sys.argv[1])), sys.argv[2], sys.argv[3], json.loads(sys.argv[4])
-named = [p for p in vs["projects"].values() if p["name"].startswith("crashy")]
-ok = rc1 == "1" and rc2 == "0" and len(named) == 1 and named[0]["name"] == "crashy" and out2["project"]["name"] == "crashy"
-print("ok   a create whose answer was lost: the run fails (provider), the next finds its project by its intent: one project, no suffix"
-      if ok else f"FAIL lost create: {rc1} {rc2} {[p['name'] for p in named]} {out2}")
-''', VS, r1.rc, r2.rc, r2.out.rstrip("\n"))
+rc = snap(O, "run-prov", 3, "provision")
+judge(r'''import json, os, sys
+rc, out, prov, foreign, hs, live = sys.argv[1], json.load(open(sys.argv[2])), json.loads(sys.argv[3]), sys.argv[4], sys.argv[5], sys.argv[6]
+ok = rc == "1" and prov.get("class") == "provider" and "the name taken is taken by a project this product did not create" in prov.get("reason", "") \
+    and "the name taken is taken" in out.get("reason", "")
+print("ok   a wanted name that the record does not hold: the script exits 2, a stop (provider), the name said" if ok else f"FAIL taken {rc} {out} {prov}")
+now = open(os.path.join(hs, "projects", "taken.json")).read()
+rec = os.path.join(live, "acme__other", "deploy", "record.json")
+print("ok   the foreign project is byte for byte as it was, and not in the product's record" if now == foreign and not os.path.exists(rec) else f"FAIL foreign {now}")
+''', rc, f"{W}/run-prov-provision.json", json.dumps(provisioned("other")), FOREIGN, HS, PRODUCTS)
 
 # =============================================================================================
-# A. The credential and the API base: refused before anything is sent.
+# A. The credential: read as data; a missing file or variable stops before anything runs; a token
+#    the provider refuses is the script's exit 2, a stop.
 CR = f"{FAKE_ROOT}/creds"
-os.makedirs(f"{CR}/dir")
-write(f"{CR}/dir/empty.env", "VERCEL_TEAM=factory\n")
-CK = f"{FAKE_ROOT}/cred-ck"
-write(f"{CK}/docs/architecture/app.yaml", read(f"{S}/docs/architecture/app.yaml").replace("project: shop", "project: credck"))
+write(f"{CR}/notoken.env", f"FAKE_STATE={HS}\n")
+write(f"{CR}/badtoken.env", f"FAKE_TOKEN=not-the-fake-one\nFAKE_STATE={HS}\n")
 
 
-def cred_case(why, cred_file, cls, words):
-    r_ = run(["python3", f"{D}/vercel.py", "provision", "--repo", "github.com/acme/credck", "--phase", "provision"], cwd=CK, merge=True,
-             extra_env={"BDD_DEPLOY_ENV": cred_file})
-    if f'"class": "{cls}"' in r_.out and words in r_.out:
+def cred_case(why, cred_file, cls, words, ran):
+    n = len(calls()) + len(open(f"{HS}/spy.jsonl").readlines())
+    rc_ = snap(S, "run-cred", 3, "provision", extra_env={"BDD_DEPLOY_ENV": cred_file})
+    p = provisioned("shop")
+    m = len(calls()) + len(open(f"{HS}/spy.jsonl").readlines())
+    if rc_ == 1 and p.get("class") == cls and words in p.get("reason", "") and (m > n) == ran:
         ok(f"credential: {why} ({cls})")
     else:
-        fail(f"credential {why}: {r_.out.rstrip()}")
+        fail(f"credential {why}: rc {rc_} {p} ran {m > n}")
 
 
-cred_case("a credential file without a token stops (no token)", f"{CR}/dir/empty.env", "token", "no VERCEL_TOKEN")
-r = run(["python3", f"{D}/vercel.py", "status", "--repo", "github.com/acme/shop"], cwd=FAKE_ROOT, merge=True,
-        extra_env={"BDD_VERCEL_API": "https://evil.example"})
-if r.rc == 2 and "127.0.0.1" in r.out:
-    ok("an API base other than this machine is refused (exit 2)")
-else:
-    fail(f"api base: exit {r.rc}: {r.out.rstrip()}")
-no_cred = {k: v for k, v in os.environ.items() if k != "BDD_DEPLOY_ENV"}
-r = run(["python3", f"{D}/vercel.py", "provision", "--repo", "github.com/acme/credck", "--phase", "provision"], cwd=CK, merge=True, env=no_cred)
-if r.rc == 2 and "never the real one" in r.out:
-    ok("the fake's transport never takes the real credential file")
-else:
-    fail(f"real credential over the fake: exit {r.rc}: {r.out.rstrip()}")
-r = run(["python3", f"{D}/vercel.py", "remove", "--repo", "github.com/acme/shop"], cwd=FAKE_ROOT, merge=True)
-if r.rc == 2 and "none deletes" in r.out:
-    ok("there is no delete operation")
-else:
-    fail(f"delete op: exit {r.rc}: {r.out.rstrip()}")
+cred_case("a credential file without a variable deploy.credentials names stops before any script runs", f"{CR}/notoken.env", "token",
+          "the credential file holds no FAKE_TOKEN", False)
+cred_case("no credential file stops before any script runs", f"{CR}/no-such.env", "token", "no credential file at", False)
+cred_case("a token the provider refuses: the script's exit 2, a stop", f"{CR}/badtoken.env", "provider",
+          "the provider refused the credential", True)
 
 
 # =============================================================================================
@@ -418,6 +436,10 @@ if h("t1", S, "run-s1", ".shared/scripts/snapshot-target.ts", pr=3, kind="coding
 else:
     fail(f"target: {cat('t1.err')}")
 ok("reserve: the product reserved for run-s1") if ok_(snap(S, "run-s1", 3, "reserve")) else fail(f"reserve: {cat('run-s1-reserve.json')}")
+if ok_(snap(S, "run-s1", 3, "provision")) and field("run-s1-provision", "url") == f"http://127.0.0.1:{PORT}/a/shop":
+    ok("provision: the product's provision at HEAD, its permanent address recorded")
+else:
+    fail(f"provision s1: {cat('run-s1-provision.json', 'run-s1-provision.err')}")
 if ok_(snap(S, "run-s1", 3, "begin")) and field("run-s1-begin", "attempt") == "1":
     ok("begin: attempt 1 debited")
 else:
@@ -427,7 +449,7 @@ if ok_(snap(S, "run-s1", 3, "remote")) and field("run-s1-remote", "verdict") == 
 else:
     fail(f"remote: {cat('run-s1-remote.json', 'run-s1-remote.err')}")
 if ok_(snap(S, "run-s1", 3, "cutover")) and sorted(jload(f"{W}/run-s1-cutover.json")) == ["ok", "remote"]:
-    ok("cutover: the permanent address switched to the deployment and read back; nothing else is switched")
+    ok("cutover: the product's promote switched the permanent address to the deployment, read back")
 else:
     fail(f"cutover: {cat('run-s1-cutover.json', 'run-s1-cutover.err')}")
 B1 = base_of(S)
@@ -436,17 +458,16 @@ if ok_(snap(S, "run-s1", 3, "evidence", "--base", B1, "--product", "1", "--sprin
 else:
     fail(f"evidence: {cat('run-s1-evidence.json', 'run-s1-evidence.err')}")
 judge(r'''import json, sys, urllib.request
-ev, a, st, vs = json.load(open(sys.argv[1])), sys.argv[2], json.loads(sys.argv[3]), json.load(open(sys.argv[4]))
-ok = ev["head"] == a and ev["remote"]["revision"] == a and ev["deploy"] is True and ev["database"] and "local" not in ev
-print("ok   the evidence: head, base, the test environment's revision, the deployment and the database ids; no local copy" if ok else f"FAIL evidence {ev}")
+ev, a, st, deps = json.load(open(sys.argv[1])), sys.argv[2], json.loads(sys.argv[3]), json.loads(sys.argv[4])
+ok = ev["head"] == a and ev["remote"]["revision"] == a and ev["deploy"] is True and "database" not in ev and "local" not in ev \
+    and "/d/" in ev["remote"]["deployment"] and ev["remote"]["url"].endswith("/a/shop")
+print("ok   the evidence: head, base, the test environment's revision, the permanent address and the deployment's; no local copy" if ok else f"FAIL evidence {ev}")
 rev = urllib.request.urlopen(ev["remote"]["url"] + "/__bdd/revision", timeout=5).read().decode()
 print("ok   the permanent address answers the head" if rev == a else f"FAIL permanent answers {rev}")
 ok = st["remote"]["sha"] == a and not {"current", "candidates", "tailscale"} & set(st) and "tailscale" not in ev
 print("ok   the state records what the permanent address serves, and nothing of a kept copy or of Tailscale" if ok else f"FAIL state {sorted(st)} {sorted(ev)}")
-dep = [d for d in vs["deployments"].values() if d["meta"].get("bddSha") == a]
-ok = len(dep) == 1 and dep[0]["target"] == "production" and dep[0]["autoAssignCustomDomains"] is False and dep[0]["env"]["BDD_REVISION"] == a
-print("ok   one production deployment that took no domain, built with BDD_REVISION" if ok else f"FAIL deployments {dep}")
-''', f"{W}/run-s1-evidence.json", A, product_state("shop"), VS)
+print("ok   one deployment of the head, given BDD_REVISION" if len(deps) == 1 else f"FAIL deployments {deps}")
+''', f"{W}/run-s1-evidence.json", A, product_state("shop"), json.dumps(deployments_of(A)))
 EVIDENCE1 = read(f"{W}/run-s1-evidence.json").rstrip("\n")
 if h("pub1", S, "run-s1", ".shared/scripts/snapshot-publish.ts", evidence=EVIDENCE1):
     ok("publish: the links on the issue and the pull request")
@@ -488,10 +509,11 @@ gitc("-C", S, "reset", "-q", "--hard", A)
 fail("recheck passed another base") if ok_(snap(S, "run-s1", 3, "recheck", "--base", A)) else ok("evidence for another base is refused")
 # The permanent address answers another commit (someone switched it since the snapshot): the merge
 # stops. With the kept copy gone this is the only "still serves" test the merge has (K).
-DID = jload(VS)["aliases"]["shop.vercel.app"]
-vset(f'st["deployments"][{DID!r}]["env"]["BDD_REVISION"] = "0" * 40')
+META = f"{HS}/deployments/{aliased('shop')}/meta.json"
+KEPT = read(META)
+write(META, KEPT.replace(A, "0" * 40))
 rc = snap(S, "run-s1", 3, "recheck", "--base", B1)
-vset(f'st["deployments"][{DID!r}]["env"]["BDD_REVISION"] = {A!r}')
+write(META, KEPT)
 if rc == 1 and "the permanent address answers 200 '0000" in cat("run-s1-recheck.json") and f"not {A[:12]}" in cat("run-s1-recheck.json"):
     ok("recheck: a permanent address that answers another commit stops the merge")
 else:
@@ -521,26 +543,27 @@ print("ok   the reservation is released at the merge" if prod_st["reservation"] 
 ''', FSTATE, f"{F}/shop.git", A, f"{AP}/.shared/gates/validate.log", product_state("shop"))
 
 # =============================================================================================
-# D. S2: the deployment fails (a build that does not repeat): the run stops with the reason, the
+# D. S2: the product's deploy fails (a build that does not repeat): the run stops with the reason, the
 #    permanent address keeps what it served, nothing is repaired or committed; resumed, the same
 #    files are deployed again as attempt 2 and pass. (Before rc.17: fail → repair → pass.)
 sprint("shop", 4, 5, "sprint-2", "run-s2")
 branch(S, "sprint-2")
-write(f"{S}/vercel.json", '{"fake": {"build": "error", "once": true}}\n')
+fault(S, {"deploy": {"exit": 1, "once": True, "log_lines": 3}})
 frozen_record(S)
 commit(S, "sprint 2")
 B = head(S)
 if not ok_(snap(S, "run-s2", 5, "reserve")):
     fail(f"reserve s2: {cat('run-s2-reserve.json')}")
+bare(snap(S, "run-s2", 5, "provision"))
 bare(snap(S, "run-s2", 5, "begin"))
 rc = snap(S, "run-s2", 5, "remote")
-if rc == 1 and field("run-s2-remote", "verdict") == "stop" and field("run-s2-remote", "class") == "build":
-    ok("a failed build stops the snapshot: verdict stop (class build), nothing goes to a repairer")
+if rc == 1 and field("run-s2-remote", "verdict") == "stop" and field("run-s2-remote", "class") == "script":
+    ok("a failed deploy script stops the snapshot: verdict stop (class script), nothing goes to a repairer")
 else:
     fail(f"s2 remote: rc {rc} {cat('run-s2-remote.json', 'run-s2-remote.err')}")
-if "deploy configuration is broken" in cat("run-s2-remote.json") and \
+if "Error: deploy failed as fault.json says" in cat("run-s2-remote.json") and "build line 00002" in cat("run-s2-remote.json") and \
         "passed these checks in the delivery's last round; resume the run to deploy again" in cat("run-s2-remote.json"):
-    ok("the reason holds the build log's line and says the same files passed in the delivery's last round: resume to deploy again")
+    ok("the reason holds the end of what the script printed and says the same files passed in the delivery's last round: resume to deploy again")
 else:
     fail(f"reason: {cat('run-s2-remote.json')}")
 rc = snap(S, "run-s2", 5, "cutover")
@@ -571,7 +594,7 @@ if ok_(snap(S, "run-s2", 5, "remote")) and field("run-s2-remote", "verdict") == 
     ok("attempt 2 passes: the same files, deployed again")
 else:
     fail(f"attempt 2: {cat('run-s2-remote.json')}")
-vset('st["alias_lag"] = 2')
+hset('ctl["alias_lag"] = 2')
 if ok_(snap(S, "run-s2", 5, "cutover")):
     ok("cutover after the resume, after the address answered 404 twice right after the switch")
 else:
@@ -582,7 +605,7 @@ if not ok_(snap(S, "run-s2", 5, "evidence", "--base", B2B, "--product", "1", "--
 judge(r'''import json, sys
 st, b, ev, deps = json.loads(sys.argv[1]), sys.argv[2], json.load(open(sys.argv[3])), json.loads(sys.argv[4])
 print("ok   the head serves at the permanent address" if st["remote"]["sha"] == b else f"FAIL remote {st['remote']}")
-print("ok   two deployments of the head: the failed one and the resume's" if sorted(deps) == ["ERROR", "READY"] else f"FAIL deployments {deps}")
+print("ok   one deployment of the head: the failed run made none, the resume made one" if len(deps) == 1 else f"FAIL deployments {deps}")
 ok = ev["attempts"] == 2 and ev["validation"] == "the merge runs the full validation at this head" and ev["head"] == b
 print("ok   the evidence: two attempts at this head; the merge runs the full validation" if ok else f"FAIL evidence {ev}")
 ''', product_state("shop"), B, f"{W}/run-s2-evidence.json", json.dumps(deployments_of(B)))
@@ -665,13 +688,15 @@ print("ok   the sprint is closed" if next(i for i in r["issues"] if i["number"] 
 #    the reason on the issue, the permanent address still serving the sprint before.
 sprint("shop", 6, 7, "sprint-3", "run-s3")
 branch(S, "sprint-3")
-write(f"{S}/vercel.json", '{"fake": {"build": "error"}}\n')
+fault(S, {"deploy": {"exit": 1}})
 frozen_record(S)
 commit(S, "sprint 3")
 C3 = head(S)
+E0 = len(calls())
 for n in (1, 2, 3):
     if not ok_(snap(S, "run-s3", 7, "reserve")):  # a resume takes the reservation again
         fail(f"reserve s3/{n}: {cat('run-s3-reserve.json')}")
+    bare(snap(S, "run-s3", 7, "provision"))
     if not (ok_(snap(S, "run-s3", 7, "begin")) and field("run-s3-begin", "attempt") == str(n)):
         fail(f"begin s3/{n}: {cat('run-s3-begin.json', 'run-s3-begin.err')}")
     rc = snap(S, "run-s3", 7, "remote")
@@ -696,16 +721,17 @@ if h("rep3", S, "run-s3", ".shared/scripts/snapshot-report.ts", pr=7):
 else:
     ok("report: the run fails, no merge")
 judge(r'''import json, sys, urllib.request
-st, prod_st, b2, deps = json.load(open(sys.argv[1])), json.loads(sys.argv[2]), sys.argv[3], json.loads(sys.argv[4])
+st, prod_st, b2, deps, runs = json.load(open(sys.argv[1])), json.loads(sys.argv[2]), sys.argv[3], json.loads(sys.argv[4]), json.loads(sys.argv[5])
 r = next(x for x in st["repos"] if x["path"] == "acme/shop")
 c = [x for x in next(i for i in r["issues"] if i["number"] == 6)["comments"] if x["body"].startswith("<!-- bdd:snapshot-stopped -->")]
 ok = len(c) == 1 and "3 attempts failed" in c[0]["body"] and b2 in c[0]["body"]
 print("ok   the reason is on the issue, with what the permanent address still serves" if ok else f"FAIL stop comment {c}")
 rev = urllib.request.urlopen(prod_st["remote"]["url"] + "/__bdd/revision", timeout=5).read().decode()
 print("ok   the permanent address still serves the sprint before" if prod_st["remote"]["sha"] == b2 and rev == b2 else f"FAIL remote {prod_st['remote']} answers {rev}")
-print("ok   three deployments of the head, one per attempt" if deps == ["ERROR"] * 3 else f"FAIL deployments {deps}")
+print("ok   three runs of the deploy script for the head, one per attempt, none of them a deployment" if deps == [] and len(runs) == 3 else f"FAIL deployments {deps} {runs}")
 print("ok   the stopped run gave the reservation back" if prod_st["reservation"] is None else f"FAIL reservation {prod_st['reservation']}")
-''', FSTATE, product_state("shop"), B2, json.dumps(deployments_of(C3)))
+''', FSTATE, product_state("shop"), B2, json.dumps(deployments_of(C3)),
+      json.dumps([c for c in calls()[E0:] if c.get("command") == "deploy" and c.get("exit") == 1]))
 write(f"{W}/art-run-s3/pr", "7\n")
 if h("m3", S, "run-s3", ".shared/scripts/sprint-merge.ts", product=1, pr=7, kind="coding"):
     fail("merged without evidence")
@@ -715,28 +741,23 @@ else:
     fail(f"m3: {cat('m3.err')}")
 
 # =============================================================================================
-# F. S4: an outage stops the run, the attempt stays open; resumed, it continues (no debit).
+# F. S4: an outage (the deploy script's exit 2) stops the run, the attempt stays open; resumed, it
+#    continues (no debit).
 sprint("shop", 8, 9, "sprint-4", "run-s4")
 branch(S, "sprint-4")
-write(f"{S}/vercel.json", "{}\n")
+fault(S, {"deploy": {"exit": 2, "once": True}})
 write(f"{S}/public/index.html", "<p>fake-framework-marker</p><p>seeded {{seeded}}</p><p>sprint 4</p>\n")
 frozen_record(S)
 commit(S, "sprint 4")
 C4 = head(S)
-bare(snap(S, "run-s4", 9, "reserve"))
-bare(snap(S, "run-s4", 9, "begin"))
-vset('st["failures"].append({"method": "POST", "path": "/v13/deployments", "status": 503, "times": 1})')
+for step in ("reserve", "provision", "begin"):
+    bare(snap(S, "run-s4", 9, step))
 rc = snap(S, "run-s4", 9, "remote")
-if rc == 1 and field("run-s4-remote", "class") == "provider" and field("run-s4-remote", "verdict") == "stop":
-    ok("an outage (503) stops the run with the reason: class provider")
+if rc == 1 and field("run-s4-remote", "class") == "provider" and field("run-s4-remote", "verdict") == "stop" \
+        and "exited 2: nothing in the files can mend it" in cat("run-s4-remote.json"):
+    ok("an outage (the script's exit 2) stops the run with the reason: class provider")
 else:
     fail(f"outage: rc {rc} {cat('run-s4-remote.json')}")
-vset('st["failures"].append({"method": "GET", "path": "/v9/projects", "status": 401, "times": 1})')
-r = provision(S, "github.com/acme/shop")
-if '"class": "auth"' in r.out and '"repairable": false' in r.out:
-    ok("a refused credential (401) is class auth, not repairable")
-else:
-    fail(f"auth: {r.out.rstrip()}")
 if ok_(snap(S, "run-s4", 9, "begin")) and field("run-s4-begin", "attempt") == "1" and field("run-s4-begin", "resumed") == "True":
     ok("resumed after the outage: the same attempt, nothing debited")
 else:
@@ -752,118 +773,94 @@ else:
 snap(S, "run-s4", 9, "release")
 
 # =============================================================================================
-# G. Crash mid-attempt: the attempt is continued, the deployment found again, not made twice.
+# G. Crash mid-attempt (the pack's step and the script both killed while it deploys): the attempt
+#    is continued, the budget kept; the resume deploys once.
 sprint("shop", 10, 11, "sprint-5", "run-s5")
 branch(S, "sprint-5")
-write(f"{S}/vercel.json", "{}\n")
+fault(S, {"deploy": {"sleeps": 30, "once": True}})
 write(f"{S}/content/seed.json", '{"items": [1, 2, 3], "five": true}\n')
 frozen_record(S)
 commit(S, "sprint 5")
 D5 = head(S)
-bare(snap(S, "run-s5", 11, "reserve"))
-bare(snap(S, "run-s5", 11, "begin"))
-vset('st["build_delay"] = 30')
+for step in ("reserve", "provision", "begin"):
+    bare(snap(S, "run-s5", 11, step))
+SPY0 = len(open(f"{HS}/spy.jsonl").readlines())
 with open(f"{W}/s5-crash.out", "w") as fh:
     RP = subprocess.Popen(["python3", f"{D}/snapshot.py", "remote", "--repo", "github.com/acme/shop", "--pr", "11"], cwd=S,
-                          env={**os.environ, "WORKFLOW_ID": "run-s5", "ARTIFACTS_DIR": f"{W}/art-run-s5"}, stdout=fh, stderr=subprocess.STDOUT)
-for _ in range(100):
-    try:
-        if any(d_["meta"].get("bddSha") == D5 for d_ in jload(VS)["deployments"].values()):
-            break
-    except (OSError, ValueError):
-        pass
+                          env={**os.environ, "WORKFLOW_ID": "run-s5", "ARTIFACTS_DIR": f"{W}/art-run-s5"}, stdout=fh,
+                          stderr=subprocess.STDOUT, start_new_session=True)
+pgid = None
+for _ in range(200):
+    lines_ = [json.loads(l) for l in open(f"{HS}/spy.jsonl").readlines()[SPY0:]]
+    pgid = next((x["pgid"] for x in lines_ if x["command"] == "deploy"), None)
+    if pgid:
+        break
     time.sleep(0.1)
-time.sleep(0.5)
-RP.kill()
+for g_ in (RP.pid, pgid):
+    try:
+        os.killpg(g_, 9)
+    except (ProcessLookupError, TypeError):
+        pass
 RP.wait()
-vset('st["build_delay"] = 0')
 if ok_(snap(S, "run-s5", 11, "begin")) and field("run-s5-begin", "attempt") == "1":
     ok("after the crash: the same attempt, the budget kept")
 else:
     fail(f"s5 begin: {cat('run-s5-begin.json')}")
 if not (ok_(snap(S, "run-s5", 11, "remote")) and field("run-s5-remote", "verdict") == "pass"):
     fail(f"s5 remote: {cat('run-s5-remote.json', 'run-s5-remote.err')}")
-judge(r'''import json, sys
-st, d5 = json.load(open(sys.argv[1])), sys.argv[2]
-n = sum(1 for d in st["deployments"].values() if d["meta"].get("bddSha") == d5)
-print("ok   one deployment of the head: the crashed attempt's, found again" if n == 1 else f"FAIL {n} deployments of {d5}")
-''', VS, D5)
+deps = deployments_of(D5)
+ok("one deployment of the head: the resume's") if len(deps) == 1 else fail(f"{len(deps)} deployments of {D5}")
 snap(S, "run-s5", 11, "release")
 
 # =============================================================================================
-# G2. A deployment the provider canceled (L3): the run stops (class provider) and the attempt stays
-#     open; resumed, the same attempt makes a new deployment instead of finding the canceled one.
-sprint("shop", 20, 21, "sprint-10", "run-s10")
-branch(S, "sprint-10")
-write(f"{S}/vercel.json", '{"fake": {"build": "canceled", "once": true}}\n')
-frozen_record(S)
-commit(S, "sprint 10")
-HC = head(S)
-bare(snap(S, "run-s10", 21, "reserve"))
-bare(snap(S, "run-s10", 21, "begin"))
-rc = snap(S, "run-s10", 21, "remote")
-if rc == 1 and field("run-s10-remote", "verdict") == "stop" and field("run-s10-remote", "class") == "provider" \
-        and "resume the run" not in cat("run-s10-remote.json"):
-    ok("a canceled deployment stops the run: class provider, the attempt left open")
-else:
-    fail(f"canceled: rc {rc} {cat('run-s10-remote.json', 'run-s10-remote.err')}")
-if h("rep10", S, "run-s10", ".shared/scripts/snapshot-report.ts", pr=21):
-    fail("the report passed a canceled snapshot")
-bare(snap(S, "run-s10", 21, "reserve"))
-if ok_(snap(S, "run-s10", 21, "begin")) and field("run-s10-begin", "attempt") == "1" and field("run-s10-begin", "resumed") == "True":
-    ok("resumed after the cancel: the same attempt, nothing debited")
-else:
-    fail(f"begin after cancel: {cat('run-s10-begin.json', 'run-s10-begin.err')}")
-rc = snap(S, "run-s10", 21, "remote")
-deps = deployments_of(HC)
-if rc == 0 and field("run-s10-remote", "verdict") == "pass" and sorted(deps) == ["CANCELED", "READY"]:
-    ok("the resumed attempt deploys anew (the canceled deployment is not reused) and passes")
-else:
-    fail(f"remote after cancel: rc {rc} deployments {deps} {cat('run-s10-remote.json')}")
-snap(S, "run-s10", 21, "release")
-
-# =============================================================================================
-# H. A wrong commit; a seed that loads nothing; a failed alias switch and the cutover run again.
-for n_, iss, pr_, conf, seed, cls, words in ((7, 14, 15, '{"fake": {"revision": "wrong"}}\n', None, "revision", "answers"),
-                                             (8, 16, 17, "{}\n", '{"items": []}\n', "seed", "loaded no content")):
+# H. A wrong commit; a seed that loads nothing; a deploy that moves the permanent address; a failed
+#    promote and the cutover run again.
+for n_, iss, pr_, flt, seed, cls, words in ((7, 14, 15, {"deploy": {"revision": "wrong"}}, None, "revision", "answers"),
+                                            (8, 16, 17, {}, '{"items": []}\n', "seed", "loaded no content"),
+                                            (6, 12, 13, {"deploy": {"moves_address": True}}, None, "script",
+                                             "moved the permanent address")):
     rid = f"run-s{n_}"
     sprint("shop", iss, pr_, f"sprint-{n_}", rid)
     branch(S, f"sprint-{n_}")
-    write(f"{S}/vercel.json", conf)
+    fault(S, flt)
     if seed:
         write(f"{S}/content/seed.json", seed)
     frozen_record(S)
     commit(S, f"sprint {n_}")
-    for step in ("reserve", "begin"):
+    kept = aliased("shop")
+    for step in ("reserve", "provision", "begin"):
         bare(snap(S, rid, pr_, step))
     rc = snap(S, rid, pr_, "remote")
     if rc == 1 and field(f"{rid}-remote", "verdict") == "stop" and field(f"{rid}-remote", "class") == cls \
             and words in cat(f"{rid}-remote.json") and "resume the run to deploy again" in cat(f"{rid}-remote.json"):
         ok({"revision": "a deployment answering another commit: class revision, the run stops; a resume deploys again",
-            "seed": "a seed that answers 200 and loads nothing: class seed, the run stops; a resume deploys again"}[cls])
+            "seed": "a seed that answers 200 and loads nothing: class seed, the run stops; a resume deploys again",
+            "script": "a deploy that moved the permanent address: class script, the run stops"}[cls])
     else:
         fail(f"{cls}: rc {rc} {cat(f'{rid}-remote.json')}")
+    if cls == "script":
+        write(f"{HS}/aliases.json", json.dumps({**jload(f"{HS}/aliases.json"), "shop": kept}))
     snap(S, rid, pr_, "release")
 
 sprint("shop", 18, 19, "sprint-9", "run-s9")
 branch(S, "sprint-9")
-write(f"{S}/vercel.json", "{}\n")
+fault(S, {"promote": {"exit": 1, "once": True}})
+write(f"{S}/content/seed.json", '{"items": [1, 2, 3]}\n')
 write(f"{S}/public/index.html", "<p>fake-framework-marker</p><p>seeded {{seeded}}</p><p>sprint 9</p>\n")
 frozen_record(S)
 commit(S, "sprint 9")
 H9 = head(S)
-before = jload(VS)["aliases"]["shop.vercel.app"]
-for step in ("reserve", "begin", "remote"):
+before = aliased("shop")
+for step in ("reserve", "provision", "begin", "remote"):
     bare(snap(S, "run-s9", 19, step))
-vset('st["failures"].append({"method": "POST", "path": "/v2/deployments", "status": 500, "times": 1})')
 rc = snap(S, "run-s9", 19, "cutover")
 judge(r'''import json, sys
-rc, out, st, c4, vs, before = sys.argv[1], json.load(open(sys.argv[2])), json.loads(sys.argv[3]), sys.argv[4], json.load(open(sys.argv[5])), sys.argv[6]
-ok = rc == "1" and "permanent address was not switched" in out.get("reason", "")
-print("ok   a failed alias switch stops the run with the reason" if ok else f"FAIL alias {rc} {out}")
-ok = st["remote"]["sha"] == c4 and vs["aliases"]["shop.vercel.app"] == before
-print("ok   the permanent address stays where it was" if ok else f"FAIL after alias failure {st['remote']} {vs['aliases']}")
-''', rc, f"{W}/run-s9-cutover.json", product_state("shop"), C4, VS, before)
+rc, out, st, c4, now, before = sys.argv[1], json.load(open(sys.argv[2])), json.loads(sys.argv[3]), sys.argv[4], sys.argv[5], sys.argv[6]
+ok = rc == "1" and "permanent address was not switched" in out.get("reason", "") and "promote exited 1" in out.get("reason", "")
+print("ok   a failed promote stops the run with the reason" if ok else f"FAIL promote {rc} {out}")
+ok = st["remote"]["sha"] == c4 and now == before
+print("ok   the permanent address stays where it was" if ok else f"FAIL after promote failure {st['remote']} {now} {before}")
+''', rc, f"{W}/run-s9-cutover.json", product_state("shop"), C4, str(aliased("shop")), str(before))
 # The fakes' rule after 3b: a step that fails in the middle must not write what makes its own next run
 # refuse. A resume runs the reservation and begin again (both always_run): the passed attempt is
 # continued, its deployment's verdict read back, and the cutover run again makes the switch.
@@ -911,40 +908,105 @@ print("ok   no deployment and no attempt; a new product's state has no kept copy
 ''', product_state("plain"))
 
 # =============================================================================================
-# J. The foundation's rehearsal: the working tree (tracked and untracked) as a candidate, deployed
-#    once per tree; git, the one program vercel.py starts, never sees the token.
-write(f"{FAKE_ROOT}/gitspy/git", f'''#!/usr/bin/python3
-import os, shlex, sys
-with open({FAKE_ROOT + "/gitspy.log"!r}, "a") as log:
-    log.write("argv:" + "".join(" " + shlex.quote(a) for a in sys.argv[1:]) + "\\n")
-    log.write("".join(f"{{k}}={{v}}\\n" for k, v in os.environ.items()))
-os.execv("/usr/bin/git", ["/usr/bin/git", *sys.argv[1:]])
-''', mode=0o755)
+# J. A round's rehearsal: the working tree (tracked and untracked) as a candidate, in a copy of
+#    which the pack runs provision and deploy, deployed once per tree; promote only in a
+#    foundation's; the classes of what a script did; a sealed provision failing is a stop; what a
+#    script prints reaches the writer redacted.
 write(f"{S}/public/extra.html", "<p>fake-framework-marker</p><p>seeded {{seeded}}</p><p>untracked</p>\n")
-if ok_(snap(S, "run-r", 19, "rehearse")) and field("run-r-rehearse", "verdict") == "pass":
-    ok("rehearse: the working tree deployed and checked")
-else:
-    fail(f"rehearse: {cat('run-r-rehearse.json', 'run-r-rehearse.err')}")
-CAND = field("run-r-rehearse", "candidate")
-if not ok_(snap(S, "run-r", 19, "rehearse", extra_env={"PATH": f"{FAKE_ROOT}/gitspy:{os.environ['PATH']}"})):
-    fail("rehearse again")
-judge(r'''import base64, json, subprocess, sys
-vs, cand, s = json.load(open(sys.argv[1])), sys.argv[2], sys.argv[3]
-deps = [d for d in vs["deployments"].values() if d["meta"].get("bddSha") == cand]
-print("ok   the same tree is deployed once" if len(deps) == 1 else f"FAIL {len(deps)} deployments of the candidate")
-files = {f["file"] for f in deps[0]["files"]} if deps else set()
-print("ok   the untracked file went with the candidate" if "public/extra.html" in files else f"FAIL files {sorted(files)}")
-head = subprocess.run(["git", "-C", s, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
-status = subprocess.run(["git", "-C", s, "status", "--porcelain"], capture_output=True, text=True).stdout
-print("ok   HEAD and the index are untouched" if cand != head and "?? public/extra.html" in status else f"FAIL {head} {status}")
-''', VS, CAND, S)
+kept = aliased("shop")
+
+
+def chk(cond, what, why):
+    check(cond, what, str(why)[-1500:])
+
+
+def rehearse(name, mode="all", extra_env=None):
+    """snapshot.py rehearse on the working tree, the base the sprint's (H9); its JSON."""
+    rc_ = snap(S, f"run-r-{name}", 19, "rehearse", "--base", H9, "--mode", mode, extra_env=extra_env)
+    try:
+        return rc_, jload(f"{W}/run-r-{name}-rehearse.json")
+    except (OSError, ValueError):
+        return rc_, {"raw": cat(f"run-r-{name}-rehearse.json", f"run-r-{name}-rehearse.err")}
+
+
+rc, doc = rehearse("a")
+CAND = doc.get("candidate", "")
+chk(rc == 0 and doc.get("verdict") == "pass", "rehearse: the working tree provisioned, deployed and checked", doc)
+chk(aliased("shop") == kept, "a feature sprint's rehearsal runs no promote: the permanent address is where it was", aliased("shop"))
+rc, doc = rehearse("a2")
+deps = deployments_of(CAND)
+chk(rc == 0 and doc.get("candidate") == CAND and len(deps) == 1, "the same tree is deployed once", deps)
+chk(bool(deps) and os.path.isfile(f"{HS}/deployments/{deps[0]}/files/public/extra.html") and
+      not os.path.exists(f"{HS}/deployments/{deps[0]}/files/.git"),
+      "the untracked file went with the candidate; the copy holds the commit's files only, no .git", deps)
+status = run(["git", "-C", S, "status", "--porcelain"]).out
+chk(head(S) == H9 and "?? public/extra.html" in status and CAND != H9, "HEAD and the index are untouched", status)
+rc, doc = rehearse("f", mode="foundation")
+chk(rc == 0 and doc.get("verdict") == "pass" and aliased("shop") == deployments_of(CAND)[0]
+      and serves(f"http://127.0.0.1:{PORT}/a/shop", CAND),
+      "a foundation's rehearsal also promotes: the permanent address answers the candidate and passes the probes", doc)
+fault(S, {"provision": {"exit": 1}})
+rc, doc = rehearse("sealed")
+chk(rc == 1 and doc.get("verdict") == "stop" and doc.get("class") == "script" and "sealed and not unsealed" in doc.get("reason", ""),
+      "a failing provision that is the base's, byte for byte: stop (no writer of this sprint may change it)", doc)
+with open(f"{S}/ops/deploy/provision.sh", "a") as fh:
+    fh.write("# changed this round\n")
+rc, doc = rehearse("unsealed")
+chk(rc == 1 and doc.get("verdict") == "repair" and doc.get("class") == "script" and "provision exited 1" in doc.get("reason", ""),
+      "a failing provision this round changed: repair (class script)", doc)
+git("-C", S, "checkout", "-q", "--", "ops/deploy/provision.sh")
+for name, flt, verdict, cls, words in (
+        ("exit1", {"deploy": {"exit": 1, "log_lines": 300}}, "repair", "script", "build line 00299"),
+        ("exit2", {"deploy": {"exit": 2}}, "stop", "provider", "nothing in the files can mend it"),
+        ("silent", {"deploy": {"prints": "nothing"}}, "repair", "script", "its last line is no address"),
+        ("slow", {"deploy": {"sleeps": True}}, "repair", "script", "ran past its 8 s and was stopped"),
+        ("moves", {"deploy": {"moves_address": True}}, "repair", "script", "moved the permanent address"),
+        ("wrong", {"deploy": {"revision": "wrong"}}, "repair", "revision", "answers 200"),
+        ("promote", {"promote": {"exit": 1}}, "stop", "script", "deploy.promote is the base's, sealed")):
+    fault(S, flt)
+    before = aliased("shop")
+    rc, doc = rehearse(name, mode="foundation" if name in ("promote", "moves") else "all")
+    chk(rc == 1, f"rehearse {name}: exit 1, as for every verdict but pass", (rc, doc))
+    chk(doc.get("verdict") == verdict and doc.get("class") == cls and words in doc.get("reason", ""),
+          f"rehearse {name}: {verdict} (class {cls}), the reason says why", doc)
+    if name == "moves":
+        write(f"{HS}/aliases.json", json.dumps({**jload(f"{HS}/aliases.json"), "shop": before}))
+reason = jload(f"{W}/run-r-exit1-rehearse.json").get("reason", "")
+chk(len(reason) > 11000 and "build line 00150" in reason and "Error: deploy failed as fault.json says" in reason,
+      "the end of what the script printed reaches the writer whole (up to 12000 characters)", len(reason))
+fault(S, {})
+write(f"{S}/ops/deploy/deploy.sh", '#!/usr/bin/env bash\necho "the token is $FAKE_TOKEN"\necho "the state is $FAKE_STATE" >&2\nexit 1\n')
+rc, doc = rehearse("leak")
+judge(r'''import json, sys
+doc, cred = json.load(open(sys.argv[1])), sys.argv[2]
+values = [l.split("=", 1)[1].strip() for l in open(cred) if "=" in l]
+reason = doc.get("reason", "")
+ok = doc.get("verdict") == "repair" and "the token is [redacted]" in reason and "the state is [redacted]" in reason \
+    and not any(v in json.dumps(doc) for v in values)
+print("ok   what a script prints is redacted before the writer sees it: every value of the credential file" if ok else f"FAIL leak {doc}")
+''', f"{W}/run-r-leak-rehearse.json", CRED)
+git("-C", S, "checkout", "-q", "--", "ops/deploy/deploy.sh")
+write(f"{CR}/nostate.env", read(CRED).replace("FAKE_STATE=", "FAKE_OTHER="))
+rc, doc = rehearse("nostate", extra_env={"BDD_DEPLOY_ENV": f"{CR}/nostate.env"})
+chk(rc == 1 and doc.get("verdict") == "stop" and doc.get("class") == "token" and "holds no FAKE_STATE" in doc.get("reason", ""),
+      "a variable deploy.credentials names missing from the file: stop (class token), the variable named", doc)
+os.remove(f"{CR}/nostate.env")  # a credential file of its own: it holds the token
+os.remove(f"{S}/fault.json")
 os.remove(f"{S}/public/extra.html")
+judge(r'''import json, os, sys
+spy, live, s = [json.loads(l) for l in open(sys.argv[1])], sys.argv[2], sys.argv[3]
+dirs = {x["state_dir"] for x in spy if "acme__shop" in x["state_dir"]}
+want = os.path.join(live, "acme__shop", "deploy")
+ok = dirs == {want} and not want.startswith(os.path.realpath(s) + "/")
+print("ok   $BDD_STATE_DIR is the same folder in every run of the shop's scripts, outside the tree" if ok else f"FAIL state dirs {dirs}")
+''', f"{HS}/spy.jsonl", PRODUCTS, S)
 
 # =============================================================================================
-# K. The token: in no file, log, issue comment, deployment's environment or argument but its own file.
+# K. The token: in no file, log, issue comment or deployment but its own file; in no argument list;
+#    never in the pack's own environment: only the script's process (and what it starts) has it.
 judge(r'''import json, os, sys
-root, cred, vs = sys.argv[1:]
-token = next(l.split("=", 1)[1].strip() for l in open(cred) if l.startswith("VERCEL_TOKEN="))
+root, cred, hs = sys.argv[1:]
+token = next(l.split("=", 1)[1].strip() for l in open(cred) if l.startswith("FAKE_TOKEN="))
 skip = {os.path.realpath(cred)}
 hits, scanned = [], 0
 for base, dirs, files in os.walk(root):
@@ -959,21 +1021,20 @@ for base, dirs, files in os.walk(root):
         scanned += 1
         if token.encode() in data:
             hits.append(os.path.relpath(p, root))
-print(f"ok   the token is in no file but its own ({scanned} files: logs, the forge, the ledger, the states, the provider's state)" if not hits else f"FAIL the token is in {hits}")
-st = json.load(open(vs))
-envs = [d.get("env") or {} for d in st["deployments"].values()] + list(st["envs"].values())
-ok = envs and st["deployments"] and not any(k.startswith("VERCEL") or token in str(v) for e in envs for k, v in e.items())
-print("ok   no deployment's environment and no project variable holds the token or a VERCEL_ name" if ok else f"FAIL envs {envs[:3]}")
-spy = open(os.path.join(root, "gitspy.log")).read() if os.path.isfile(os.path.join(root, "gitspy.log")) else ""
-print("ok   git, started by the provider operations, got no token in its arguments or environment" if "argv:" in spy and token not in spy and "VERCEL_TOKEN" not in spy else f"FAIL gitspy {spy[:200]}")
-print("ok   the API calls carried the token, in their header only" if any(a["ok"] for a in st["auth"]) else "FAIL auth")
-print("ok   nothing was ever deleted on the provider" if not st["deletes"] else f"FAIL deletes {st['deletes']}")
-''', FAKE_ROOT, CRED, VS)
+print(f"ok   the token is in no file but its own ({scanned} files: logs, the forge, the states, the records, the deployments)" if not hits else f"FAIL the token is in {hits}")
+spy = [json.loads(l) for l in open(os.path.join(hs, "spy.jsonl"))]
+pack = [c for x in spy for c in x["chain"] if "/.shared/deploy/" in c["cmd"]]
+ok = spy and pack and not any(x["argv_has"] for x in spy) and not any(c["env_has"] or c["argv_has"] for c in pack)
+print(f"ok   the token is in no argument list and never in the pack's own processes ({len(pack)} looked at)" if ok else f"FAIL spy {spy[:2]}")
+ok = any(any(c["env_has"] for c in x["chain"] if "/.shared/deploy/" not in c["cmd"]) for x in spy)
+print("ok   the script's own process was given it, as its variable" if ok else "FAIL the script never had the token")
+''', FAKE_ROOT, CRED, HS)
 
 # =============================================================================================
 # L. The workflow: the snapshot only deploys. No loop, no model, no local copy; begin runs again on
-#    every resume (a resume after a failed deployment opens the next attempt); the steps that were
-#    the repairer's and the kept copy's are gone from snapshot.py too.
+#    every resume (a resume after a failed deployment opens the next attempt); provision is the
+#    product's own, run by snapshot.py; the steps that were the repairer's and the kept copy's are
+#    gone from snapshot.py too.
 judge(r'''import sys, yaml
 doc = yaml.safe_load(open(sys.argv[1]))
 nodes = {n["id"]: n for n in doc["nodes"]}
@@ -989,6 +1050,8 @@ print("ok   begin runs again on every resume (always_run)" if nodes["begin"].get
 rem, cut = nodes["remote"]["output_format"], nodes["cutover"]["output_format"]
 ok = rem["properties"]["verdict"]["enum"] == ["pass", "stop"] and "files" not in rem["properties"] and cut["required"] == ["ok", "remote"]
 print("ok   remote's verdict is pass or stop; the cutover answers the permanent address only" if ok else f"FAIL outputs {rem} {cut}")
+ok = 'snapshot.py" provision' in nodes["provision"]["bash"] and nodes["provision"]["output_format"]["required"] == ["ok", "url"]
+print("ok   provision is snapshot.py's: the product's own script, its address recorded" if ok else f"FAIL provision {nodes['provision']}")
 ''', f"{AP}/bdd-snapshot/bdd-snapshot.yaml")
 gone = [s_ for s_ in ("local", "scope", "commit") if snap(S, "run-gone", 3, s_) != 2 or "no step" not in cat(f"run-gone-{s_}.json")]
 ok("snapshot.py has no step local, scope or commit any more (refused)") if not gone else fail(f"steps still there: {gone}")

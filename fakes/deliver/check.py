@@ -19,9 +19,9 @@ What must hold (plan step 6, R2, R3, R6, R7, R9, E1):
 - the start of a round: its number from the last round; an amendment only after a question;
 - the writer's input: the first text on round 1, the second after, every placeholder filled;
 - the round's validation: a feature sprint with a deploy target rehearses after its gates pass,
-  as a foundation does (rc.17 L1): failing gates are a repair with no rehearsal, a failed build a
-  repair with the whole build log in the output file, a refused credential a stop; with no deploy
-  target, validate.sh alone;
+  as a foundation does (rc.17 L1): failing gates are a repair with no rehearsal, a failed deploy
+  script a repair with the whole of what it printed in the output file, its exit 2 a stop; with
+  no deploy target, validate.sh alone;
 - the workflow: at most 6 rounds and a failure when they run out; mutation only for a feature
   sprint; the ask is the body's last step;
 - the pack commits the writer's work (rc.19, commit_round's own bash): everything it left
@@ -476,7 +476,8 @@ check(rc == 0 and res.get("verdict") == "stop", "a validation the order cannot n
 rc, res, text = deliver_check(dict(order, kind="coding", features=["counter"], done="all"))
 check(rc == 0 and res.get("verdict") == "repair" and "a gate fails" in text and res.get("head") == git(repo, "rev-parse", "HEAD"),
       "a failing full validation: repair, its output written for the writer and the reviewer, at this head", (rc, res, text[-300:]))
-write(repo, "docs/architecture/app.yaml", "version: 2\napp:\n  start: [bash, s.sh]\ndeploy:\n  provider: vercel\n  files: [vercel.json]\n")
+write(repo, "docs/architecture/app.yaml", "version: 2\napp:\n  start: [bash, s.sh]\ndeploy:\n  deploy: [bash, ops/deploy/deploy.sh]\n"
+      "  files: [host.json]\n")
 rc, res, text = deliver_check(order)
 check(rc == 0 and res.get("verdict") == "stop" and "needs" in res.get("reason", ""),
       "a foundation with a deploy target and no pull request: the rehearsal cannot run, a stop", (rc, res))
@@ -517,20 +518,21 @@ def standin(gates, rehearsal, order_doc=feature):
 res, text, calls = standin(1, {"verdict": "pass"})
 check(res.get("verdict") == "repair" and calls == [f"validate.sh all --base {base} --allow ops/reset.sh"] and "== stand-in gates" in text,
       "a feature sprint with a deploy target, its gates failing: repair, no rehearsal", (res, calls))
-log = "BUILD LOG START\n" + "".join(f"build line {i:05d}\n" for i in range(700)) + "Error: Module not found: Can't resolve './x'"
-res, text, calls = standin(0, {"verdict": "repair", "class": "build", "reason": log})
-check(res.get("verdict") == "repair" and calls[-1] == "snapshot.py rehearse --repo github.com/acme/counter --pr 7"
+log = "deploy.deploy exited 1\n" + "".join(f"build line {i:05d}\n" for i in range(700)) + "Error: Module not found: Can't resolve './x'"
+res, text, calls = standin(0, {"verdict": "repair", "class": "script", "reason": log})
+check(res.get("verdict") == "repair"
+      and calls[-1] == f"snapshot.py rehearse --repo github.com/acme/counter --pr 7 --base {base} --mode all"
       and calls[0] == f"validate.sh all --base {base} --allow ops/reset.sh",
       "its gates passing: the rehearsal on the test environment runs, of this pull request", (res, calls))
-check(log in text and "== rehearsal (rehearsal): repair build" in text and len(res.get("reason", "")) <= 1500,
-      "a failed build on the provider: repair, the whole build log in the round's output file, the JSON reason short",
+check(log in text and "== rehearsal (rehearsal): repair script" in text and len(res.get("reason", "")) <= 1500,
+      "a failed deploy script: repair, all it printed in the round's output file, the JSON reason short",
       (len(text), res.get("reason", "")[:100]))
-res, text, calls = standin(0, {"verdict": "stop", "class": "auth", "reason": "POST /v13/deployments: 403 Not authorized"})
-check(res.get("verdict") == "stop" and "403" in res.get("reason", ""), "a refused credential in the rehearsal: stop, with the reason", res)
+res, text, calls = standin(0, {"verdict": "stop", "class": "provider", "reason": "deploy.deploy exited 2: the credential refused (401)"})
+check(res.get("verdict") == "stop" and "401" in res.get("reason", ""), "a script's exit 2 in the rehearsal: stop, with the reason", res)
 res, text, calls = standin(0, {"verdict": "pass", "class": "", "reason": ""})
 check(res.get("verdict") == "pass" and len(calls) == 2, "the gates and the rehearsal passing: pass", (res, calls))
 os.remove(os.path.join(repo, "docs/architecture/app.yaml"))
-res, text, calls = standin(0, {"verdict": "stop", "class": "auth", "reason": "never read"})
+res, text, calls = standin(0, {"verdict": "stop", "class": "provider", "reason": "never read"})
 check(res.get("verdict") == "pass" and calls == [f"validate.sh all --base {base} --allow ops/reset.sh"],
       "a feature sprint with no deploy target: validate.sh alone, no rehearsal", (res, calls))
 git(repo, "checkout", "-q", "--", ".")

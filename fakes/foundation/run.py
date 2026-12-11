@@ -8,16 +8,19 @@
   B. the seal: the frozen set without the foundation's unsealed files until the seal, the
      deploy files named by the architecture, validate.sh's mode when none is given;
   C. the author's check (author_check.py) with a stand-in validation: a failing gate is for the
-     author's next round, a missing credential stops; against the fake Vercel, only what a change
-     of code can mend is a repair (a build that ends ERROR or does not finish, a 400), and a
-     deployment canceled or still queued, a 404 or a 409 stop; the build log reaches the writer
-     whole; a feature sprint's check runs `validate.sh all` with the order's unsealed paths; the
+     author's next round, a missing credential stops; against the stand-in provider, the classes
+     the pack decides from what the product's own deploy scripts did (rc.20): a script that exits
+     1, runs past its deadline or a promote the permanent address does not follow is a repair, an
+     exit 2 a stop; the script's output reaches the writer whole; a foundation's rehearsal
+     promotes, a feature sprint's does not; a feature sprint's check runs `validate.sh all` with
+     the order's unsealed paths; the
      real validation's foundation mode runs the placeholder's test (static --foundation, then
      final) before the launch check, and a foundation tree with no test fails static --foundation.
 """
 import json
 import os
 import sys
+import urllib.request
 
 sys.path.insert(0, os.path.join(os.environ["FAKES"], "lib"))
 from fake import *  # noqa: E402,F403
@@ -190,10 +193,11 @@ app:
   revision: /__bdd/revision
   probes: [{path: /, status: 200, contains: marker}]
 deploy:
-  provider: vercel
-  project: tree
-  build: vercel
-  files: [vercel.json, content/seed.json]
+  credentials: [FAKE_TOKEN, FAKE_STATE]
+  provision: [bash, ops/deploy/provision.sh]
+  deploy: [bash, ops/deploy/deploy.sh]
+  promote: [bash, ops/deploy/promote.sh]
+  files: [host.json, content/seed.json]
   probes: [{path: /, status: 200, contains: marker}]
 '''
 write(f"{T}/docs/architecture/app.yaml", APP)
@@ -219,11 +223,11 @@ else:
 judge(r'''import json, sys
 rec, unsealed = json.load(open(sys.argv[1])), json.loads(sys.argv[2])
 ok = "docs/architecture/app.yaml" in rec and "docs/pack/foundation.json" in rec and not any(p in rec for p in unsealed)
-want = {"compose.yaml", "ops/build.sh", "vercel.json", "content/seed.json", "docs/pack/deploy.json"}
-print("ok   the unsealed set: the lifecycle scripts, the Compose file, the deploy files, docs/pack/deploy.json; none recorded" if ok and want <= set(unsealed) else f"FAIL {sorted(rec)} {unsealed}")
+want = {"compose.yaml", "ops/build.sh", "host.json", "content/seed.json", "ops/deploy/provision.sh", "ops/deploy/promote.sh"}
+print("ok   the unsealed set: the lifecycle and deploy scripts, the Compose file, the deploy files; none recorded" if ok and want <= set(unsealed) else f"FAIL {sorted(rec)} {unsealed}")
 ''', f"{T}/docs/pack/frozen.json", fz("unsealed").out)
 for f in ("compose.yaml", "ops/build.sh", "ops/start.sh", "ops/stop.sh", "ops/reset.sh", "ops/dirty.sh", "ops/fingerprint.sh",
-          "vercel.json", "content/seed.json", "docs/pack/deploy.json"):
+          "host.json", "content/seed.json", "ops/deploy/provision.sh", "ops/deploy/deploy.sh", "ops/deploy/promote.sh"):
     write(f"{T}/{f}", "x\n")
 r = fz("check", "--unsealed")
 ok("check --unsealed: the foundation's files may be added before the seal") if r.rc == 0 else fail(f"check --unsealed: {r.out}")
@@ -237,16 +241,16 @@ git("-C", T, "checkout", "-q", "--", ".", check_=False)
 write(f"{T}/docs/pack/foundation.json", '{"base": "x", "kind": "foundation"}\n')
 r = fz("record")
 ok("the seal: a full record once every file is there") if r.rc == 0 else fail(f"seal: {r.out}")
-with open(f"{T}/vercel.json", "a") as fh:
+with open(f"{T}/host.json", "a") as fh:
     fh.write("y\n")
 r = fz("check", "--unsealed")
 if r.rc == 0:
     fail("after the seal a deploy file changed unnoticed")
-elif "changed vercel.json" in r.out:
+elif "changed host.json" in r.out:
     ok("after the seal, check --unsealed is strict: a changed deploy file is named")
 else:
     fail(f"after seal: {r.out}")
-write(f"{T}/vercel.json", "x\n")
+write(f"{T}/host.json", "x\n")
 T0 = git("-C", T, "rev-parse", "HEAD").out.strip()
 
 
@@ -311,98 +315,97 @@ if r.rc == 1 and '"verdict": "stop"' in r.out and '"class": "token"' in r.out:
 else:
     fail(f"token: rc {r.rc} {r.out}")
 
-# The rehearsal's classes against the fake Vercel (rc.17 L2, L3): only what a change of code can
-# mend goes to the writer; the provider's build log reaches it whole.
+# The rehearsal's classes against the stand-in provider (rc.20, 3.3): the pack runs the tree's own
+# deploy scripts; what a change of the files can mend goes to the writer, with the end of what the
+# script printed, whole; an exit 2 stops.
 import atexit  # noqa: E402
+import hashlib  # noqa: E402
+import secrets  # noqa: E402
+import shutil  # noqa: E402
 import subprocess  # noqa: E402
 import time  # noqa: E402
 
+HS = f"{FAKE_ROOT}/host"
+os.makedirs(HS)
 os.makedirs(f"{os.environ['HOME']}/.bdd-pack", 0o700, exist_ok=True)
 os.environ["BDD_DEPLOY_ENV"] = f"{os.environ['HOME']}/.bdd-pack/deploy.env"
 os.environ["BDD_DEPLOY_POLL_SECONDS"] = "0.1"
-VS = f"{FAKE_ROOT}/vercel/state.json"
-os.makedirs(f"{FAKE_ROOT}/vercel")
-must(["python3", "-", os.environ["BDD_DEPLOY_ENV"], VS], input='''import hashlib, json, os, secrets, sys
-cred, vs = sys.argv[1:]
-token = "vcp_fake_" + secrets.token_hex(20)
+must(["python3", "-", os.environ["BDD_DEPLOY_ENV"], HS], input='''import hashlib, os, secrets, sys
+cred, hs = sys.argv[1:]
+token = "fake_tok_" + secrets.token_hex(20)
 fd = os.open(cred, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
 with os.fdopen(fd, "w") as f:
-    f.write(f"VERCEL_TOKEN={token}\\nVERCEL_TEAM=factory\\n")
-json.dump({"token_sha256": hashlib.sha256(token.encode()).hexdigest()}, open(vs, "w"))
+    f.write(f"FAKE_TOKEN={token}\\nFAKE_STATE={hs}\\n")
+open(os.path.join(hs, "token.sha256"), "w").write(hashlib.sha256(token.encode()).hexdigest())
 ''')
-VPID = subprocess.Popen(["python3", f"{FAKES}/lib/vercel-fake.py", "--state", VS, "--port-file", f"{FAKE_ROOT}/vercel/port"])
-atexit.register(VPID.kill)
+HPID = subprocess.Popen(["python3", f"{FAKES}/lib/deploy-fake.py", "serve", "--state", HS])
+atexit.register(HPID.kill)
 for _ in range(100):
-    if os.path.isfile(f"{FAKE_ROOT}/vercel/port") and os.path.getsize(f"{FAKE_ROOT}/vercel/port") > 0:
+    if os.path.isfile(f"{HS}/port") and os.path.getsize(f"{HS}/port") > 0:
         break
     time.sleep(0.1)
-os.environ["BDD_VERCEL_API"] = f"http://127.0.0.1:{read(f'{FAKE_ROOT}/vercel/port').strip()}"
-# A build that never ends is judged after 2 s here, not 25 minutes.
+PORT = read(f"{HS}/port").strip()
+# A script past its deadline is judged after 3 s here, not 30 minutes; a promote the address does
+# not follow after 2 s.
 settings = read(f"{AP}/.shared/gates/settings.yaml")
-write(f"{AP}/.shared/gates/settings.yaml", settings.replace("deploy: {build_seconds: 1500,", "deploy: {build_seconds: 2,"))
-r = run(["python3", f"{AP}/.shared/deploy/vercel.py", "provision", "--repo", "github.com/acme/tree", "--phase", "provision"],
-        cwd=T, merge=True)
-check(r.rc == 0, "the tree's project provisioned on the fake Vercel", r.out[-400:])
+write(f"{AP}/.shared/gates/settings.yaml", settings.replace("deploy_seconds: 1800", "deploy_seconds: 3")
+      .replace("settle_seconds: 120", "settle_seconds: 2"))
+for c in ("provision", "deploy", "promote"):
+    write(f"{T}/ops/deploy/{c}.sh", f"#!/usr/bin/env bash\npython3 ops/deploy/tool.py {c}\n")
+shutil.copy(f"{FAKES}/lib/deploy-fake.py", f"{T}/ops/deploy/tool.py")
+write(f"{T}/ops/deploy/name", "tree\n")
+write(f"{T}/public/index.html", "<p>marker</p>\n")
 
 
-def vset(statement):
-    """Change the fake Vercel's state under its own lock: a Python statement on `st`."""
-    import fcntl
-    with open(VS + ".lock", "a") as lk:
-        fcntl.flock(lk, fcntl.LOCK_EX)
-        st = json.load(open(VS))
-        exec(statement, {"st": st})
-        write(VS, json.dumps(st))
+def aliased():
+    try:
+        return json.load(open(f"{HS}/aliases.json")).get("tree")
+    except (OSError, ValueError):
+        return None
 
 
-def rehearsal(conf, failure=None):
-    """author_check with the gates passing and the tree's vercel.json `conf`; its JSON document."""
-    write(f"{T}/vercel.json", json.dumps({"fake": conf}) + "\n")
-    if failure:
-        vset(f'st["failures"] = [{json.dumps(failure)}]')
-    r_ = ac()
-    vset('st["failures"] = []')
+def rehearsal(flt, *extra):
+    """author_check with the gates passing and the tree's fault file `flt`; (exit, its JSON document)."""
+    write(f"{T}/fault.json", json.dumps(flt) + "\n")
+    r_ = run(["python3", f"{AP}/.shared/deploy/author_check.py", "--repo", "github.com/acme/tree", "--pr", "2", "--base", BASE,
+              *extra], cwd=T, merge=True, extra_env={"WORKFLOW_ID": "run-a"})
     try:
         return r_.rc, json.loads(r_.out.splitlines()[-1])
     except (ValueError, IndexError):
         return r_.rc, {"raw": r_.out[-600:]}
 
 
-rc, doc = rehearsal({"build": "error", "log_lines": 200})
+rc, doc = rehearsal({})
+check(rc == 0 and doc.get("verdict") == "pass" and doc.get("stage") == "rehearsal" and aliased() is not None
+      and urllib.request.urlopen(f"http://127.0.0.1:{PORT}/a/tree/__bdd/revision", timeout=5).read().decode() == doc.get("candidate"),
+      "a foundation's round: provision, deploy, the checks, then promote: the permanent address answers the candidate",
+      json.dumps(doc)[-400:])
+rc, doc = rehearsal({"deploy": {"exit": 1, "log_lines": 300}})
 reason = doc.get("reason", "")
-check(rc == 0 and doc.get("verdict") == "repair" and doc.get("class") == "build" and "BUILD_FAILED" in reason,
-      "a deployment that ends ERROR: repair (class build), its errorCode in the reason", json.dumps(doc)[-400:])
-check("build line 00060 " in reason and "deploy configuration is broken" in reason and len(reason) > 3000,
-      "the build log reaches the writer whole: a line 8000 characters before its end is in the reason",
+check(rc == 0 and doc.get("verdict") == "repair" and doc.get("class") == "script" and "deploy.deploy exited 1" in reason,
+      "a deploy script that exits 1: repair (class script)", json.dumps(doc)[-400:])
+check("build line 00150 " in reason and "deploy failed as fault.json says" in reason and len(reason) > 11000,
+      "the script's output reaches the writer whole: a line 8000 characters before its end is in the reason",
       f"{len(reason)} characters: {reason[:200]!r}")
-rc, doc = rehearsal({"state": "BUILDING"})
-check(rc == 0 and doc.get("verdict") == "repair" and doc.get("class") == "build",
-      "a build that does not finish in time: repair (class build)", json.dumps(doc)[-400:])
-rc, doc = rehearsal({"build": "canceled"})
+rc, doc = rehearsal({"deploy": {"sleeps": True}})
+check(rc == 0 and doc.get("verdict") == "repair" and doc.get("class") == "script" and "ran past its 3 s" in doc.get("reason", ""),
+      "a deploy that does not finish in time: repair (class script), stopped", json.dumps(doc)[-400:])
+rc, doc = rehearsal({"deploy": {"exit": 2}})
 check(rc == 1 and doc.get("verdict") == "stop" and doc.get("class") == "provider",
-      "a deployment that ends CANCELED: stop (class provider), not a writer's repair", json.dumps(doc)[-400:])
-rc, doc = rehearsal({"build": "canceled", "once": True})
-rc2, doc2 = rehearsal({"build": "canceled", "once": True})
-# The second run's new deployment is READY; this tree serves no page, so it ends at the probes.
-check(rc == 1 and doc.get("verdict") == "stop" and doc.get("class") == "provider"
-      and doc2.get("class") not in (None, "provider") and doc2.get("candidate") == doc.get("candidate"),
-      "a canceled deployment: stop; run again on the same files: a new deployment, not the canceled one again",
-      json.dumps(doc)[:300] + " || " + json.dumps(doc2)[:300])
-rc, doc = rehearsal({"state": "QUEUED"})
-check(rc == 1 and doc.get("verdict") == "stop" and doc.get("class") == "provider" and "QUEUED" in doc.get("reason", ""),
-      "a deployment still QUEUED past the limit: stop (class provider), not a writer's repair", json.dumps(doc)[-400:])
-for status in (404, 409):
-    rc, doc = rehearsal({"n": status}, {"method": "POST", "path": "/v13/deployments", "status": status, "times": 1})
-    check(rc == 1 and doc.get("verdict") == "stop" and doc.get("class") == "config",
-          f"a {status} on the deployment's create: stop (class config), not a writer's repair", json.dumps(doc)[-400:])
-rc, doc = rehearsal({"n": 400}, {"method": "POST", "path": "/v13/deployments", "status": 400, "times": 1})
-check(rc == 0 and doc.get("verdict") == "repair" and doc.get("class") == "script",
-      "a 400 on the deployment's create (an invalid request): repair (class script)", json.dumps(doc)[-400:])
-r = run(["python3", f"{AP}/.shared/deploy/author_check.py", "--repo", "github.com/acme/tree", "--pr", "2", "--base", BASE,
-         "--mode", "all", "--allow", "ops/reset.sh"], cwd=T, merge=True, extra_env={"WORKFLOW_ID": "run-a"})
-check(f"== stand-in: all --base {BASE} --allow ops/reset.sh" in r.out,
-      "a feature sprint's check: validate.sh all, with the order's unsealed paths allowed", r.out[-400:])
-write(f"{T}/vercel.json", "x\n")
+      "a deploy script's exit 2 (nothing in the files can mend it): stop (class provider), not a writer's repair", json.dumps(doc)[-400:])
+rc, doc = rehearsal({"promote": {"exit": 1}})
+check(rc == 0 and doc.get("verdict") == "repair" and doc.get("class") == "script" and "promote exited 1" in doc.get("reason", ""),
+      "a foundation's promote that fails: repair (the foundation writes it; the base holds none)", json.dumps(doc)[-400:])
+rc, doc = rehearsal({"promote": {"noop": True}})
+check(rc == 0 and doc.get("verdict") == "repair" and doc.get("class") == "promote" and "after promote the permanent address" in doc.get("reason", ""),
+      "a promote the permanent address does not follow in time: repair (class promote)", json.dumps(doc)[-400:])
+before = aliased()
+rc, doc = rehearsal({}, "--mode", "all", "--allow", "ops/reset.sh")
+check("== stand-in: all --base" in doc.get("gates", "") and "--allow ops/reset.sh" in doc.get("gates", "")
+      and doc.get("verdict") == "pass" and aliased() == before,
+      "a feature sprint's check: validate.sh all, with the order's unsealed paths allowed; its rehearsal runs no promote",
+      json.dumps(doc)[-400:])
+os.remove(f"{T}/fault.json")
 app = read(f"{T}/docs/architecture/app.yaml").split("\n")
 write(f"{T}/docs/architecture/app.yaml", "\n".join(app[:app.index("deploy:")]) + "\n")
 r = ac()

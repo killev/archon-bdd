@@ -8,17 +8,20 @@
    the frozen set as recorded but for the files the foundation writes before its seal; all: a
    feature sprint's full validation, the paths after --allow being the sealed files its order
    unseals).
-2. Only when it passes, and when the architecture names a deploy target: the rehearsal on the test
-   environment through the pack's provider operations (snapshot.py rehearse): the working tree as
-   a candidate commit, deployed, its revision, its seed, its content. The writer never calls the
-   provider itself.
+2. Only when it passes, and when the architecture names a deploy target: the rehearsal
+   (snapshot.py rehearse): the working tree as a candidate commit; in a copy of it the pack runs
+   the product's own `provision` and `deploy` and checks the deployment (the permanent address
+   left where it pointed, the revision, the seed, the probes); in a foundation (--mode
+   foundation) also `promote`, then the permanent address answers the candidate. The writer runs
+   none of them.
 
 Prints one JSON document {verdict: pass|repair|stop, stage, class, reason, gates} (also written to
---out): `repair` when the writer can fix it next round (a gate, a build, a revision, a seed, a
-probe, a request the provider calls invalid), `stop` when no writer can (an outage, a refused
-credential, a quota, a deployment canceled or never started, a configuration the architecture
-must change), and then exits 1. The reason is redacted and cut to its end (up to 12000
-characters: the whole build log the provider gave).
+--out): `repair` when the writer can fix it next round (a gate; a deploy script that exits other
+than 0 or 2, runs past its deadline or prints no address; a revision, a seed, a probe, a promote
+the permanent address does not follow), `stop` when no writer can (a missing credential, a
+script's exit 2, the pack's own request unanswered, a sealed provision or promote of the base
+this sprint did not unseal), and then exits 1. The reason is redacted and cut to its end (up to
+12000 characters: the end of what the script printed).
 """
 import json
 import os
@@ -57,7 +60,7 @@ def main(argv):
                "reason": reason, "gates": text}
     else:
         r = subprocess.run([sys.executable, os.path.join(HERE, "snapshot.py"), "rehearse", "--repo", opts["repo"],
-                            "--pr", opts["pr"]], capture_output=True, text=True)
+                            "--pr", opts["pr"], "--base", opts["base"], "--mode", opts["mode"]], capture_output=True, text=True)
         try:
             doc = json.loads(r.stdout.strip() or "{}")
         except ValueError:

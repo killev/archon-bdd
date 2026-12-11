@@ -11,14 +11,15 @@ history read from the ship's own base holds no one else's commit as this sprint'
 - `done: all`: `validate.sh all --base <order base>`, each file the order lists as `unseal` allowed
   to differ from the frozen record (the ship seals it again after the delivery).
 - Either kind, when the architecture names a deploy target: only after those gates pass, the
-  rehearsal on the test environment through the pack's provider operations (author_check.py,
-  plan R5, rc.17 L1); the rehearsal needs --repo and --pr. Its reason (the provider's build log,
-  up to 12000 characters) goes whole into --out, after the gates' output.
+  rehearsal (author_check.py, plan R5, rc.17 L1): the pack runs the product's own deploy scripts
+  on the round's files and checks the deployment; the rehearsal needs --repo and --pr. Its reason
+  (the end of what a script printed, up to 12000 characters) goes whole into --out, after the
+  gates' output.
 
 Writes everything the validation printed to --out (the reviewer and the next writer read it) and
 prints one JSON document {verdict: pass|repair|stop, head, reason, output}: `repair` when the
-writer can fix it next round (a gate, a build, a seed, a probe), `stop` when no writer can (an
-outage, a refused credential, a validation that cannot run). It exits 0 for every verdict, and 2
+writer can fix it next round (a gate, a deploy script's failure, a revision, a seed, a probe),
+`stop` when no writer can (a missing credential, a script's exit 2, a validation that cannot run). It exits 0 for every verdict, and 2
 only on a wrong call.
 """
 import json
