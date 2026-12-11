@@ -33,6 +33,7 @@ http://127.0.0.1:<port> or localhost only for the fakes (with $BDD_DEPLOY_ENV se
 As a module: Failed, Refused, credentials, secrets_of, seed_key, state_dir, export, command,
 address, answers, revision, seed, REPAIRABLE, TRANSIENT, COMMANDS.
 """
+import contextlib
 import fcntl
 import io
 import json
@@ -65,6 +66,7 @@ COMMANDS = ("provision", "deploy", "promote")
 REPAIRABLE = {"script", "revision", "seed", "probe", "promote"}
 TRANSIENT = {"token", "provider"}
 SHA = re.compile(r"^[0-9a-f]{40}$")
+SECRET_LENGTH = 20  # a value this long in an address is taken for a credential, never recorded
 OUTPUT = 11500  # of a command's output in a reason: with the line that names the command, 12000 at most
 
 
@@ -119,10 +121,11 @@ def _values():
     return values
 
 
-def credentials(names):
-    """{name: value} for exactly the names `deploy.credentials` lists; a missing file or name is
-    class `token`, naming the variable (never a value)."""
-    values = _values()
+def credentials(names, values=None):
+    """{name: value} for exactly the names `deploy.credentials` lists, from `values` (one read of
+    the file) or a new read; a missing file or name is class `token`, naming the variable (never a
+    value)."""
+    values = _values() if values is None else values
     missing = [n for n in names if not values.get(n)]
     if missing:
         raise Failed("token", f"the credential file holds no {', '.join(missing)} (deploy.credentials names "
@@ -150,11 +153,12 @@ def seed_key(d, create=False):
     return key
 
 
-def secrets_of(d):
-    """Every value of the credential file and the seed key: what `state.redact` takes out."""
+def secrets_of(d, values=None):
+    """Every value of the credential file (`values`, one read of it, or a new read) and the seed
+    key: what `state.redact` takes out."""
     out = []
     try:
-        out += [v for v in _values().values() if v]
+        out += [v for v in (_values() if values is None else values).values() if v]
     except Failed:
         pass
     try:
@@ -218,16 +222,47 @@ class Exported:
 # ------------------------------------------------------------------- running a command
 
 def address(stdout):
-    """The last non-empty line of what a command printed, as an address; None when it is none."""
+    """The last non-empty line of what a command printed, as an address; None when it is none (a
+    line that does not even parse, a bad port included, is none too)."""
     lines = [x.strip() for x in (stdout or "").splitlines() if x.strip()]
     if not lines:
         return None
-    u = urllib.parse.urlsplit(lines[-1])
-    if u.username or u.password or u.query or u.fragment or not u.hostname or " " in lines[-1]:
-        return None
-    if u.scheme != "https" and not (fake() and u.scheme == "http" and u.hostname in ("127.0.0.1", "localhost")):
+    try:
+        u = urllib.parse.urlsplit(lines[-1])
+        u.port  # a port that is no number raises here
+        if u.username or u.password or u.query or u.fragment or not u.hostname or " " in lines[-1]:
+            return None
+        if u.scheme != "https" and not (fake() and u.scheme == "http" and u.hostname in ("127.0.0.1", "localhost")):
+            return None
+    except ValueError:
         return None
     return lines[-1].rstrip("/")
+
+
+_LOCK = {"fd": None, "depth": 0}
+
+
+@contextlib.contextmanager
+def deploy_lock(repo):
+    """The product's deploy lock, held for the block: one rehearsal or snapshot step's whole
+    sequence of commands at a time (they share its record, $BDD_STATE_DIR, and its permanent
+    address). Re-entered by the same process, it is held once."""
+    if _LOCK["depth"]:
+        _LOCK["depth"] += 1
+        try:
+            yield
+        finally:
+            _LOCK["depth"] -= 1
+        return
+    d = state.product_dir(repo)
+    fd = os.open(os.path.join(d, ".deploy.lock"), os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        _LOCK.update(fd=fd, depth=1)
+        yield
+    finally:
+        _LOCK.update(fd=None, depth=0)
+        os.close(fd)
 
 
 def _tail(p, secret):
@@ -247,23 +282,20 @@ def command(name, tree, repo, deploy, extra=None):
     if name not in COMMANDS:
         raise Refused(f"no deploy command {name}")
     names = deploy.get("credentials") or []
-    values = credentials(names)
+    every = _values()  # one read: the child's variables and the redaction list come from it
+    values = credentials(names, every)
     d = state.product_dir(repo)
-    secret = secrets_of(d)
+    secret = secrets_of(d, every)
     env = {**values, "BDD_STATE_DIR": state_dir(repo), **(extra or {})}
     limit = int(SETTINGS.get(f"{name}_seconds", 600))
     # One deploy command of a product at a time: they share its record ($BDD_STATE_DIR).
-    lock = os.open(os.path.join(d, ".deploy.lock"), os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with deploy_lock(repo):
         try:
             p = run.Command(deploy[name], tree, env, root=tree, label=f"deploy.{name}").run(timeout=limit)
         except run.Refused as e:
             raise Failed("script", state.redact(f"deploy.{name} was not run: {e}", secret), command=name)
         except subprocess.TimeoutExpired:
             raise Failed("script", f"deploy.{name} ran past its {limit} s and was stopped", command=name)
-    finally:
-        os.close(lock)
     text = _tail(p, secret)
     if p.returncode == 2:
         raise Failed("provider", f"deploy.{name} exited 2: nothing in the files can mend it\n{text}", command=name)
@@ -273,6 +305,13 @@ def command(name, tree, repo, deploy, extra=None):
     if url is None:
         raise Failed("script", f"deploy.{name} exited 0 but its last line is no address (https://<host>[/<path>], "
                                f"no credential, query or fragment)\n{text}", command=name)
+    if any(v in url for v in secret if len(v) >= SECRET_LENGTH):
+        # An address is recorded whole: one that holds the seed key or a token-length value of the
+        # credential file is never written or returned. A short value (a team's name, which a
+        # provider puts in its addresses; decision 9 of the rc.20 plan) stays allowed, redacted
+        # wherever an address is shown.
+        raise Failed("script", f"deploy.{name} printed an address that holds a value of the credential file; it is "
+                               f"not recorded: an address names no credential\n{text}", command=name)
     return url, text
 
 

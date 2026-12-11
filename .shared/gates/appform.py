@@ -29,6 +29,9 @@ APP_KEYS = {"cwd", "compose", "services", "web", "ready", "revision", "probes", 
 DEPLOY_COMMANDS = ("provision", "deploy", "promote")
 DEPLOY_KEYS = {"credentials", *DEPLOY_COMMANDS, "seed", "probes", "files"}
 OLD_DEPLOY_KEYS = {"provider", "project", "resources", "secret_names", "build"}
+# Names the runner or the gates set themselves: never a credential's (run.py's placeholders
+# $PORT and $NAME, and what the lifecycle commands are given beside them).
+RUNNER_NAMES = {"PORT", "NAME", "COMPOSE_PROJECT_NAME", "COMPOSE_FILE"}
 _SERVICE = re.compile(r"^[a-z0-9][a-z0-9_.-]*$")
 _SECRET_NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")
 
@@ -257,7 +260,7 @@ def deploy_problems(d, out, root="."):
         if len(set(names)) != len(names):
             out.append("deploy.credentials names a variable twice")
         for n in names:
-            if n.startswith("BDD_") or n in run.BASE_NAMES or n in run.DOCKER_NAMES:
+            if n.startswith("BDD_") or n in run.BASE_NAMES or n in run.DOCKER_NAMES or n in RUNNER_NAMES:
                 out.append(f"deploy.credentials names {n}, which the pack sets itself")
     if "seed" in d:
         s = d["seed"]
