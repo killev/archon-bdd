@@ -30,9 +30,9 @@ commit it should.
       - B and A stopped by their own `stop`: exit 0, and no container, network or volume left
         with either project's label; then the images built for them removed by that label, and
         nothing at all left; their ports closed.
-  launch.py remote <sha> [--url <url>]
-      The deployment (docs/pack/deploy.json's `url`, or --url) answers `revision` with exactly <sha>,
-      and every deploy.probes passes. No credential is read or sent.
+  launch.py remote <sha> --url <url>
+      The deployment at <url> answers `revision` with exactly <sha>, and every deploy.probes
+      passes. No credential is read or sent.
   launch.py base [--base <ref>] [--record <file>]
       A coding sprint is built on a working foundation: the pinned base (--base, else $BASE, else
       the merge base of HEAD with origin/HEAD, origin/main or main; bdd-sprint-ship passes the commit its
@@ -41,14 +41,14 @@ commit it should.
       (a temporary git worktree in a root of safe.py's, removed after), never in this tree, which
       already holds the sprint's changes. --record writes the base's commit to <file> once it
       passes (the base the sprint is pinned to, for the steps after).
-  launch.py deploy-delta [--base <ref>]
-      What the sprint changes of the deploy target against the pinned base, as one line of JSON:
-      {"base", "provision", "target_added", "project_changed", "added_resources",
-      "changed_resources", "removed_resources", "added_secret_names", "removed_secret_names"}.
-      `provision` is true when the provider must create or change something before the next
-      deploy (a target, a project, a resource or a secret name the base did not have): the
-      snapshot's deterministic `provision` operation (.shared/deploy/vercel.py) does it, before
-      the deploy, never an agent. What the sprint removes is only reported: no operation deletes.
+  launch.py deploy-words [--if-unsealed <path>...]
+      The word gate of the deploy scripts: the scripts app.yaml's `deploy.provision`, `deploy` and
+      `promote` run, and every file they source, hold none of the words delete, remove, destroy,
+      purge, prune, nor rm as a word, in any letter case, comments included (the hard rule of
+      architecture-format.md's `deploy`: the scripts delete nothing). Each line found is named.
+      Without a deploy block it passes. With --if-unsealed (the full validation, the order's
+      unsealed paths after it) it checks only when one of those paths is a deploy script or a
+      file one sources; else it passes, saying so.
   launch.py janitor
       Reconcile the records whose owner is gone (projects.py).
 
@@ -74,9 +74,9 @@ import safe  # noqa: E402
 from projects import StackError  # noqa: E402
 
 APP_YAML = appform.APP_YAML
-DEPLOY_JSON = "docs/pack/deploy.json"
 FOUNDATION_JSON = "docs/pack/foundation.json"
-SEED_KEY = "BDD_SEED_KEY"  # the secret the deployment's seed endpoint checks (.shared/deploy/vercel.py, plan step 7)
+# The word gate of the deploy scripts (deploy-words): any of these, anywhere, and rm as a word.
+DEPLOY_WORDS = re.compile(r"(delete|remove|destroy|purge|prune)|(?<![A-Za-z0-9_])(rm)(?![A-Za-z0-9_])", re.I)
 SETTINGS = yaml.safe_load(open(os.path.join(HERE, "settings.yaml")))
 LAUNCH = SETTINGS.get("launch") or {}
 BUILD_S = int(LAUNCH.get("build_seconds", 1800))
@@ -462,56 +462,44 @@ def base(args):
     return 0
 
 
-def _deploy(text):
-    try:
-        doc = yaml.safe_load(text) if text is not None else None
-    except yaml.YAMLError:
-        return None
-    if not isinstance(doc, dict) or appform.version(doc) != 2:
-        return {}
-    d = doc.get("deploy")
-    return d if isinstance(d, dict) else {}
-
-
-def deploy_delta(args):
-    try:
-        b = pinned_base(args)
-    except RuntimeError as e:
-        print(f"launch deploy-delta: {e}", file=sys.stderr)
-        return 1
-    p = _git("show", f"{b}:{APP_YAML}", check=False)
-    at_base = _deploy(p.stdout if p.returncode == 0 else None)
-    try:
-        here = _deploy(open(APP_YAML).read()) if os.path.isfile(APP_YAML) else {}
-    except OSError as e:
-        print(f"launch deploy-delta: {APP_YAML}: {e}", file=sys.stderr)
-        return 1
-    if at_base is None or here is None:
-        print(f"launch deploy-delta: {APP_YAML} is not YAML (at the base or here)", file=sys.stderr)
-        return 1
-
-    def resources(d):
-        return {str(r.get("id")): r for r in d.get("resources") or [] if isinstance(r, dict)}
-
-    def names(d):
-        # What the provider holds for the target: the secrets the architecture names and, with a
-        # seed endpoint, the seed's key (the provision operation creates it: plan step 7).
-        return {str(x) for x in d.get("secret_names") or []} | ({SEED_KEY} if d.get("seed") else set())
-    rb, rh = resources(at_base), resources(here)
-    out = {
-        "base": b,
-        "target_added": bool(here) and not at_base,
-        "project_changed": bool(here) and bool(at_base) and here.get("project") != at_base.get("project"),
-        "added_resources": sorted(set(rh) - set(rb)),
-        "changed_resources": sorted(i for i in rh if i in rb and rh[i] != rb[i]),
-        "removed_resources": sorted(set(rb) - set(rh)),
-        "added_secret_names": sorted(names(here) - names(at_base)),
-        "removed_secret_names": sorted(names(at_base) - names(here)),
-    }
-    out["provision"] = bool(out["target_added"] or out["project_changed"] or out["added_resources"]
-                            or out["changed_resources"] or out["added_secret_names"])
-    print(json.dumps(out, sort_keys=True))
-    return 0
+def deploy_words(args):
+    if args and args[0] != "--if-unsealed":
+        print(__doc__)
+        return 2
+    doc, problems = load()
+    if doc is None or appform.version(doc) != 2 or not isinstance(doc.get("deploy"), dict):
+        print("launch deploy-words: no deploy block: pass")
+        return 0
+    import run
+    files, refused = [], []
+    for key, script in appform.deploy_scripts(doc).items():
+        if not os.path.isfile(script) or os.path.islink(script):
+            refused.append(f"deploy.{key}'s script {script} is not a file of the repository")
+            continue
+        try:
+            files += [rel for rel, _, _ in run.sourced(os.path.abspath(script), os.getcwd(), os.getcwd())]
+        except run.Refused as e:
+            refused.append(f"deploy.{key}: {e}")
+    files = list(dict.fromkeys(os.path.normpath(f).replace(os.sep, "/") for f in files))
+    if args:
+        unsealed = {os.path.normpath(a).replace(os.sep, "/") for a in args[1:]}
+        if not unsealed & set(files) and not refused:
+            print("launch deploy-words: the order unseals no deploy script: pass")
+            return 0
+    found = []
+    for f in files:
+        for n, line in enumerate(open(f, encoding="utf-8", errors="replace"), 1):
+            for m in DEPLOY_WORDS.finditer(line):
+                found.append(f"{f}:{n}: {m.group(0)!r} in: {line.strip()[:160]}")
+    for line in refused + found:
+        print(f"FAIL {line}")
+    if found:
+        print("launch deploy-words: the deploy scripts delete nothing, anywhere (architecture-format.md, `deploy`): "
+              "the words delete, remove, destroy, purge, prune and rm are refused in them and in what they source, "
+              "comments included. They need no cleanup: they run in a copy the pack throws away.")
+    ok = not found and not refused
+    print(f"launch deploy-words: {'pass' if ok else 'FAIL'} ({len(files)} file(s))")
+    return 0 if ok else 1
 
 
 # ------------------------------------------------------------------- remote
@@ -521,7 +509,10 @@ def remote(args):
         print("launch remote: give the 40-character commit the deployment must answer")
         return 2
     sha = args[0]
-    url = args[args.index("--url") + 1] if "--url" in args else None
+    if "--url" not in args or args.index("--url") + 1 >= len(args):
+        print("launch remote: give the deployment's address with --url")
+        return 2
+    url = args[args.index("--url") + 1]
     doc, problems = load()
     if doc is None:
         print("\n".join(problems))
@@ -537,12 +528,6 @@ def remote(args):
             print(f"FAIL form: {p}")
         print("launch remote: FAIL at form")
         return 1
-    if url is None:
-        try:
-            url = json.load(open(DEPLOY_JSON)).get("url")
-        except (OSError, ValueError, AttributeError) as e:
-            print(f"launch remote: {DEPLOY_JSON} gives no url: {e}")
-            return 1
     from urllib.parse import urlsplit
     u = urlsplit(str(url or ""))
     local_ok = u.scheme == "http" and u.hostname in ("127.0.0.1", "localhost")
@@ -579,8 +564,8 @@ def main(argv):
         return remote(argv[1:])
     if argv[:1] == ["base"]:
         return base(argv[1:])
-    if argv[:1] == ["deploy-delta"]:
-        return deploy_delta(argv[1:])
+    if argv[:1] == ["deploy-words"]:
+        return deploy_words(argv[1:])
     if argv == ["janitor"]:
         return 1 if projects.janitor() else 0
     print(__doc__)

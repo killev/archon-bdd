@@ -8,7 +8,12 @@ words. `complete` (launch.py form, for a foundation) also requires everything th
 runs: services with a Compose file and the web service, build, start, stop, reset, dirty,
 fingerprint, ready, revision and at least one probe.
 
-As a module: version, problems_v2, paths_v2, deploy_files, path_problem.
+The deploy target, when there is one, is the product's own: three commands (`provision`,
+`deploy`, `promote`, each a script in the repository), the names of the credential's variables,
+and what the pack checks (`seed`, `probes`, `files`). The deploy block of rc.19 and before
+(`provider`, `project`, `resources`, `secret_names`, `build`) is not read any more.
+
+As a module: version, problems_v2, paths_v2, deploy_files, deploy_scripts, path_problem.
 """
 import os
 import re
@@ -21,12 +26,11 @@ import run  # noqa: E402
 APP_YAML = "docs/architecture/app.yaml"
 COMMANDS = ("build", "start", "stop", "reset", "dirty", "fingerprint")
 APP_KEYS = {"cwd", "compose", "services", "web", "ready", "revision", "probes", "helpers", *COMMANDS}
-DEPLOY_KEYS = {"provider", "project", "resources", "secret_names", "build", "seed", "probes", "files"}
-PROVIDERS = ("vercel",)
+DEPLOY_COMMANDS = ("provision", "deploy", "promote")
+DEPLOY_KEYS = {"credentials", *DEPLOY_COMMANDS, "seed", "probes", "files"}
+OLD_DEPLOY_KEYS = {"provider", "project", "resources", "secret_names", "build"}
 _SERVICE = re.compile(r"^[a-z0-9][a-z0-9_.-]*$")
 _SECRET_NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")
-_PROJECT = re.compile(r"^[a-z0-9][a-z0-9._-]{0,99}$")
-_RESOURCE = re.compile(r"^[a-z][a-z0-9_-]*$")
 
 
 def version(doc):
@@ -219,36 +223,42 @@ def deploy_problems(d, out, root="."):
     if not isinstance(d, dict):
         out.append("deploy must be a mapping (or absent: no deploy target)")
         return
+    if set(d) & OLD_DEPLOY_KEYS:
+        out.append("the deploy block of rc.19 and before is not read any more: the architecture names `provision`, "
+                   "`deploy` and `promote` (architecture-format.md, `deploy`)")
+        return
     extra = set(d) - DEPLOY_KEYS
     if extra:
-        out.append(f"deploy has unknown keys: {', '.join(sorted(extra))} (the provider's ids, team and real "
-                   "address are not architecture: docs/pack/deploy.json holds them, written by the provision step)")
-    if d.get("provider") not in PROVIDERS:
-        out.append(f"deploy.provider must be one of: {', '.join(PROVIDERS)}")
-    if not (isinstance(d.get("project"), str) and _PROJECT.match(d["project"]) and "---" not in d["project"]):
-        out.append("deploy.project must be the wished project name: lower case letters, digits, . _ -, at most 100")
-    if d.get("build") != "vercel":
-        out.append("deploy.build must be `vercel`: the build runs on the provider, never here")
-    res = d.get("resources", [])
-    if not isinstance(res, list):
-        out.append("deploy.resources must be a list of {id, integration, plan[, region]}")
-    else:
-        ids = []
-        for i, r in enumerate(res):
-            if not isinstance(r, dict) or not ({"id", "integration", "plan"} <= set(r) <= {"id", "integration", "plan", "region"}) \
-                    or not all(_text(r.get(k)) for k in r):
-                out.append(f"deploy.resources[{i}] must be {{id, integration, plan[, region]}}, each text")
-                continue
-            if not _RESOURCE.match(r["id"]):
-                out.append(f"deploy.resources[{i}].id must be lower case letters, digits, _ -")
-            ids.append(r["id"])
-        if len(set(ids)) != len(ids):
-            out.append("deploy.resources names an id twice")
-    names = d.get("secret_names", [])
+        out.append(f"deploy has unknown keys: {', '.join(sorted(extra))} (where it is hosted, the resources and their "
+                   "plans are decisions; the provider's ids and addresses are the scripts' own record)")
+    for key in DEPLOY_COMMANDS:
+        cmd = d.get(key)
+        if not isinstance(cmd, list):
+            out.append(f"deploy.{key} is required: a list of words running a script in the repository, "
+                       f"e.g. [bash, ops/deploy/{key}.sh]")
+            continue
+        try:
+            argvs = run.as_argvs(cmd)
+        except run.Refused as e:
+            out.append(f"deploy.{key} is not a command the runner reads: {e}")
+            continue
+        script = _script(argvs[0])
+        if script is None:
+            out.append(f"deploy.{key} must run a script in the repository ([bash, ops/deploy/{key}.sh]), so it is "
+                       "frozen and sealed with the architecture")
+            continue
+        why = path_problem(script, root, f"deploy.{key}'s script")
+        if why:
+            out.append(why)
+    names = d.get("credentials", [])
     if not isinstance(names, list) or not all(isinstance(n, str) and _SECRET_NAME.match(n) for n in names):
-        out.append("deploy.secret_names must be a list of variable names (UPPER_CASE): names only, never values")
-    elif len(set(names)) != len(names):
-        out.append("deploy.secret_names names a variable twice")
+        out.append("deploy.credentials must be a list of variable names (UPPER_CASE): names only, never values")
+    else:
+        if len(set(names)) != len(names):
+            out.append("deploy.credentials names a variable twice")
+        for n in names:
+            if n.startswith("BDD_") or n in run.BASE_NAMES or n in run.DOCKER_NAMES:
+                out.append(f"deploy.credentials names {n}, which the pack sets itself")
     if "seed" in d:
         s = d["seed"]
         if not isinstance(s, dict) or set(s) != {"endpoint"} or not (isinstance(s.get("endpoint"), str) and s["endpoint"].startswith("/")):
@@ -292,9 +302,25 @@ def deploy_files(doc):
     return list(dict.fromkeys(os.path.normpath(f).replace(os.sep, "/") for f in files if isinstance(f, str) and f.strip()))
 
 
+def deploy_scripts(doc):
+    """{command: the script it runs} of the deploy block's commands (repository-relative)."""
+    d = doc.get("deploy") if isinstance(doc, dict) else None
+    out = {}
+    if not isinstance(d, dict):
+        return out
+    for key in DEPLOY_COMMANDS:
+        cmd = d.get(key)
+        if isinstance(cmd, list) and cmd and all(isinstance(a, str) and a for a in cmd):
+            s = _script(cmd)
+            if s and "$" not in s:
+                out[key] = os.path.normpath(s).replace(os.sep, "/")
+    return out
+
+
 def paths_v2(doc):
     """The files (repository-relative) an app.yaml version 2 names: the Compose file, the script of
-    each command, the helpers. Only those it names; whether they are there is the caller's."""
+    each command, the helpers, the script of each deploy command. Only those it names; whether
+    they are there is the caller's."""
     app = doc.get("app") if isinstance(doc, dict) else None
     if not isinstance(app, dict):
         return []
@@ -311,6 +337,7 @@ def paths_v2(doc):
     for h in app.get("helpers") or []:
         if isinstance(h, str):
             out.append(os.path.join(cwd, h))
+    out += list(deploy_scripts(doc).values())
     seen, clean = set(), []
     for p in out:
         n = os.path.normpath(p).replace(os.sep, "/")

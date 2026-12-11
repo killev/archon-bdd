@@ -131,16 +131,14 @@ app:
     - { path: /, status: 200, contains: "<a marker every page of the app holds>" }
     - { path: /admin, status: 200, contains: "<a marker of the admin>" }
     - { path: /__bdd/ready, status: 200, contains: '"database":"ok"', needs: [db] }
-deploy:                          # absent: the product has no deploy target
-  provider: vercel
-  project: <the wished project name>   # lower case, digits, . _ -
-  resources: [{ id: db, integration: neon, plan: <plan id or name>, region: <optional, e.g. fra1> }]
-  secret_names: [DATABASE_URL, APP_SECRET]   # names only; the values live with the provider
-  build: vercel                  # the build runs on the provider, never here
-  seed: { endpoint: /__bdd/seed }   # the deployment loads its test content itself
-  files: [vercel.json, app/__bdd/seed/route.ts, content/seed.json]   # the deploy files
-  probes:
-    - { path: /, status: 200, contains: "<a marker>" }
+deploy:                               # absent: the product has no deploy target
+  credentials: [<TOKEN_NAME>, <TEAM_NAME>]     # names only: variables the credential file holds
+  provision: [bash, ops/deploy/provision.sh]   # makes the test environment exist
+  deploy: [bash, ops/deploy/deploy.sh]         # deploys the files it is run in
+  promote: [bash, ops/deploy/promote.sh]       # points the permanent address at a deployment
+  seed: { endpoint: /__bdd/seed }              # optional: the deployment loads its test content itself
+  files: [<what the deployment needs beyond the app>]   # the deploy files
+  probes: [{ path: /, status: 200, contains: "<a marker>" }]
 reference:                       # optional, as in version 1
   url: https://example.com
 ```
@@ -174,22 +172,51 @@ reference:                       # optional, as in version 1
   started again.
 - **Reset.** `fingerprint`, `dirty`, the fingerprint differs, `reset`, the fingerprint is as
   before; `dirty` on one copy leaves another copy's fingerprint as it was.
-- **`deploy`.** Only what the architecture decides: the provider, the wished project name, the
-  resources and plans, the secrets' names, the seed endpoint, the probes, and `files`: the deploy
-  files, what the deployment needs beyond the app (the provider's configuration, the seed
-  endpoint's code and the content it loads). The foundation writes them after its architecture
-  and they are frozen at its seal. The seed
-  endpoint answers a POST carrying `Authorization: Bearer $BDD_SEED_KEY` (a provider secret the
-  pack sets) with JSON `{"loaded": <how many items>}`; the deployment answers `revision` with
-  `$BDD_REVISION`, which the pack gives its build. The deploy and the seed are safe to run twice for one commit: an
-  answer lost on the way is followed by the same call again. The provider's ids,
-  the team and the real address are not architecture: `docs/pack/deploy.json` holds them, written
-  by the provision step, never by an agent. `launch.py form` refuses any other key.
+- **`deploy`.** How the product reaches its test environment, as three commands the foundation
+  writes and seals with the lifecycle scripts, each a script under `ops/`:
+
+  | Command | Given (besides the credential's variables and `$BDD_STATE_DIR`) | Must do | Last line of stdout |
+  |---|---|---|---|
+  | `provision` | `$BDD_SEED_KEY`, when `deploy.seed` is there | Make everything the deployment needs exist: created only when missing, found again by its name. Store `$BDD_SEED_KEY` as the deployment's variable of that name. The addresses answer anyone (no sign-in in front: the pack's checks send no credential). | the permanent address |
+  | `deploy` | `$BDD_REVISION` | Deploy the files of the current folder, built on the provider, as a deployment with an address of its own that answers `app.revision` with `$BDD_REVISION`. Leave the permanent address where it points. | that deployment's address |
+  | `promote` | `$BDD_DEPLOYMENT` (the address `deploy` printed) | Point the permanent address at that deployment. | the permanent address |
+
+  All three run through `run.py` like the lifecycle commands (a list of words, `bash -euo
+  pipefail`, the short environment), from the repository's root in a clean copy of the commit
+  being deployed (its tracked files only), never from the checkout. For all three:
+
+  - An address is `https://<host>[/<path>]`: no credential, query or fragment.
+  - Exit 0: done. Exit 2: nothing in the files can mend it (the credential refused, a quota, the
+    provider not answering). Any other exit: the files' fault; what it printed says why (a build
+    log's end).
+  - Safe to run again for the same commit. `provision` runs in every round.
+  - **Only its own resources (the hard rule).** The provider's account holds other people's
+    projects. A script creates, and afterwards updates, only the resources the product names as its
+    own. It deletes nothing, anywhere. It changes nothing it did not create.
+  - **How it knows its own:** `$BDD_STATE_DIR`, a folder the pack keeps for this product's deploy
+    scripts between runs, outside the repository. A script writes there the provider's id of each
+    thing at the moment it creates it (ids only, never a secret), and from then on touches only what
+    that record holds.
+  - **A name already taken.** When a resource of a name the product wants exists and the record does
+    not hold it, the script did not create it: it is not adopted, not changed and not deployed to.
+    The script says which name is taken and exits 2. The run stops; a person chooses.
+  - It reads the credential only from the named variables, and never prints it, writes it to a file
+    or passes it as an argument.
+  - It brings its own tools at exact versions (standard C5); nothing is installed on the machine
+    for it.
+
+  `credentials` names the variables the commands read the provider's credential
+  from; the pack sets them for the command alone, from a file no agent reads. `files` is what the
+  deployment needs beyond the app. The seed endpoint answers a POST carrying
+  `Authorization: Bearer $BDD_SEED_KEY` with JSON `{"loaded": <how many items>}`. The pack runs
+  the commands and then checks for itself: the revision at the address, the seed, the probes.
+  Where it is hosted, the resources and their plans are decisions (`system.yaml`), held by
+  review against the provision script. `launch.py form` refuses any other key.
 - **Frozen.** The files `app.yaml` names (the Compose file, each command's script and every
-  file it sources, the helpers) are frozen with the architecture (`frozen.py`), as are
-  `docs/pack/foundation.json` and `docs/pack/deploy.json` once there: a later change to one needs
-  its `requirements:` line in `tests/changes.md`, like a change to the requirements or the
-  architecture.
+  file it sources, the deploy commands' scripts and what they source, the helpers, the deploy
+  files) are frozen with the architecture (`frozen.py`), as is `docs/pack/foundation.json`: a
+  later change to one needs its `requirements:` line in `tests/changes.md`, like a change to the
+  requirements or the architecture.
 - **A sealed file a sprint's data needs changed.** When a feature sprint adds data the seed must
   load or the reset must put back, the lifecycle scripts or the deploy files that do it must
   change, and they are sealed. The architecture interview names each such file, once, in
@@ -235,13 +262,12 @@ Everything a writer needs from the gates is here; their source is not to be read
   product with a foundation a failed start, reset or stop fails the test gates; there is no
   blank page. A coding sprint starts only on a working foundation: `launch.py base` checks
   that the base it is pinned to holds `docs/pack/foundation.json` and passes `launch.py local` in a
-  checkout of that commit apart from the sprint's. When a sprint's architecture adds a deploy
-  target, resource or secret name, `launch.py deploy-delta` says so (`provision`), and the
-  deterministic provision operation creates it before the snapshot deploys; no agent does. The launch check (`launch.py local`) runs two copies side by side (A and B) and checks
+  checkout of that commit apart from the sprint's. The launch check (`launch.py local`) runs two copies side by side (A and B) and checks
   everything the list above says, and that after each copy's
   own `stop` nothing of it is left. It builds from the files a commit would hold: nothing
-  ignored (installed modules, a runner's output) is in the build. In a sprint's rounds the
-  validation also rehearses the deployment, when the architecture names one. Every command runs
+  ignored (installed modules, a runner's output) is in the build. With a `deploy` block, every
+  round's validation also rehearses: the pack runs `provision` and `deploy` on the round's files
+  and checks the deployment (in a foundation, `promote` too). No agent runs them. Every command runs
   as the next item says.
 - **`app.yaml`.** A command is a list of words (`[bash, scripts/start.sh]`); an older plain
   string is accepted when it is a plain command line (words, quotes, `$PORT`, `$NAME`, `&&`

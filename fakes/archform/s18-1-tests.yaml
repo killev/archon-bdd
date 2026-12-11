@@ -1,7 +1,7 @@
 area: tests
 owner_log: architecture.owner.md
 environment: "The app starts once from docs/architecture/app.yaml with the seeded data and no secret;
-  every example runs against that one instance. The database on Vercel is stood in for by the
+  every example runs against that one instance. The database on the provider is stood in for by the
   database service of the Compose file; the started work calls no host outside this computer.
   The tests use Chromium with one phone profile (390 px wide, touch)."
 budget: { suite_seconds: 90, test_seconds: 30 }
@@ -13,7 +13,7 @@ costs:
   write: 10
 decisions:
   - id: A12
-    decision: "While the examples run the started work calls no host outside this computer: the database on Vercel is stood in for by the database service of the Compose file, named in `environment`."
+    decision: "While the examples run the started work calls no host outside this computer: the database on the provider is stood in for by the database service of the Compose file, named in `environment`."
     source:
       by: standard
       standard: "bdd pack: .shared/docs/architecture-standards.md, T3"

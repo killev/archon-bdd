@@ -88,7 +88,7 @@ names a hosting target, on the deployment. Written into `app.yaml` (the format:
 - **D4 Ready and revision.** `ready` answers 2xx once every service the pages need answers (its
   body says so for each, e.g. `"database":"ok"`); `revision` answers the 40-character commit
   the app was built from (`$BDD_REVISION`, given to the build only: a build argument baked into
-  the image; on the deployment, the provider's commit), as plain text.
+  the image; on the deployment, what `deploy` was given), as plain text.
 - **D5 Probes.** At least the home page and, where the framework has one, its admin, each by
   a marker the page holds; and, for every service but the web one, a probe that needs it
   (`needs: [<service>]`). The home page's marker is one the page still holds after a feature
@@ -97,14 +97,13 @@ names a hosting target, on the deployment. Written into `app.yaml` (the format:
 - **D6 Reset.** `fingerprint` prints one line that changes whenever the seeded data does;
   `dirty` changes it; `reset` puts it back exactly, through the app's own write path or the
   database's own tools.
-- **D7 Deploy target.** The build runs on the provider (`deploy.build: vercel`), never here; the
-  architecture names the wished project name, the resources and their plans, and the secrets
-  by name only (`secret_names`); their values live with the provider. The deployment loads its
-  test content itself at `deploy.seed.endpoint`, a test-only endpoint the pack calls after it
-  has checked the revision. The pack's own deployment record, `docs/pack/deploy.json`, which it
-  writes and seals, holds the provider's ids (team, project, resources) and the test address;
-  no secret value. A decision that keeps provider ids or addresses out of the repository
-  covers the app's files and leaves that record out by name.
+- **D7 Deploy target.** The product deploys itself: `provision`, `deploy` and `promote` are its
+  own scripts, run by the pack. The build runs on the provider, never on this computer. A
+  decision names where it is hosted and each resource with its plan; the scripts create exactly
+  those. Secrets live with the provider: `provision` sets them, and none is in the repository.
+  `credentials` holds the names the provider's own tool reads. The deployment loads its test
+  content itself at `deploy.seed.endpoint`, which the pack calls after it has checked the
+  revision.
 - **D8 Remote sign-in.** The deployment is never signed in to with the local fixture
   credential (T2): its sign-in comes from a provider secret, or the provider's deployment
   protection with a bypass for the checks.

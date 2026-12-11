@@ -4,9 +4,10 @@
 The frozen set is every file under docs/requirements/ and docs/architecture/, and the named
 files: the lint configuration files docs/architecture/code.yaml names (lint.config), the files
 docs/architecture/app.yaml (version 2) names (its Compose file, the script each lifecycle
-command runs, every file those scripts source, its `helpers`, the deploy section's `files`), and,
-when they are there, .alint.yml, docs/pack/foundation.json and docs/pack/deploy.json (once recorded,
-a later absence is a change). The tests are not in it: the code may correct a
+command and each deploy command runs, every file those scripts source, its `helpers`, the deploy
+section's `files`), and, when they are there, .alint.yml, docs/pack/foundation.json and
+docs/pack/deploy.json (an older product's record, written by the pack before rc.20 and read by
+nobody since; once recorded, a later absence is a change). The tests are not in it: the code may correct a
 wrong test, and `tests.py history` holds every change to tests/ after the code started to a
 reason in tests/changes.md (<pack>/.shared/docs/tests-format.md); a change to a frozen file after
 the code started needs its `requirements:` line there too.
@@ -17,8 +18,8 @@ refused too, unless it is named after --allow, or is unsealed (below).
 
 The unsealed set: what a foundation writes after its architecture and before its seal (the
 bdd-foundation-ship step `seal`): the files app.yaml names but the lint configuration (the
-Compose file, the lifecycle scripts and what they source, the helpers, the deploy files) and
-docs/pack/deploy.json. `record --unsealed` leaves them out of the record (the architecture's commit);
+Compose file, the lifecycle and deploy scripts and what they source, the helpers, the deploy
+files). `record --unsealed` leaves them out of the record (the architecture's commit);
 `check --unsealed` lets one that the record does not hold be added or changed, and holds every
 recorded one as it was. `check --committed` also requires docs/pack/frozen.json to be the one
 committed at HEAD (validate.sh foundation: the author's own uncommitted record counts for nothing). After the seal (a plain `record`) every one is recorded, so `check
@@ -82,18 +83,22 @@ def clean(path):
 
 
 def app_paths(root=".", problems=None):
-    """The files app.yaml version 2 names, with every file their scripts source."""
+    """The files app.yaml version 2 names, with every file their scripts source (the lifecycle
+    scripts' and the deploy scripts')."""
     doc = _yaml(os.path.join(root, APP_YAML))
     if appform.version(doc) != 2:
         return []
     out = appform.paths_v2(doc)
     app = doc.get("app") or {}
     cwd = os.path.join(root, app.get("cwd", ".") if isinstance(app.get("cwd", "."), str) else ".")
+    scripts = []
     for key in appform.COMMANDS:
         cmd = app.get(key)
-        if not (isinstance(cmd, list) and cmd and all(isinstance(a, str) and a for a in cmd)):
-            continue
-        script = appform._script(cmd)
+        if isinstance(cmd, list) and cmd and all(isinstance(a, str) and a for a in cmd):
+            scripts.append((f"app.{key}", cwd, appform._script(cmd)))
+    # The deploy commands run from the repository's root.
+    scripts += [(f"deploy.{k}", root, s) for k, s in appform.deploy_scripts(doc).items()]
+    for key, cwd, script in scripts:
         full = os.path.join(cwd, script) if script else None
         if not full or not os.path.isfile(full) or os.path.islink(full):
             continue
@@ -110,7 +115,7 @@ def app_paths(root=".", problems=None):
                 out.append(rel)
         except run.Refused as e:
             if problems is not None:
-                problems.append(f"app.{key}: {e}")
+                problems.append(f"{key}: {e}")
     seen, res = set(), []
     for p in out:
         c = clean(p)
@@ -128,10 +133,10 @@ def deploy_paths(root="."):
 
 def unsealed(root="."):
     """What a foundation writes between its architecture and its seal: every file app.yaml names
-    but the lint configuration, and docs/pack/deploy.json."""
+    but the lint configuration."""
     lint = {clean(p) for p in lint_config(root)}
     out = [clean(p) for p in [*app_paths(root), *deploy_paths(root)] if clean(p) not in lint]
-    return list(dict.fromkeys(out + [f"{PACK}/deploy.json"]))
+    return list(dict.fromkeys(out))
 
 
 def named(root=".", problems=None):

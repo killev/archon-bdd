@@ -32,15 +32,23 @@ app:
     - {path: /, status: 200, contains: "<meta name=\\"generator\\""}
     - {path: /__bdd/ready, status: 200, contains: "\\"database\\":\\"ok\\"", needs: [db]}'''
 DEPLOY = '''deploy:
-  provider: vercel
-  project: my-product
-  resources: [{id: db, integration: neon, plan: free}]
-  secret_names: [DATABASE_URL, APP_SECRET]
-  build: vercel
+  credentials: [HOST_TOKEN, HOST_TEAM]
+  provision: [bash, ops/deploy/provision.sh]
+  deploy: [bash, ops/deploy/deploy.sh]
+  promote: [bash, ops/deploy/promote.sh]
   seed: {endpoint: /__bdd/seed}
-  files: [vercel.json, content/seed.json]
+  files: [host.json, content/seed.json]
   probes:
     - {path: /, status: 200, contains: "<meta name=\\"generator\\""}'''
+# The deploy block of rc.19 and before: refused with one message.
+OLD_DEPLOY = '''deploy:
+  provider: some-host
+  project: my-product
+  secret_names: [DATABASE_URL]
+  build: some-host
+  files: [host.json]
+  probes:
+    - {path: /, status: 200, contains: marker}'''
 
 
 def without(text, needle):
@@ -124,11 +132,19 @@ found("dirty-alone", without(V2, "fingerprint:"), "app.dirty and app.fingerprint
 found("ready-string", V2.replace("ready: {path: /__bdd/ready, timeout_seconds: 180}", "ready: /__bdd/ready"), "app.ready must be {path")
 found("port-with-services", V2.replace("start: [bash, ops/start.sh]", "start: [bash, ops/start.sh, $PORT]"), "uses $PORT: with services")
 found("unknown-key", f"{V2}\n  deploy_now: true", "app has unknown keys: deploy_now")
-found("deploy-url", f"{V2}\n{DEPLOY}\n  url: https://my-product.vercel.app", "deploy has unknown keys: url")
-found("deploy-team", f"{V2}\n{DEPLOY}\n  team: kavoon", "deploy has unknown keys: team")
-found("deploy-local-build", f"{V2}\n{DEPLOY}".replace("  build: vercel", "  build: local"), "deploy.build must be `vercel`")
-found("deploy-secret-value", f"{V2}\n{DEPLOY}".replace("secret_names: [DATABASE_URL, APP_SECRET]", "secret_names: [postgres://u:p@h/db]"),
-      "deploy.secret_names must be a list of variable names")
+found("deploy-url", f"{V2}\n{DEPLOY}\n  url: https://my-product.example.app", "deploy has unknown keys: url")
+found("deploy-team", f"{V2}\n{DEPLOY}\n  team: acme", "deploy has unknown keys: team")
+found("deploy-old-block", f"{V2}\n{OLD_DEPLOY}", "the deploy block of rc.19 and before is not read any more: the architecture "
+      "names `provision`, `deploy` and `promote` (architecture-format.md, `deploy`)")
+found("deploy-no-promote", without(f"{V2}\n{DEPLOY}", "  promote:"), "deploy.promote is required")
+found("deploy-not-a-script", f"{V2}\n{DEPLOY}".replace("deploy: [bash, ops/deploy/deploy.sh]", "deploy: [npx, some-cli, deploy]"),
+      "deploy.deploy must run a script in the repository")
+found("deploy-string-command", f"{V2}\n{DEPLOY}".replace("provision: [bash, ops/deploy/provision.sh]", 'provision: "bash ops/deploy/provision.sh"'),
+      "deploy.provision is required: a list of words")
+found("deploy-credential-value", f"{V2}\n{DEPLOY}".replace("credentials: [HOST_TOKEN, HOST_TEAM]", "credentials: [abc123token]"),
+      "deploy.credentials must be a list of variable names")
+found("deploy-credential-pack-name", f"{V2}\n{DEPLOY}".replace("credentials: [HOST_TOKEN, HOST_TEAM]", "credentials: [BDD_SEED_KEY]"),
+      "deploy.credentials names BDD_SEED_KEY, which the pack sets itself")
 found("deploy-no-probes", f"{V2}\n{until(DEPLOY, '  probes:')}", "deploy.probes must list at least one")
 found("version-3", V2.replace("version: 2", "version: 3"), "version must be 1 or 2")
 
@@ -290,7 +306,7 @@ if r.rc == 0 and "changed ops/lib.sh (allowed)" in r.out:
     ok("frozen.py check --allow ops/: the folder's files may differ")
 else:
     fail(f"frozen allow: {r.rc} {r.out}")
-write(f"{d}/docs/pack/deploy.json", '{"url": "https://x.vercel.app"}\n')
+write(f"{d}/docs/pack/deploy.json", '{"url": "https://x.example.app"}\n')
 r = frozen("check", "--allow", "ops/")
 if r.rc == 1 and "added docs/pack/deploy.json" in lines(r.out):
     ok("frozen.py check: docs/pack/deploy.json written after the record is a change")
@@ -588,6 +604,71 @@ for what, text, want in [
         ok(f"tests.yaml {what}: {'passes' if want == 'TESTS-OK' else 'refused'}")
     else:
         fail(f"tests.yaml {what}: expected {want!r}, got {out!r}")
+
+# 5. The deploy scripts (rc.20): frozen with what they source, unsealed until the foundation's
+#    seal; the word gate (launch.py deploy-words) refuses each word that deletes, in a script or a
+#    file it sources, comments included, and passes a clean script.
+DP = f"{FAKE_ROOT}/deploy-scripts"
+for sub in ("docs/architecture", "ops/deploy", "content"):
+    os.makedirs(f"{DP}/{sub}", exist_ok=True)
+write(f"{DP}/docs/architecture/app.yaml", f"{V2}\n{DEPLOY}\n")
+write(f"{DP}/docs/pack/foundation.json", '{"version": 1}\n')
+write(f"{DP}/Dockerfile", "FROM scratch\n")
+write(f"{DP}/compose.yaml", "{}\n")
+write(f"{DP}/host.json", "{}\n")
+write(f"{DP}/content/seed.json", "{}\n")
+for c in ("build", "start", "stop", "reset", "dirty", "fingerprint"):
+    write(f"{DP}/ops/{c}.sh", "#!/usr/bin/env bash\ntrue\n")
+CLEAN = "#!/usr/bin/env bash\nsource ops/deploy/lib.sh\necho \"https://$NAME_OF_IT.example.app\"\n"
+for c in ("provision", "deploy", "promote"):
+    write(f"{DP}/ops/deploy/{c}.sh", CLEAN)
+write(f"{DP}/ops/deploy/lib.sh", "# the record of what this product created\nRECORD=1\n")
+must(["git", "init", "-q"], cwd=DP)
+unsealed = json.loads(run(["python3", f"{G}/frozen.py", "unsealed"], cwd=DP).out or "[]")
+want = {"ops/deploy/provision.sh", "ops/deploy/deploy.sh", "ops/deploy/promote.sh", "ops/deploy/lib.sh", "host.json"}
+if want <= set(unsealed) and "docs/pack/deploy.json" not in unsealed:
+    ok("frozen.py unsealed: the deploy scripts and what they source are the foundation's, sealed with the lifecycle scripts")
+else:
+    fail(f"deploy scripts unsealed: {unsealed}")
+r = run(["python3", f"{G}/frozen.py", "record"], cwd=DP, merge=True)
+rec = jload(f"{DP}/docs/pack/frozen.json") if r.rc == 0 else {}
+if want <= set(rec):
+    ok("frozen.py record: the deploy scripts and what they source are frozen")
+else:
+    fail(f"deploy scripts frozen: {r.out} {sorted(rec)}")
+
+
+def words(*args):
+    r_ = run(["python3", f"{G}/launch.py", "deploy-words", *args], cwd=DP, merge=True)
+    r_.out = r_.out.rstrip("\n")
+    return r_
+
+
+r = words()
+ok("deploy-words: clean scripts pass") if r.rc == 0 and "deploy-words: pass" in r.out else fail(f"clean words: {r.rc} {r.out}")
+for word, line in (("delete", "curl -X DELETE https://api.example.app/x"), ("remove", "tool project remove old"),
+                   ("destroy", "# destroy nothing here"), ("purge", "tool cache purge"), ("prune", "tool images Prune"),
+                   ("rm", "rm -f tmp.json"), ("rm", "tool env RM X")):
+    write(f"{DP}/ops/deploy/promote.sh", CLEAN + line + "\n")
+    r = words()
+    if r.rc == 1 and f"ops/deploy/promote.sh:4: " in r.out and "they run in a copy the pack throws away" in r.out:
+        ok(f"deploy-words: {word!r} refused, in any letter case and in a comment ({line!r})")
+    else:
+        fail(f"deploy-words {word}: {r.rc} {r.out}")
+write(f"{DP}/ops/deploy/promote.sh", CLEAN + "echo transform terminal formal\n")
+r = words()
+ok("deploy-words: rm inside another word passes") if r.rc == 0 else fail(f"rm inside a word: {r.out}")
+write(f"{DP}/ops/deploy/promote.sh", CLEAN)
+write(f"{DP}/ops/deploy/lib.sh", "RECORD=1\nunset RECORD; rm -rf \"$BDD_STATE_DIR/x\"\n")
+r = words()
+ok("deploy-words: a sourced file is read too") if r.rc == 1 and "ops/deploy/lib.sh:2:" in r.out else fail(f"sourced: {r.out}")
+r = words("--if-unsealed", "ops/reset.sh")
+if r.rc == 0 and "unseals no deploy script" in r.out:
+    ok("deploy-words --if-unsealed: an order that unseals no deploy script is not held to it")
+else:
+    fail(f"if-unsealed none: {r.out}")
+r = words("--if-unsealed", "ops/deploy/lib.sh")
+ok("deploy-words --if-unsealed: an unsealed sourced file is checked") if r.rc == 1 else fail(f"if-unsealed lib: {r.out}")
 
 # The replay: S18-1's tests.yaml (bdd-v4-s18-1, run 9ccba59c) with the `state` block of the plan
 # passes the architecture gate's check of that file (its architect's quotes in a log of their own).
