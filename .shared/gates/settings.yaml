@@ -23,8 +23,10 @@ reference: {playwright: "1.65.2"}
 # The app of an app.yaml version 2 (serve.py, launch.py): how long its build may take, and each
 # of its other commands (start, stop, reset, dirty, fingerprint), in seconds.
 launch: {build_seconds: 1800, command_seconds: 600}
-# The test environment (.shared/deploy): how long a deployment may take to build on the provider
-# and how often it is asked, each HTTP call's limit, how many attempts a snapshot has in a run
-# (one deployment each), how long a product's reservation holds before another run may take it
-# over.
-deploy: {build_seconds: 1500, poll_seconds: 3, http_seconds: 60, attempts: 3, reservation_hours: 12}
+# The test environment (.shared/deploy): how long each of the product's deploy commands may run
+# (provision, deploy with its build on the provider, promote), each of the pack's own HTTP calls,
+# how long the permanent address may take to answer a promoted deployment, how many attempts a
+# snapshot has in a run (one deployment each), how long a product's reservation holds before
+# another run may take it over.
+deploy: {provision_seconds: 600, deploy_seconds: 1800, promote_seconds: 300, http_seconds: 60, settle_seconds: 120,
+         attempts: 3, reservation_hours: 12}
