@@ -773,6 +773,8 @@ nodes:
             created. Go by what the documentation says over what you remember. When those tools are not
             in your tool list or a lookup fails, decide as before and say in your reply what you
             assumed; a lookup is never a reason to stop or to ask the architect.
+            Your reply has no field for it: write what you assumed into the document itself, next
+            to the decision it shaped.
 
             Reply with `questions`: the questions for the architect as Markdown, one per
             line, `**Qn** <question> — <why it matters> — default: <the question's default, or

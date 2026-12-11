@@ -41,15 +41,16 @@ Fixed by the pack, the same for every product:
   with the feature's page when one of the sprint's features is built at that address, else
   with the smallest page of the product's own (its name is enough), so that the app opens on
   the product. That page asks for no example and no test, and nothing more is built on it;
-- the lifecycle scripts and the deploy files were sealed by the foundation and are frozen with the
-  architecture. A sealed file this sprint's data needs changed is listed in the order's `files` as
+- the lifecycle scripts, the deploy scripts (`ops/deploy/*`, which create or change only the
+  product's own resources and delete nothing: the format's `deploy`) and the deploy files were
+  sealed by the foundation and are frozen with the architecture. A sealed file this sprint's data needs changed is listed in the order's `files` as
   `{path, unseal: <decision>}`: that file may be changed, as far as that decision needs and no
   further. Any other sealed file is frozen: when the sprint cannot be built without changing one,
   that is a contradiction (below). It is not worked around;
 - `tests/mutations.md` is the mutation step's record. A test it strengthened that fails shows a
   fault in the code: the code is fixed, not the test;
-- `docs/pack/deploy.json` and `docs/pack/frozen.json` are written by the pack: never the writer's
-  to write, never the reviewer's to judge.
+- `docs/pack/frozen.json` is written by the pack: never the writer's to write, never the
+  reviewer's to judge.
 
 Not part of this task:
 

@@ -105,5 +105,5 @@ names a hosting target, on the deployment. Written into `app.yaml` (the format:
   content itself at `deploy.seed.endpoint`, which the pack calls after it has checked the
   revision.
 - **D8 Remote sign-in.** The deployment is never signed in to with the local fixture
-  credential (T2): its sign-in comes from a provider secret, or the provider's deployment
-  protection with a bypass for the checks.
+  credential (T2): its sign-in comes from a provider secret; nothing stands in front of the
+  addresses (format, `deploy`).

@@ -37,8 +37,9 @@
   name out of the pack but this file and ORIGIN.md. The fakes' stand-in provider serves
   deployments only and is reached through a fake product's own scripts.
 
-- **context7 for every writer (rc.20).** The nine writer nodes (every node with the git sentence
-  but the two `apply` nodes) declare `mcp: { path: /etc/bdd/mcp/context7.json, optional: true }`
+- **context7 for every writer (rc.20).** The eight writer nodes (every node with the git sentence
+  but the two `apply` nodes and the feature interview's `source_fix`, which apply a settled
+  result) declare `mcp: { path: /etc/bdd/mcp/context7.json, optional: true }`
   and say, by role, when to look up the documentation: the requirements writers what the platform
   already provides or cannot do, the architecture writer versions and resource kinds, the code
   and test writers how a call or flag behaves at the pinned version. Each ends with what to do
