@@ -20,8 +20,9 @@ Every docs/architecture/<area>.yaml but app.yaml (format:
   listed that the catalogue lacks.
 And:
 - code.yaml gives the linter: `lint.config`, a list of its configuration files (paths
-  from the repository root, each on disk; the foundation writes them), and `lint.command`
-  (`lint.install` is optional);
+  from the repository root, each on disk; the foundation writes them; none under docs/ nor
+  .alint.yml, tests/changes.md or tests/mutations.md, which the pack writes), and
+  `lint.command` (`lint.install` is optional);
 - tests.yaml gives the `environment` every example runs in, the default `budget`
   (suite_seconds, test_seconds) and the `costs` of an example by kind, `default`
   among them, in seconds; and, when it is there, `state`: what a test's setup writes
@@ -38,10 +39,11 @@ that the lint configuration files code.yaml names are on disk. Everything else,
 .alint.yml and alint included, is checked.
 
 --interview is the architecture interview's view: the lint configuration files are not looked
-for on disk, and each must be as git has it (`git ls-files --others --modified` names none of
-them), since the architecture names them and writes none: a foundation's delivery writes them,
-and in a feature sprint they are the base's, sealed (one is changed through
-interview/unseal.yaml, by the sprint's delivery).
+for on disk, and each must be as HEAD has it (git shows no staged, unstaged or untracked change
+to any of them, renames included; one in neither HEAD nor the tree passes), since the
+architecture names them and writes none: a foundation's delivery writes them, and in a feature
+sprint they are the base's, sealed (one is changed through interview/unseal.yaml, by the
+sprint's delivery).
 
 Whether a decision is right, and whether a change meets it, is for review.
 Usage: architecture.py [--form-only | --interview]   (run from the repository root; needs alint)
@@ -123,16 +125,35 @@ def single_problem(value):
         return None  # command_problem says why
 
 
+EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"  # git's empty tree: the base of a repository with no commit
+PACK_WRITES = (".alint.yml", "tests/changes.md", "tests/mutations.md")  # and everything under docs/
+
+
+def pack_writes(path):
+    """Whether the pack writes this path in its own format (docs/, .alint.yml, tests/changes.md,
+    tests/mutations.md): never a lint configuration file, or the seal would leave it, and
+    code.yaml itself, out of the architecture's record."""
+    c = os.path.normpath(path).replace(os.sep, "/")
+    return c == "docs" or c.startswith("docs/") or c in PACK_WRITES
+
+
 def untouched(files, p):
-    """The interview's view of lint.config: each file as git has it, neither untracked nor
-    modified (a foundation has none yet; a feature sprint has the base's, sealed)."""
+    """The interview's view of lint.config: each file as HEAD has it (a foundation has none yet; a
+    feature sprint has the base's, sealed). Changed is anything git shows against HEAD: staged
+    (an edit, an add, a delete, either side of a rename), not staged, or untracked (ignored files
+    too)."""
     if not files:
         return
-    r = subprocess.run(["git", "--literal-pathspecs", "ls-files", "-z", "--others", "--modified", "--", *files],
-                       capture_output=True, text=True, timeout=60)
-    if r.returncode:
-        return p(f"lint.config: git ls-files fails (exit {r.returncode}): {r.stderr.strip()[:300]}")
-    touched = {os.path.normpath(x) for x in r.stdout.split("\0") if x}
+    head = subprocess.run(["git", "rev-parse", "--verify", "-q", "HEAD"], capture_output=True, text=True, timeout=60)
+    head = head.stdout.strip() if head.returncode == 0 else EMPTY_TREE
+    touched = set()
+    for cmd in (["diff", "--cached", "--name-only", "--no-renames", "-z", head],
+                ["diff", "--name-only", "--no-renames", "-z"],
+                ["ls-files", "-z", "--others"]):
+        r = subprocess.run(["git", "--literal-pathspecs", *cmd, "--", *files], capture_output=True, text=True, timeout=60)
+        if r.returncode:
+            return p(f"lint.config: git {cmd[0]} fails (exit {r.returncode}): {r.stderr.strip()[:300]}")
+        touched |= {os.path.normpath(x) for x in r.stdout.split("\0") if x}
     for f in files:
         if os.path.normpath(f) in touched:
             p(f"lint.config: {f} is written or changed here: the architecture names the lint configuration "
@@ -153,6 +174,9 @@ def lint_block(doc, p, mode):
         f = str(f)
         if os.path.isabs(f) or os.path.normpath(f).split(os.sep)[0] == "..":
             p(f"lint.config: {f} is not a path inside the repository")
+        elif pack_writes(f):
+            p(f"lint.config: {f} is a file the pack writes (docs/, .alint.yml, tests/changes.md, "
+              "tests/mutations.md), not a configuration file of the linter or the formatter")
         elif mode is None and not os.path.isfile(f):
             p(f"lint.config: {f} is not on disk")
         else:
