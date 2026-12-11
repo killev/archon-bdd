@@ -730,11 +730,15 @@ nodes:
                `docs/architecture/interview/questions.yaml`: the workflow puts it back. Never
                change a decision of an earlier sprint unless the architect answered this
                sprint's question by changing it.
-            4. `code.yaml` names the language's linter (its `lint` block): write the
-               configuration files it names, at the paths it names; their ignores list the
-               files the pack writes (`docs/`, `.alint.yml`, `tests/changes.md`,
-               `tests/mutations.md`) and the configuration files themselves (every path of
-               `lint.config`), as standard C1 says. `tests.yaml` holds the environment,
+            4. `code.yaml` names the language's linter (its `lint` block): the path of every
+               file that will configure the linter or the formatter, their ignore files among
+               them, and the command, which calls the linter and the formatter themselves with
+               their flags written out. Write none of those files, and change none that is
+               there: the foundation's delivery writes them with the code they check and runs
+               the command until it passes (in a feature sprint they are sealed: step 5). What
+               they must hold is your decision under standard C1, in words their writer and
+               their reviewer are held to: which linter and which formatter, which rule sets,
+               that a warning fails, what is excluded. `tests.yaml` holds the environment,
                the budget and the costs, and, when a decision has the tests write a store
                directly, `state`: every table that setup writes and each column it writes
                there. Where the decisions leave a name open, name it by the framework's
@@ -752,14 +756,15 @@ nodes:
                app.yaml as it is unless the architect changes it.
             5. In a feature sprint, when a decision of this sprint adds data that a sealed file
                (the lifecycle scripts, the Compose file, the deploy files) must load or put
-               back, name that file once in `docs/architecture/interview/unseal.yaml` with the
+               back, or changes what the linter or the formatter checks (a lint configuration
+               file), name that file once in `docs/architecture/interview/unseal.yaml` with the
                decision and why, as the format says ("A sealed file a sprint's data needs
                changed"). The sprint's delivery then changes it; nobody is asked.
             6. Fix what the check reported, then every finding of the last review that is yours
                to fix. A finding marked for the architect is asked of the architect by the workflow,
                beside your questions, word for word: do not settle it yourself and do not ask it
                again; apply the architect's answer once it is in the log.
-            7. Run `python3 $PACK_DIR/.shared/gates/architecture.py` and
+            7. Run `python3 $PACK_DIR/.shared/gates/architecture.py --interview` and
                `python3 $PACK_DIR/.shared/gates/launch.py form --kind $subject.output.kind`
                until they report nothing but what waits for the architect's answers, or pass,
                at most five times; say what still fails if it does.
@@ -808,7 +813,7 @@ nodes:
             gates="$PACK_DIR/.shared/gates"
             if [ -f "$ARTIFACTS_DIR/owner.md" ]; then cp "$ARTIFACTS_DIR/owner.md" "$f"; else rm -f "$f"; fi
             out=""; ok=1
-            if ! a=$(python3 "$gates/architecture.py" 2>&1); then out="$a"; ok=0; fi
+            if ! a=$(python3 "$gates/architecture.py" --interview 2>&1); then out="$a"; ok=0; fi
             if ! l=$(python3 "$gates/launch.py" form --kind "$kind" 2>&1); then out="${out}${out:+$'\n'}${l}"; ok=0; fi
             if [ "$kind" = coding ] && ! u=$(python3 -B "$gates/order.py" unsealed 2>&1); then out="${out}${out:+$'\n'}${u}"; ok=0; fi
             if [ "$ok" = 1 ]; then echo pass; else printf '%s\n' "$out"; fi
@@ -907,8 +912,8 @@ nodes:
                and `tests.yaml` fits the brief; when a decision of yours has the tests write a
                store directly, its `state` names every table and column this sprint's
                decisions give that store. In a feature sprint, a decision of yours that
-               adds data a sealed file must load or put back names that file in
-               `interview/unseal.yaml`.
+               adds data a sealed file must load or put back, or that changes what the linter
+               or the formatter checks, names that file in `interview/unseal.yaml`.
             7. **What you cannot check here, you write down and pass on.** A provider's
                setting, a device, the running app: put it in `notes`, with who can check it and
                when. It is never a finding and never a question.
@@ -998,7 +1003,7 @@ nodes:
       set -euo pipefail
       kind=$subject.output.kind
       gates="$PACK_DIR/.shared/gates"
-      python3 "$gates/architecture.py" >&2
+      python3 "$gates/architecture.py" --interview >&2
       python3 "$gates/launch.py" form --kind "$kind" >&2
       if [ "$kind" = coding ]; then python3 -B "$gates/order.py" unsealed >&2; fi
       mkdir -p docs/architecture/interview
@@ -1029,7 +1034,7 @@ nodes:
       set -euo pipefail
       f="docs/architecture/architecture.owner.md"
       kind=$subject.output.kind
-      python3 "$PACK_DIR/.shared/gates/architecture.py" >&2
+      python3 "$PACK_DIR/.shared/gates/architecture.py" --interview >&2
       python3 "$PACK_DIR/.shared/gates/launch.py" form --kind "$kind" >&2
       if [ -f "$ARTIFACTS_DIR/owner.md" ]; then cmp "$f" "$ARTIFACTS_DIR/owner.md" >&2; else [ ! -f "$f" ]; fi
       python3 - <<'PY' >&3
