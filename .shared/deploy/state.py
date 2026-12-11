@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A product's own state on this machine, shared by the deploy scripts (vercel.py, snapshot.py):
+"""A product's own state on this machine, shared by the pack's deploy steps (product.py, snapshot.py):
 one folder per product repository, `<root>/<owner>__<name>/`, where <root> is ~/.bdd-pack/live
 ($BDD_LIVE_DIR for the fakes; the folder keeps its name, or every provisioned product would be
 provisioned again).
@@ -7,9 +7,13 @@ provisioned again).
   state.json     the product reservation, every snapshot attempt (its budget), what the permanent
                  address serves (`remote`), and the evidence each pull request's merge requires
                  (an older state's `current` and `candidates` are kept, unread)
-  provider.json  the provider's ledger (vercel.py): what the pack created and its ids, the
-                 intents written before a create, every deployment by its attempt
+                 (rc.20: also the permanent address `provision` last printed, `address`; what
+                 the snapshot's provision did, `provisioned`; each deployment by its key,
+                 `deployments`)
+  deploy/        $BDD_STATE_DIR: the product's own deploy scripts' record of what they created
+                 (ids only), kept between runs (product.py)
   seed.key       the key the seed endpoint requires (mode 600)
+  provider.json  an older product's ledger (rc.19 and before), kept and read by nobody
 
 Every read and write holds the product's lock (an flock on `.lock`); files are opened without
 following a link and replaced whole (written beside, then renamed). A folder is made 700, a

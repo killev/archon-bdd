@@ -6,8 +6,7 @@ description: |
   The same steps as bdd-foundation-ship, each either doing its job or saying "none" (design,
   section 4): take the order (whole, a feature sprint, this sprint's own, on a base whose order
   files did not move) → commit and freeze its files → the draft pull request → base check (the
-  foundation on the base still launches) → provision (what the order adds to the test
-  environment; docs/pack/deploy.json committed) → bdd-tests (the UI tests, failing first, reviewed,
+  foundation on the base still launches) → bdd-tests (the UI tests, failing first, reviewed,
   committed) → bdd-deliver (the rounds of write, check, review, ask) → seal: none, unless the
   order unsealed a sealed file for this sprint's data (then that file is sealed again) → the
   snapshot (the test environment serves the head) → merge. Ends `merged`; a
@@ -130,52 +129,16 @@ nodes:
         why: { type: string }
       required: [checked, why]
 
-  # 5. What the order adds to the test environment: read back first, only what is missing
-  #    created; docs/pack/deploy.json committed (with the frozen record it is part of). A deterministic
-  #    step, never retried.
-  - id: provision
-    depends_on: [take, base_check]
-    display: { label: "Provision the test environment" }
-    bash: |
-      exec 3>&1 1>&2
-      set -euo pipefail
-      repo=$take.output.repo
-      base=$take.output.base
-      python3 "$PACK_DIR/.shared/deploy/ship_provision.py" --kind coding --base "$base" --repo "$repo" >&3
-    output_format:
-      type: object
-      properties:
-        provisioned: { type: boolean }
-        reason: { type: string }
-        detail: { type: string }
-      required: [provisioned, reason, detail]
-
-  - id: deploy_note
-    depends_on: [provision]
-    when: "$provision.output.provisioned == 'true'"
-    script: deploy-note
-    runtime: bun
-    with:
-      provision: "$provision.output.detail"
-      product: "$take.output.product"
-    output_format:
-      type: object
-      properties:
-        comment: { type: string }
-        created: { type: integer }
-      required: [comment, created]
-
-  # 6. The UI tests of the sprint's examples, before any code.
+  # 5. The UI tests of the sprint's examples, before any code.
   - id: tests
-    depends_on: [take, provision, deploy_note]
-    trigger_rule: none_failed_min_one_success
+    depends_on: [take, base_check]
     include: bdd-tests
     with:
       features: "$take.output.feature_list"
       base: "$take.output.base"
       repo: "$take.output.repo"
 
-  # 7. The delivery: rounds of write, check, review and ask, until the pull request is ready.
+  # 6. The delivery: rounds of write, check, review and ask, until the pull request is ready.
   - id: deliver
     depends_on: [take, open_pr, tests]
     include: bdd-deliver
@@ -187,7 +150,7 @@ nodes:
       since: "$tests.output.head"
       mutate: "$take.output.mutate"
 
-  # 8. The seal: none, unless the order unsealed a sealed file (`unseal`) for this sprint's data;
+  # 7. The seal: none, unless the order unsealed a sealed file (`unseal`) for this sprint's data;
   #    then that file, as the delivery left it, is frozen again.
   - id: seal
     depends_on: [take, deliver]
@@ -212,7 +175,7 @@ nodes:
         why: { type: string }
       required: [sealed, why]
 
-  # 9. The snapshot: the head the delivery ended with, deployed to the test environment, which
+  # 8. The snapshot: the head the delivery ended with, deployed to the test environment, which
   #    serves exactly it before the merge.
   - id: snapshot
     depends_on: [take, open_pr, seal]
@@ -224,7 +187,7 @@ nodes:
       pr: { from: "$open_pr.output.number" }
       kind: "coding"
 
-  # 10. The merge, only at the head the test environment serves and the full validation passed.
+  # 9. The merge, only at the head the test environment serves and the full validation passed.
   - id: merge
     depends_on: [snapshot]
     script: sprint-merge

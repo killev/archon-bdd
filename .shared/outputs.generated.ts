@@ -176,15 +176,6 @@ export interface WorkflowOutputs {
       readonly checked: boolean;
       readonly why: string;
     };
-    provision: {
-      readonly provisioned: boolean;
-      readonly reason: string;
-      readonly detail: string;
-    };
-    deploy_note: {
-      readonly comment: string;
-      readonly created: number;
-    };
     tests: {
       readonly outcome: 'none';
       readonly head: string;
@@ -746,7 +737,6 @@ export interface WorkflowOutputs {
     provision: {
       readonly ok: boolean;
       readonly url: string;
-      readonly created: ReadonlyArray<string>;
     };
     begin: {
       readonly attempt: number;
@@ -868,15 +858,6 @@ export interface WorkflowOutputs {
     base_check: {
       readonly checked: boolean;
       readonly why: string;
-    };
-    provision: {
-      readonly provisioned: boolean;
-      readonly reason: string;
-      readonly detail: string;
-    };
-    deploy_note: {
-      readonly comment: string;
-      readonly created: number;
     };
     seal: {
       readonly sealed: boolean;

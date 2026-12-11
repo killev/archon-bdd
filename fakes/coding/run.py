@@ -11,9 +11,7 @@ processes the shim starts, its world a JSON file.
     bdd-sprint-ship's base_check node as Archon runs it); a base without docs/pack/foundation.json
     fails it; a working base passes it, in a checkout apart that is removed after;
   - a stale image is never tested: an image not built from this tree fails the start; a changed
-    tree gets a key of its own, which the app it builds answers;
-  - launch.py deploy-delta asks for provisioning when the architecture adds a resource or a secret
-    name.
+    tree gets a key of its own, which the app it builds answers.
 """
 import json
 import os
@@ -357,11 +355,10 @@ else:
     fail(f"unfounded base: {r.rc} {r.out}")
 
 # 4b. bdd-sprint-ship's base_check node, its body as Archon runs it ($PACK_DIR the pack,
-#     $ARTIFACTS_DIR the run's, $take.output.base the commit the sprint was cut from), and the
-#     provision step's script, in the sprint's checkout: cut from main (the commit the sprint is
-#     pinned to), the sprint's files written. Main broken and the working tree repaired: the tree
-#     passes launch local, the node fails (it checks the base apart). Main repaired: it passes,
-#     records the base, and the provision step reads it (nothing to provision).
+#     $ARTIFACTS_DIR the run's, $take.output.base the commit the sprint was cut from), in the
+#     sprint's checkout: cut from main (the commit the sprint is pinned to), the sprint's files
+#     written. Main broken and the working tree repaired: the tree passes launch local, the node
+#     fails (it checks the base apart). Main repaired: it passes and records the base.
 must(["python3", "-", f"{PACK}/bdd-sprint-ship/bdd-sprint-ship.yaml", "base_check", f"{FAKE_ROOT}/foundation_check.sh"], input='''import sys, yaml
 wf = yaml.safe_load(open(sys.argv[1]))
 body = next(n for n in wf["nodes"] if n.get("id") == sys.argv[2])["bash"]
@@ -372,15 +369,6 @@ open(sys.argv[3], "w").write(body.replace("$take.output.base", '"$(git rev-parse
 def base_check(dd, art):
     """The node's bash, as Archon runs it."""
     r_ = run(["bash", f"{FAKE_ROOT}/foundation_check.sh"], cwd=dd, merge=True, extra_env={"PACK_DIR": PACK, "ARTIFACTS_DIR": art})
-    r_.out = r_.out.rstrip("\n")
-    return r_
-
-
-def provision_request(dd, art):
-    """The provision step's script, as the ship runs it."""
-    main = run(["git", "rev-parse", "--verify", "main"], cwd=dd).out.strip()
-    r_ = run(["python3", f"{PACK}/.shared/deploy/ship_provision.py", "--kind", "coding", "--base", main, "--repo", "github.com/acme/shop"],
-             cwd=dd, merge=True, extra_env={"PACK_DIR": PACK, "ARTIFACTS_DIR": art})
     r_.out = r_.out.rstrip("\n")
     return r_
 
@@ -422,13 +410,12 @@ art = f"{FAKE_ROOT}/art-good"
 write(f"{art}/base/docs/architecture/app.yaml", "version: 2\n")
 main_now = g(d, "rev-parse", "main").strip()
 r = base_check(d, art)
-r2 = provision_request(d, art)
 pinned = read(f"{art}/pinned-base", "").rstrip("\n")
 if (r.rc == 0 and pinned == main_now and "base: launch local: pass" in r.out and "Tailscale" not in r.out
-        and r2.rc == 0 and '"provisioned": false' in r2.out and worktrees(d) == 1 and left() == "empty" and records() == 0):
-    ok("the base_check node on a working base: the launch check passes there, nothing through Tailscale, the base is recorded; the provision step reads it (nothing to provision)")
+        and worktrees(d) == 1 and left() == "empty" and records() == 0):
+    ok("the base_check node on a working base: the launch check passes there, nothing through Tailscale, the base is recorded")
 else:
-    fail(f"base_check node on a good base: {r.rc}/{r2.rc}, base {pinned} vs {main_now}: {r.out} | {r2.out}")
+    fail(f"base_check node on a good base: {r.rc}, base {pinned} vs {main_now}: {r.out}")
 os.remove(f"{d}/.lintrc")
 r = base_check(d, art)
 if r.rc != 0 and "the quality files are missing: .lintrc" in r.out and "pinned base" not in r.out:
@@ -477,53 +464,6 @@ else:
 os.remove(f"{d}/ops/lib.js")
 clean = run(["python3", "-c", 'import sys; sys.path.insert(0, sys.argv[1]); import serve; print(serve.tree_key("."))', G], cwd=d).out.rstrip("\n")
 ok("the tree exactly at its commit: the key is the commit") if clean == head else fail(f"clean key: {clean} != {head}")
-
-# 6. Provisioning asked for when the sprint's architecture adds a resource or a secret name.
-d = mk("deploy")
-with open(f"{d}/docs/architecture/app.yaml", "a") as fh:
-    fh.write('''deploy:
-  provider: vercel
-  project: fake-product
-  resources: [{id: db, integration: neon, plan: free}]
-  secret_names: [DATABASE_URL]
-  build: vercel
-  seed: {endpoint: /__bdd/seed}
-  probes:
-    - {path: /, status: 200, contains: remote-marker}
-''')
-g(d, "commit", "-qam", "deploy target")
-b = g(d, "rev-parse", "HEAD").strip()
-
-
-def delta(base):
-    return run(["python3", f"{G}/launch.py", "deploy-delta", "--base", base], cwd=d).out.rstrip("\n")
-
-
-same = delta(b)
-must(["python3", "-", f"{d}/docs/architecture/app.yaml"], input='''import sys, yaml
-p = sys.argv[1]; doc = yaml.safe_load(open(p))
-doc["deploy"]["resources"].append({"id": "blob", "integration": "vercel-blob", "plan": "free"})
-doc["deploy"]["secret_names"].append("BLOB_READ_WRITE_TOKEN")
-yaml.safe_dump(doc, open(p, "w"), sort_keys=False)
-''')
-more = delta(b)
-if ('"provision": false' in same and '"provision": true' in more and '"added_resources": ["blob"]' in more
-        and '"added_secret_names": ["BLOB_READ_WRITE_TOKEN"]' in more):
-    ok("deploy-delta: nothing to provision on the same target; a new resource and a secret name ask for the provision operation")
-else:
-    fail(f"deploy-delta: {same} | {more}")
-g(d, "checkout", "-q", "--", "docs/architecture/app.yaml")
-must(["python3", "-", f"{d}/docs/architecture/app.yaml"], input='''import sys, yaml
-p = sys.argv[1]; doc = yaml.safe_load(open(p)); del doc["deploy"]["seed"]; yaml.safe_dump(doc, open(p, "w"), sort_keys=False)
-''')
-g(d, "commit", "-qam", "no seed yet")
-b2 = g(d, "rev-parse", "HEAD").strip()
-g(d, "checkout", "-q", "HEAD~1", "--", "docs/architecture/app.yaml")
-seeded = delta(b2)
-if '"provision": true' in seeded and '"added_secret_names": ["BDD_SEED_KEY"]' in seeded:
-    ok("deploy-delta: a seed endpoint added to the target asks for its key (BDD_SEED_KEY)")
-else:
-    fail(f"deploy-delta seed: {seeded}")
 
 # 7. The foundation's one test, of its placeholder page (rc.17, F): it names no example. A
 #    foundation's static step accepts it; a feature sprint's refuses it, saying the first sprint's

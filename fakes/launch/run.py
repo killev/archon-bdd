@@ -413,18 +413,17 @@ must(["docker", "compose", "-p", "counter-local", "-f", "compose.yaml", "down", 
 run(["python3", "-c", 'import sys; sys.path.insert(0, sys.argv[1]); import projects; d = projects.Docker(); '
      'print(d.purge("bdd-gate-00000000bb"), d.purge("bdd-gate-00000000cc")); d.close()', G])
 
-# 17. launch.py remote: the deployment answers the commit and its probes, at the recorded address.
+# 17. launch.py remote: the deployment answers the commit and its probes, at the address given.
 d = mk("remote")
 sha = must(["git", "rev-parse", "HEAD"], cwd=d).strip()
 with open(f"{d}/docs/architecture/app.yaml", "a") as fh:
     fh.write('''deploy:
-  provider: vercel
-  project: fake-product
-  resources: [{id: db, integration: neon, plan: free}]
-  secret_names: [DATABASE_URL]
-  build: vercel
+  credentials: [HOST_TOKEN]
+  provision: [bash, ops/deploy/provision.sh]
+  deploy: [bash, ops/deploy/deploy.sh]
+  promote: [bash, ops/deploy/promote.sh]
   seed: {endpoint: /__bdd/seed}
-  files: [vercel.json]
+  files: [host.json]
   probes:
     - {path: /, status: 200, contains: remote-marker}
 ''')
@@ -442,7 +441,7 @@ for _ in range(50):
         break
     except OSError:
         time.sleep(0.1)
-write(f"{d}/docs/pack/deploy.json", f'{{"url": "http://127.0.0.1:{port}"}}\n')
+URL = f"http://127.0.0.1:{port}"
 
 
 def remote(*args):
@@ -451,18 +450,21 @@ def remote(*args):
     return r_
 
 
-r = remote(sha)
-r2 = remote("0" * 39 + "7")
+r = remote(sha, "--url", URL)
+r2 = remote("0" * 39 + "7", "--url", URL)
 write(f"{d}/site/index.html", "<html>gone</html>\n")
-r3 = remote(sha)
+r3 = remote(sha, "--url", URL)
 r4 = remote(sha, "--url", "http://user:pw@example.com")
+r5 = remote(sha)
 hp.terminate()
 hp.wait()
 if (r.rc == 0 and "launch remote: pass" in r.out and r2.rc == 1 and "FAIL revision" in r2.out
-        and r3.rc == 1 and "FAIL probe /" in r3.out and r4.rc == 1 and "not an https address" in r4.out):
-    ok("launch remote: the right commit and probes pass; another commit, a failed probe and an address with credentials fail")
+        and r3.rc == 1 and "FAIL probe /" in r3.out and r4.rc == 1 and "not an https address" in r4.out
+        and r5.rc == 2 and "--url" in r5.out):
+    ok("launch remote: the right commit and probes pass; another commit, a failed probe and an address with credentials "
+       "fail; no address given is refused (no docs/pack/deploy.json is read)")
 else:
-    fail(f"launch remote: {r.rc}/{r2.rc}/{r3.rc}/{r4.rc}: {r.out} | {r2.out} | {r3.out} | {r4.out}")
+    fail(f"launch remote: {r.rc}/{r2.rc}/{r3.rc}/{r4.rc}/{r5.rc}: {r.out} | {r2.out} | {r3.out} | {r4.out} | {r5.out}")
 
 # 18. validate.sh foundation, end to end: the architecture commit, then the implementation (with
 #     the placeholder page and tests/ whole: a stand-in runner with its one test, which names no

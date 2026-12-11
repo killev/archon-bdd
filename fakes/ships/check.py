@@ -7,8 +7,8 @@ What must hold:
   sprint's, another kind's, a file not as hashed or not carried, a base not in the history, a
   base under which the default branch changed an order file, or an `unseal` naming no sealed file
   is refused; the default branch moving elsewhere is accepted (the base rule);
-- the provision step provisions nothing, and calls no provider, when the order adds nothing to the
-  test environment;
+- the ships have no provision step (rc.20: the product's own provision runs in the rounds'
+  rehearsal and the snapshot);
 - bdd-tests' round: a finding on an example is asked at once, a finding on a test from the third
   round on; the owner's log of each feature is named; done only when the gates pass and nothing is
   open; a review not done is not a clean one;
@@ -32,8 +32,7 @@ What must hold:
   allowed; with a deploy target, the rehearsal of the ship's pull request follows it in a feature
   sprint as in a foundation (rc.17 L1), and both ships give bdd-deliver that pull request;
 - the dry runs: both ships reach `merged` with the same steps in the same order, the foundation
-  with no tests and no mutation, the feature sprint with bdd-tests before bdd-deliver; no deploy
-  target, no provision note; a delivery that ends without delivering (here: its report fails, as
+  with no tests and no mutation, the feature sprint with bdd-tests before bdd-deliver; a delivery that ends without delivering (here: its report fails, as
   report.ts refuses rounds that are not done) never reaches the seal, the snapshot or the merge
   (E3: a resumed round that runs again and does not deliver fails the ship);
 - the shape: the ships' steps after the delivery run only on its success.
@@ -211,13 +210,11 @@ check(rc == 1 and "changed files of the order after it was gathered" in err and 
 git(repo, "reset", "-q", "--hard", base)
 git(repo, "clean", "-qfd")
 
-# ------------------------------------------------------------------ provision: nothing to provision
-write(repo, "docs/architecture/app.yaml", "version: 2\napp:\n  reset: [bash, ops/reset.sh]\n")
-rc, out, err = py(repo, os.path.join(PACK, ".shared", "deploy", "ship_provision.py"), "--kind", "foundation", "--base", base,
-                  "--repo", "github.com/acme/shop")
-got = json.loads(out) if rc == 0 else {}
-check(rc == 0 and got.get("provisioned") is False and got.get("detail") == "" and git(repo, "rev-parse", "HEAD") == base,
-      "a foundation with no deploy target: nothing provisioned, no provider called, nothing committed", (rc, out, err))
+# ------------------------------------------------------------------ no provision step (rc.20)
+for name in ("bdd-foundation-ship", "bdd-sprint-ship"):
+    ids = [n["id"] for n in yaml.safe_load(open(os.path.join(PACK, name, f"{name}.yaml")))["nodes"]]
+    check("provision" not in ids and "deploy_note" not in ids and not os.path.exists(os.path.join(PACK, ".shared", "deploy", "ship_provision.py")),
+          f"{name} has no provision step and no provision note: the product's own provision runs in the rehearsal and the snapshot", ids)
 
 # ------------------------------------------------------------------ bdd-tests' round
 art = os.path.join(ROOT, "art")
@@ -417,10 +414,10 @@ open(os.path.join(STAND, ".shared", "deploy", "snapshot.py"), "w").write(
     'import os, sys\nopen(os.environ["STANDIN_LOG"], "a").write("snapshot.py " + " ".join(sys.argv[1:]) + "\\n")\n'
     'print(\'{"verdict": "pass", "class": "", "reason": ""}\')\n')
 app_before = open(os.path.join(U, "docs/architecture/app.yaml")).read()
-write(U, "docs/architecture/app.yaml", app_before + "deploy:\n  provider: vercel\n  files: [vercel.json]\n")
+write(U, "docs/architecture/app.yaml", app_before + "deploy:\n  deploy: [bash, ops/deploy/deploy.sh]\n  files: [host.json]\n")
 rc, logged = standin_check("--base", shipbase, "--repo", "github.com/acme/unseal", "--pr", "5")
 check(rc == 0 and logged.splitlines() == [f"validate.sh all --base {shipbase} --allow ops/reset.sh",
-                                          "snapshot.py rehearse --repo github.com/acme/unseal --pr 5"],
+                                          f"snapshot.py rehearse --repo github.com/acme/unseal --pr 5 --base {shipbase} --mode all"],
       "a feature sprint with a deploy target: its validation, then the rehearsal of the ship's pull request", (rc, logged))
 write(U, "docs/architecture/app.yaml", app_before)
 for name in ("bdd-foundation-ship", "bdd-sprint-ship"):
@@ -800,11 +797,10 @@ REVIEW = {"asks": [], "elsewhere": [], "head": H40["2"], "report": "/a/r.md", "r
           "verdict": "ready", "writer_open": 0}
 SNAP = {"snapshot__target": {"head": H40["2"], "base": H40["1"], "base_branch": "main", "pr": 5, "url": "u",
                              "repo": "github.com/acme/shop", "kind": "foundation", "deploy": True},
-        "remote": {"verdict": "pass", "attempt": 1, "class": "", "reason": "", "url": "u", "files": ["vercel.json"], "max": 3},
+        "remote": {"verdict": "pass", "attempt": 1, "class": "", "reason": "", "url": "u", "max": 3},
         "snapshot__report": {"passed": True, "head": H40["2"], "base": H40["1"], "deploy": True, "evidence": "{}"}}
 TAIL = {"merge": {"outcome": "merged", "number": 4, "pr": 5, "url": "u", "commit": H40["3"]}, "labels": {"open": False, "labels": []}}
 F_STUBS = {"take": TAKE_F, "freeze": {"head": H40["1"]}, "open_pr": {"number": 5, "url": "u", "opened": True},
-           "provision": {"provisioned": True, "reason": "r", "detail": "{}"},
            "tests": {"outcome": "none", "head": H40["5"], "summary": "s"}, **DELIVER,
            "review_foundation__publish": REVIEW, "seal": {"sealed": True, "why": "w"}, **SNAP, **TAIL}
 C_STUBS = {**F_STUBS,
@@ -825,7 +821,7 @@ del C_STUBS["tests"], C_STUBS["review_foundation__publish"]
 def dry(name, wf, stubs):
     path = os.path.join(ROOT, f"{name}.stubs.yaml")
     yaml.safe_dump(stubs, open(path, "w"), sort_keys=False)
-    env = {k: v for k, v in os.environ.items() if not k.startswith("VERCEL")}
+    env = dict(os.environ)
     env["ARCHON_HOME"] = HOME
     p = subprocess.run([A, "workflow", "run", wf, "--cwd", PROJ, "--workflow-source", NA, "--dry-run", "--stubs", path,
                         "--default-stubs", "--json"], cwd=PROJ, env=env, capture_output=True, text=True, timeout=600)
@@ -845,20 +841,16 @@ def ran(s, n):
     return any(x in ("stubbed", "completed") for x in s.get(n, []))
 
 
-STEPS = ["take", "freeze", "open_pr", "base_check", "provision", "tests", "deliver__report", "seal", "snapshot__report", "merge", "labels"]
+STEPS = ["take", "freeze", "open_pr", "base_check", "tests", "deliver__report", "seal", "snapshot__report", "merge", "labels"]
 d, s, o = dry("f-pass", "bdd-foundation-ship", F_STUBS)
 if d:
     check(d["outcome"] == "completed" and d.get("completedOutcome") == "merged", "bdd-foundation-ship reaches `merged`",
           (d["outcome"], d.get("completedOutcome"), d.get("nodeFailures")))
     idx = [o.index(n) if n in o else -1 for n in STEPS]
-    check(-1 not in idx and idx == sorted(idx), "the foundation's steps in order: take, freeze, draft, base check (none), provision, "
+    check(-1 not in idx and idx == sorted(idx), "the foundation's steps in order: take, freeze, draft, base check (none), "
           "tests (none), the delivery, seal, snapshot, merge, labels", list(zip(STEPS, idx)))
     check(ran(s, "review_foundation__publish") and not ran(s, "review_sprint__publish") and not ran(s, "mutate__needed"),
           "the foundation's delivery: its own reviewer, no mutation", {k: s.get(k) for k in ("review_foundation__publish", "mutate__needed")})
-d, s, o = dry("f-nodeploy", "bdd-foundation-ship", {**F_STUBS, "provision": {"provisioned": False, "reason": "none", "detail": ""}})
-if d:
-    check(d.get("completedOutcome") == "merged" and not ran(s, "deploy_note"),
-          "no deploy target: nothing provisioned, no provision note; still merged", (d.get("completedOutcome"), s.get("deploy_note")))
 d, s, o = dry("c-pass", "bdd-sprint-ship", C_STUBS)
 if d:
     check(d["outcome"] == "completed" and d.get("completedOutcome") == "merged", "bdd-sprint-ship reaches `merged`",

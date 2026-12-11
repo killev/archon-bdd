@@ -3,16 +3,16 @@ description: |
   The bdd package's build of the foundation sprint, a product's first, with no feature: the
   running skeleton every feature is built on (every service the architecture names in Docker, a
   standard framework install with one placeholder page and its test, the lifecycle scripts, the
-  deploy files), from the sprint order its requirements workflow published (C4).
+  deploy scripts and files), from the sprint order its requirements workflow published (C4).
 
   The same steps as bdd-sprint-ship, each either doing its job or saying "none" (design,
   section 4): take the order (whole, a foundation, this sprint's own, on a base whose order files
   did not move) → commit and freeze its files and docs/pack/foundation.json → the draft pull request →
-  base check: none (a foundation has no base) → provision (the test environment, when the
-  architecture names one; docs/pack/deploy.json committed) → tests: none (a foundation has no
-  examples) → bdd-deliver (the rounds of write, check, review, ask) → seal (the deploy files and
-  the lifecycle scripts, which this sprint wrote, frozen) → the snapshot (the test environment
-  serves the sealed head) → merge. Ends `merged`; a run-ended binding starts
+  base check: none (a foundation has no base) → tests: none (a foundation has no examples) →
+  bdd-deliver (the rounds of write, check, review, ask; each round's validation runs the deploy
+  scripts the delivery wrote, when the architecture names a deploy target) → seal (the lifecycle
+  and deploy scripts and the deploy files, which this sprint wrote, frozen) → the snapshot (the
+  test environment serves the sealed head) → merge. Ends `merged`; a run-ended binding starts
   bdd-split on the product.
 
   Use when: bdd-foundation-requirements ends `ready` on the sprint (a run-ended binding on the
@@ -124,44 +124,9 @@ nodes:
         why: { type: string }
       required: [checked, why]
 
-  # 5. The test environment, when the architecture names one: read back first, only what is
-  #    missing created; docs/pack/deploy.json committed. A deterministic step, never retried.
-  - id: provision
-    depends_on: [take, base_check]
-    display: { label: "Provision the test environment" }
-    bash: |
-      exec 3>&1 1>&2
-      set -euo pipefail
-      repo=$take.output.repo
-      base=$take.output.base
-      python3 "$PACK_DIR/.shared/deploy/ship_provision.py" --kind foundation --base "$base" --repo "$repo" >&3
-    output_format:
-      type: object
-      properties:
-        provisioned: { type: boolean }
-        reason: { type: string }
-        detail: { type: string }
-      required: [provisioned, reason, detail]
-
-  - id: deploy_note
-    depends_on: [provision]
-    when: "$provision.output.provisioned == 'true'"
-    script: deploy-note
-    runtime: bun
-    with:
-      provision: "$provision.output.detail"
-      product: "$take.output.product"
-    output_format:
-      type: object
-      properties:
-        comment: { type: string }
-        created: { type: integer }
-      required: [comment, created]
-
-  # 6. The tests: no examples. The placeholder's one test is written with the skeleton, in the delivery.
+  # 5. The tests: no examples. The placeholder's one test is written with the skeleton, in the delivery.
   - id: tests
-    depends_on: [provision, deploy_note]
-    trigger_rule: none_failed_min_one_success
+    depends_on: [take, base_check]
     display: { label: "Tests: no examples; the placeholder's test is written with the skeleton" }
     bash: |
       exec 3>&1 1>&2
@@ -175,7 +140,7 @@ nodes:
         summary: { type: string }
       required: [outcome, head, summary]
 
-  # 7. The delivery: rounds of write, check, review and ask, until the pull request is ready.
+  # 6. The delivery: rounds of write, check, review and ask, until the pull request is ready.
   - id: deliver
     depends_on: [take, open_pr, tests]
     include: bdd-deliver
@@ -187,8 +152,8 @@ nodes:
       since: "$tests.output.head"
       mutate: "$take.output.mutate"
 
-  # 8. The seal: from here the deploy files, the lifecycle scripts and docs/pack/deploy.json are frozen
-  #    like the architecture (a later change needs its `requirements:` line in tests/changes.md).
+  # 7. The seal: from here the lifecycle and deploy scripts and the deploy files are frozen like the
+  #    architecture (a later change needs its `requirements:` line in tests/changes.md).
   - id: seal
     depends_on: [take, deliver]
     display: { label: "Seal the deploy files" }
@@ -197,12 +162,9 @@ nodes:
       set -euo pipefail
       repo=$take.output.repo
       python3 "$PACK_DIR/.shared/gates/frozen.py" record >&2
-      paths="docs/pack/frozen.json"
-      [ -f docs/pack/deploy.json ] && paths="$paths docs/pack/deploy.json"
-      # shellcheck disable=SC2086  # the paths are words on purpose
       python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" commit \
-        -m "seal: the foundation's deploy files" -m "The lifecycle scripts, the deploy files and docs/pack/deploy.json frozen in docs/pack/frozen.json." -- $paths >&2
-      echo '{"sealed": true, "why": "the deploy files and the lifecycle scripts this sprint wrote"}' >&3
+        -m "seal: the foundation's deploy files" -m "The lifecycle and deploy scripts and the deploy files frozen in docs/pack/frozen.json." -- docs/pack/frozen.json >&2
+      echo '{"sealed": true, "why": "the lifecycle and deploy scripts and the deploy files this sprint wrote"}' >&3
     output_format:
       type: object
       properties:
@@ -210,7 +172,7 @@ nodes:
         why: { type: string }
       required: [sealed, why]
 
-  # 9. The snapshot: the sealed head deployed to the test environment.
+  # 8. The snapshot: the sealed head deployed to the test environment.
   - id: snapshot
     depends_on: [take, open_pr, seal]
     include: bdd-snapshot
@@ -221,7 +183,7 @@ nodes:
       pr: { from: "$open_pr.output.number" }
       kind: "foundation"
 
-  # 10. The merge, only at the head the test environment serves and the full validation passed.
+  # 9. The merge, only at the head the test environment serves and the full validation passed.
   - id: merge
     depends_on: [snapshot]
     script: sprint-merge
