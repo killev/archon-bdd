@@ -827,6 +827,67 @@ out = lint_gate("--interview")
 ok("architecture.py --interview: a deleted lint configuration file is a change too") if f"lint.config: conf/lint.ignore {WROTE}" in out else fail(f"interview deleted: {out}")
 must(["git", "checkout", "-q", "--", "conf/lint.ignore"], cwd=LI)
 
+
+def staged(what, setup, refused):
+    """A change git has staged (the tree as the index), compared with HEAD; then put back."""
+    for cmd in setup:
+        must(cmd, cwd=LI)
+    out = lint_gate("--interview")
+    if all(f"lint.config: {p} {WROTE}" in out for p in refused):
+        ok(f"architecture.py --interview: a staged {what} is refused")
+    else:
+        fail(f"interview staged {what}: {out}")
+    must(["git", "reset", "-q", "--hard"], cwd=LI)
+    must(["git", "clean", "-qfdx"], cwd=LI)
+
+
+staged("edit (the index and the tree both changed, as `git add` leaves them)",
+       [["bash", "-c", "printf 'rules: none\\n' > .lintrc && git add .lintrc"]], [".lintrc"])
+staged("edit put back on disk", [["bash", "-c", "printf 'rules: none\\n' > .lintrc && git add .lintrc && git show HEAD:.lintrc > .lintrc"]], [".lintrc"])
+staged("delete", [["git", "rm", "-q", "conf/lint.ignore"]], ["conf/lint.ignore"])
+staged("delete with the file left on disk", [["git", "rm", "-q", "--cached", "conf/lint.ignore"]], ["conf/lint.ignore"])
+staged("rename away from a lint path", [["git", "mv", ".lintrc", "other.cfg"]], [".lintrc"])
+write(f"{LI}/docs/architecture/code.yaml", "lint:\n  config: [.lintrc, conf/lint.ignore, conf/new.cfg]\n  command: [bash, ops/lint.sh]\n")
+must(["git", "add", "-A"], cwd=LI)
+must(["git", "commit", "-qm", "a third lint path, not written"], cwd=LI)
+out = lint_gate("--interview")
+ok("architecture.py --interview: a named path in neither HEAD nor the tree passes") if out == "LINT-OK" else fail(f"interview absent path: {out}")
+write(f"{LI}/spare.cfg", "x\n")
+must(["git", "add", "spare.cfg"], cwd=LI)
+must(["git", "commit", "-qm", "a spare file"], cwd=LI)
+staged("rename onto a lint path", [["git", "mv", "spare.cfg", "conf/new.cfg"]], ["conf/new.cfg"])
+staged("add", [["bash", "-c", "echo x > conf/new.cfg && git add conf/new.cfg"]], ["conf/new.cfg"])
+write(f"{LI}/.gitignore", "conf/new.cfg\n")
+must(["git", "add", ".gitignore"], cwd=LI)
+must(["git", "commit", "-qm", "an ignore"], cwd=LI)
+write(f"{LI}/conf/new.cfg", "x\n")
+out = lint_gate("--interview")
+ok("architecture.py --interview: a lint file git ignores is still seen when written") if f"lint.config: conf/new.cfg {WROTE}" in out else fail(f"interview ignored: {out}")
+os.remove(f"{LI}/conf/new.cfg")
+LU = f"{FAKE_ROOT}/lint-unborn"
+os.makedirs(f"{LU}/docs/architecture")
+must(["git", "init", "-q"], cwd=LU)
+write(f"{LU}/docs/architecture/code.yaml", "lint:\n  config: [.lintrc]\n  command: [bash, ops/lint.sh]\n")
+out = run(["python3", "-c", LINT, G, "--interview"], cwd=LU, merge=True).out.rstrip("\n")
+ok("architecture.py --interview: a repository with no commit and no lint file passes") if out == "LINT-OK" else fail(f"unborn none: {out}")
+write(f"{LU}/.lintrc", "x\n")
+must(["git", "add", ".lintrc"], cwd=LU)
+out = run(["python3", "-c", LINT, G, "--interview"], cwd=LU, merge=True).out.rstrip("\n")
+ok("architecture.py --interview: with no commit, a staged lint file is refused") if f"lint.config: .lintrc {WROTE}" in out else fail(f"unborn staged: {out}")
+
+# lint.config names only the linter's and the formatter's own files: a path the pack writes would
+# leave the seal (and code.yaml itself) out of the architecture's record.
+for path in ("docs/architecture/code.yaml", "./docs/x.cfg", "docs", ".alint.yml", "tests/changes.md", "tests/mutations.md"):
+    write(f"{LI}/docs/architecture/code.yaml", f"lint:\n  config: [.lintrc, {path!r}]\n  command: [bash, ops/lint.sh]\n")
+    outs = [lint_gate(m) for m in ("plain", "--form-only", "--interview")]
+    if all(f"lint.config: {path} is a file the pack writes" in o for o in outs):
+        ok(f"architecture.py: lint.config naming {path} is refused, whatever the flag")
+    else:
+        fail(f"lint.config {path}: {outs}")
+must(["git", "checkout", "-q", "--", "docs/architecture/code.yaml"], cwd=LI)
+out = lint_gate("plain")
+ok("architecture.py: the linter's own files at the root and in a folder pass") if "is a file the pack writes" not in out else fail(f"own files: {out}")
+
 # The replay: S18-1's tests.yaml (bdd-v4-s18-1, run 9ccba59c) with the `state` block of the plan
 # passes the architecture gate's check of that file (its architect's quotes in a log of their own).
 S18 = f"{FAKE_ROOT}/s18-1"
