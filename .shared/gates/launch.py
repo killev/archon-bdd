@@ -44,7 +44,8 @@ commit it should.
   launch.py deploy-words [--if-unsealed <path>...]
       The word gate of the deploy scripts: the scripts app.yaml's `deploy.provision`, `deploy` and
       `promote` run, and every file they source, hold none of the words delete, remove, destroy,
-      purge, prune, nor rm as a word, in any letter case, comments included (the hard rule of
+      purge, prune, nor rm as a word, in any letter case, comments included, but as part of a
+      command-line flag (right after a `-`: `--rm`, `--remove-orphans`) (the hard rule of
       architecture-format.md's `deploy`: the scripts delete nothing). Each line found is named.
       Without a deploy block it passes. With --if-unsealed (the full validation, the order's
       unsealed paths after it) it checks only when one of those paths is a deploy script or a
@@ -75,8 +76,9 @@ from projects import StackError  # noqa: E402
 
 APP_YAML = appform.APP_YAML
 FOUNDATION_JSON = "docs/pack/foundation.json"
-# The word gate of the deploy scripts (deploy-words): any of these, anywhere, and rm as a word.
-DEPLOY_WORDS = re.compile(r"(delete|remove|destroy|purge|prune)|(?<![A-Za-z0-9_])(rm)(?![A-Za-z0-9_])", re.I)
+# The word gate of the deploy scripts (deploy-words): any of these, anywhere, and rm as a word;
+# never as part of a command-line flag (`--rm`, `--remove-orphans`): not right after a `-`.
+DEPLOY_WORDS = re.compile(r"(?<!-)(delete|remove|destroy|purge|prune)|(?<![A-Za-z0-9_-])(rm)(?![A-Za-z0-9_])", re.I)
 SETTINGS = yaml.safe_load(open(os.path.join(HERE, "settings.yaml")))
 LAUNCH = SETTINGS.get("launch") or {}
 BUILD_S = int(LAUNCH.get("build_seconds", 1800))

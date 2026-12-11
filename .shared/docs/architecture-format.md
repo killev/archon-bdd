@@ -269,8 +269,8 @@ Everything a writer needs from the gates is here; their source is not to be read
   round's validation also rehearses: the pack runs `provision` and `deploy` on the round's files
   and checks the deployment (in a foundation, `promote` too). No agent runs them. The pack refuses
   the words `delete`, `remove`, `destroy`, `purge`, `prune` and `rm` in the deploy scripts and in
-  what they source, in any letter case, inside a longer word and in a comment too (`launch.py
-  deploy-words`): they need no cleanup, since they run in a copy the pack throws away. Every
+  what they source, in any letter case, inside a longer word and in a comment too, but not as
+  part of a command-line flag (`--rm`) (`launch.py deploy-words`): they need no cleanup, since they run in a copy the pack throws away. Every
   command runs as the next item says.
 - **`app.yaml`.** A command is a list of words (`[bash, scripts/start.sh]`); an older plain
   string is accepted when it is a plain command line (words, quotes, `$PORT`, `$NAME`, `&&`
