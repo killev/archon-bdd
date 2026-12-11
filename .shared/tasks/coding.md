@@ -43,10 +43,11 @@ Fixed by the pack, the same for every product:
   the product. That page asks for no example and no test, and nothing more is built on it;
 - the lifecycle scripts, the deploy scripts (`ops/deploy/*`, which create or change only the
   product's own resources and delete nothing: the format's `deploy`) and the deploy files were
-  sealed by the foundation and are frozen with the architecture. A sealed file this sprint's data needs changed is listed in the order's `files` as
-  `{path, unseal: <decision>}`: that file may be changed, as far as that decision needs and no
-  further. Any other sealed file is frozen: when the sprint cannot be built without changing one,
-  that is a contradiction (below). It is not worked around;
+  sealed by the foundation and are frozen with the architecture. A sealed file this sprint's
+  data needs changed is listed in the order's `files` as `{path, unseal: <decision>}`: that file
+  may be changed, as far as that decision needs and no further. Any other sealed file is frozen:
+  when the sprint cannot be built without changing one, that is a contradiction (below). It is
+  not worked around;
 - `tests/mutations.md` is the mutation step's record. A test it strengthened that fails shows a
   fault in the code: the code is fixed, not the test;
 - `docs/pack/frozen.json` is written by the pack: never the writer's to write, never the

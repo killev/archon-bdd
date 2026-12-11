@@ -672,8 +672,8 @@ nodes:
             decide, before a rule is written on it. When those tools are not in your tool list or a
             lookup fails, go on and say in your reply what you assumed; a lookup is never a reason to
             stop, and it adds no question but the conflict itself.
-            Your reply has no field for it: write what you assumed into the document itself, next
-            to the decision it shaped.
+            Your reply has no field for it: write what you assumed into the requirements file itself,
+            next to the rule or the answer it shaped.
 
             Reply with `questions`: the questions for the owner as Markdown, one per line,
             `**Qn** <question> — <why a user would notice> — default: <the question's default,
