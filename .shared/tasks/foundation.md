@@ -39,23 +39,34 @@ Build exactly what `docs/architecture/app.yaml` names:
   `reset` must have something to change and put back. Build that, in the form a decision gives it
   (when no decision names any, the smallest thing that serves). A table or code that only a feature
   uses is not built here, even when a decision describes it;
-- when `app.yaml` has `deploy`: exactly the files `deploy.files` names, and nothing that holds a
-  secret; the secrets' values live with the provider, under `deploy.secret_names`.
+- when `app.yaml` has `deploy`: the three deploy scripts it names, doing what the format's
+  `deploy` item says, and exactly the files `deploy.files` names. Nothing in the repository holds
+  a secret. You cannot run these scripts: you have no credential. The pack runs them after you
+  and gives you what they printed.
 
 Fixed by the pack, the same for every product (the format file says it in full):
 
 - the seed endpoint answers a POST carrying `Authorization: Bearer $BDD_SEED_KEY` with JSON
-  `{"loaded": <how many items>}`, more than zero; `BDD_SEED_KEY` is a secret the pack sets on the
-  provider, so it is not in `deploy.secret_names`;
-- `revision` answers `$BDD_REVISION`, which the pack gives the build, locally and on the provider;
-- `docs/pack/deploy.json` is written by the pack: it is never the writer's to write and never the
-  reviewer's to judge.
+  `{"loaded": <how many items>}`, more than zero; `BDD_SEED_KEY` is a value the pack gives
+  `provision`, which stores it as the deployment's variable of that name;
+- `revision` answers `$BDD_REVISION`, which the pack gives `build` here and `deploy` there;
+- the deploy scripts read the credential only from the variables `deploy.credentials` names;
+  they never print it, write it to a file or pass it as an argument; the build they start runs
+  on the provider;
+- the provider's account holds other people's projects. The deploy scripts create, and
+  afterwards update, only the resources the product names as its own. They delete nothing,
+  anywhere, and change nothing they did not create. They know their own by the record they keep
+  in `$BDD_STATE_DIR`: the provider's id of each thing, written when it is created. A wanted name
+  that exists and is not in the record is someone else's: the script names it and exits 2. The
+  pack refuses the words `delete`, `remove`, `destroy`, `purge`, `prune` and `rm` in these
+  scripts and what they source; they need no cleanup, since they run in a copy the pack throws
+  away.
 
 Not part of this task:
 
 - any feature: its requirements, its pages, its data, its tests (under `tests/` there is the
   tests' setup and the placeholder's one test, and nothing of a feature);
-- deploying, any provider command, any credential;
+- running the deploy scripts, any provider command, reading any credential;
 - changing the architecture files: they are frozen.
 
 When something cannot be done as written, it is one of three things, and only the first is a
@@ -71,6 +82,10 @@ question for a person:
 Done is the pack's validation in the order's `done` mode passing at the head: the gates, the
 placeholder's test passing against the started app, the launch check (the app built from the
 files the commit holds, with nothing git ignores among them, then started in Docker twice and
-stopped) and, when `app.yaml` has `deploy`, the rehearsal on the test environment. The pack runs
-it and gives its output to the writer and the reviewer. Neither of them deploys or repeats the
+stopped) and, when `app.yaml` has `deploy`, the rehearsal: the pack runs the deploy scripts on the
+round's files and checks the deployment. Its output is the proof of those scripts; the reviewer
+reads the scripts and that output, and runs none of them. A line of a deploy script that deletes,
+or that creates over, changes, deploys to or promotes anything the script's record does not hold,
+is a finding: it is shown by quoting the line. The pack runs it and gives its output to the
+writer and the reviewer. Neither of them deploys or repeats the
 rehearsal.

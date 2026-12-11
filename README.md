@@ -20,7 +20,7 @@ code.
 | `bdd-split` | `bdd-requirements` ending `ready`, or a ship ending `merged` | files only the next sprint issue: first the foundation (a sprint with no feature), then up to three features a sprint | `foundation`, `sprint`, `complete` |
 | `bdd-foundation-requirements` | `bdd-split` ending `foundation` | the foundation's architecture with the architect; writes the sprint order into the sprint issue | `ready` |
 | `bdd-sprint-requirements` | `bdd-split` ending `sprint` | the architecture this sprint adds with the architect, then each feature's requirements with the product owner; writes the sprint order into the sprint issue | `ready` |
-| `bdd-foundation-ship` | `bdd-foundation-requirements` ending `ready` | the running skeleton: the order committed and frozen, the test environment provisioned, the delivery (written, validated, rehearsed on the test environment, reviewed by the foundation reviewer), the deploy files sealed, the snapshot, the merge | `merged` |
+| `bdd-foundation-ship` | `bdd-foundation-requirements` ending `ready` | the running skeleton: the order committed and frozen, the delivery (written with its own deploy scripts, validated, rehearsed on the test environment by running them, reviewed by the foundation reviewer), the lifecycle and deploy scripts and the deploy files sealed, the snapshot, the merge | `merged` |
 | `bdd-sprint-ship` | `bdd-sprint-requirements` ending `ready` | the features: the order committed and frozen, the base checked, the UI tests written first, the delivery (written, mutated, validated, rehearsed on the test environment, reviewed by the feature reviewer), the snapshot, the merge | `merged` |
 | `bdd-validate` | a person | runs the gates on a project's checkout | |
 

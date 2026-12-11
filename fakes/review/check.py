@@ -118,7 +118,7 @@ def finding(fid, who="writer", ids=None, where="ops/reset.sh:3"):
 
 def reply(findings=(), review_ids=(), answers=(), stopped=""):
     return json.dumps({"findings": list(findings), "answers": list(answers), "review_ids": list(review_ids),
-                       "elsewhere": [{"check": "Neon's version", "who": "operator", "when": "after deployment"}],
+                       "elsewhere": [{"check": "the database's version", "who": "operator", "when": "after deployment"}],
                        "notes": ["seen"], "stopped": stopped})
 
 

@@ -6,7 +6,11 @@ Fails on, anywhere in the pack outside fakes/ and the allow-list (fakes/lint-all
   side effects must not run twice);
 - a `bash:` or `until_bash:` block without `set -euo pipefail`;
 - a script that imports `forge` from `archon:script` but .shared/forge.ts, which tries a transient
-  forge failure again (rc.18): every other script imports it from there, so no call skips that.
+  forge failure again (rc.18): every other script imports it from there, so no call skips that;
+- a deploy provider's name, in any file of the pack (fakes/ included) but CHANGELOG.md and
+  ORIGIN.md (rc.20): how to commit is the pack's, how to deploy is the product's, so no sentence
+  or line of the pack knows a provider. The words are held below in pieces, so this file passes
+  its own rule.
 
 The allow-list holds one entry per line: `<path> | <rule> | <what> | <reason>`, where <what> is
 the node id. An entry that no longer matches anything is reported, so the list only shrinks.
@@ -82,8 +86,33 @@ def nodes(obj, path_id=None):
             yield from nodes(v, path_id)
 
 
-def findings():
+# rc.20: the providers the pack knew before (rc.19 and earlier), as pieces of words.
+PROVIDER_WORDS = re.compile("(?<![a-z])(" + "|".join(("ver" + "cel", "ne" + "on", "net" + "lify")) + ")(?![a-z])", re.I)
+PROVIDER_FREE_EXCEPT = {"CHANGELOG.md", "ORIGIN.md"}
+
+
+def provider_findings():
+    """(path, line number, word) of every provider's name in a file of the pack (fakes/ too)."""
     out = []
+    for base, dirs, names in os.walk(PACK):
+        dirs[:] = [d for d in dirs if d not in (".git", "node_modules", "__pycache__")]
+        for n in names:
+            p = os.path.relpath(os.path.join(base, n), PACK)
+            if p in PROVIDER_FREE_EXCEPT:
+                continue
+            try:
+                text = open(os.path.join(PACK, p), encoding="utf-8").read()
+            except (OSError, UnicodeDecodeError):
+                continue
+            for i, line in enumerate(text.splitlines(), 1):
+                m = PROVIDER_WORDS.search(line)
+                if m:
+                    out.append((p, "a deploy provider's name", m.group(1), i))
+    return out
+
+
+def findings():
+    out = provider_findings()
     for p in files():
         text = open(os.path.join(PACK, p), encoding="utf-8", errors="replace").read()
         if p.endswith((".ts", ".mjs", ".cjs", ".js")) and p != FORGE_WRAPPER and imports_forge(text):

@@ -51,18 +51,37 @@ a record is released once nothing of its project is left. The gates' Compose ove
 own folders; what a container writes there is read back as a bounded regular file
 (`run.read_child`).
 
-## The deploy token — `.shared/deploy/vercel.py`
+## The deploy credential — `.shared/deploy/product.py`
 
-The token is a file, `~/.bdd-pack/deploy.env`, present only in a container started with
-`compose.deploy.yaml`; it is never an environment value. Anything running in that container can
-read it, as it can read `GH_TOKEN` and the agents' logins. `vercel.py` sends it only in the
-Authorization header of a call to Vercel's REST API, follows no redirect, and redacts everything
-it prints (the token, the seed key, URL credentials, bearer values), because Archon's logs and the
-pack's comments leave the container. The API base can be replaced only by a fake on
-`127.0.0.1`. It offers a fixed set of operations, each bound to the product, its ledger and a
-phase, and no delete. The agents' prompts still say never to read `~/.bdd-pack`. One run of a
-product snapshots at a time (its reservation, held to the merge; taken over only after
+The credential is a file, `~/.bdd-pack/deploy.env` (lines `NAME=value`, written by the workshop's
+`bin/deploy-token`), present only in a container started with `compose.deploy.yaml`; it is never
+an environment value of the pack or of Archon. Anything running in that container can read it, as
+it can read `GH_TOKEN` and the agents' logins. How to deploy is the product's: its three deploy
+scripts (`deploy.provision`, `deploy`, `promote` of `docs/architecture/app.yaml`), written by the
+foundation's writer and sealed. `product.py` reads the file as data and sets only the variables
+`deploy.credentials` names, in the environment of that one script's process (`run.py`'s short
+environment): never in the pack's own environment, an argument list or a file. The scripts run in
+a copy of the commit that is thrown away, never from the checkout; they are run by a pack step,
+never by an agent node. Everything they print is redacted (every value of the credential file,
+the seed key, URL credentials, bearer values) before it is recorded, given to a writer or posted,
+because Archon's logs and the pack's comments leave the container. The scripts' record of what
+they created lives in `$BDD_STATE_DIR` (`~/.bdd-pack/live/<owner>__<name>/deploy`), outside the
+repository. The agents' prompts still say never to read `~/.bdd-pack`. One run of a product
+snapshots at a time (its reservation, held to the merge; taken over only after
 `deploy.reservation_hours`).
+
+What changes against rc.19: the code handed the credential is the product's three scripts,
+written by a model, and it first runs in round 1's rehearsal, before any review. What keeps it
+safe enough: the container is the wall; the copy is thrown away; the output is redacted; the
+build runs on the provider, so the product's application code is never run with the credential;
+the scripts are few, reviewed in the foundation, then sealed (a later change needs an `unseal`
+with a decision); the format and the task text give the rules (only the named variables, never
+printed or stored, nothing removed, the build on the provider), and the reviewer judges the
+scripts against them. The provider's account holds other people's projects: a script creates,
+and afterwards updates, only what its record holds, and deletes nothing. A word gate
+(`launch.py deploy-words`, in `validate.sh foundation`, and in `all` when the order unseals a
+deploy script) refuses `delete`, `remove`, `destroy`, `purge`, `prune` and `rm` in the scripts
+and what they source.
 
 ## Pushes — `.shared/gates/publish.py`
 
@@ -81,12 +100,14 @@ is removed after. `launch-docker` and `mutate-docker` use the test container's o
 - **Nothing in the pack protects the container's own data.** A product command that deletes
   `/.archon` or the home takes the run record with it; commits, pull requests and reports are on
   GitHub at once; a copy of a server's data volume belongs outside the pack.
-- **The test environment is public.** The pack turns Vercel Authentication off on the factory's
-  own test project (plan question 4.12); it must hold no personal data or secret.
-- **The Vercel API is a fake here.** The shapes `vercel.py` uses follow the documented REST API;
-  they are proved against the real API only in plan step 9.
-- **The provider ledger proves ownership by its own records** (B3): a third party that creates the
-  intended name in the team inside the lost-answer window would be adopted.
+- **The test environment is public.** The product's `provision` makes its addresses answer
+  anyone (the pack's checks send no credential); it must hold no personal data or secret.
+- **The provider is a fake here.** The fakes' stand-in serves deployments and is reached only
+  through a fake product's own scripts; a real product's scripts are proved only in a real pass.
+- **Left to review alone** (rc.20): a deletion spelled past the word gate, a change to a resource
+  the product did not create, and a second store made beside the first. The pack does not list
+  the provider's account before and after a run: that is the provider's API, which the pack does
+  not call.
 - **Crash windows the snapshot does not reconcile itself** (B5, B6, B9): a seed whose answer was
   lost is sent again.
 - **The reservation fences runs, not every step** (B9).

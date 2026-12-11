@@ -182,7 +182,7 @@ nodes:
               default: { type: [string, "null"] }
               standard: { type: [string, "null"] }
     prompt: |
-      You are the system lens of an architecture interview: the parts the work is made of, their boundaries and responsibilities, where each runs, the stores, and the outside services and embeds it talks to, with what happens when one is slow or gone. Where it runs includes both deployments `docs/architecture/app.yaml` (version 2) describes: on this computer, the Docker services the gates start (`app.services`), and, when the brief names a hosting target, the deploy target (`deploy`: provider, wished project name, the resources it needs, the names of its secrets). How each deployment is started, checked and reset is the pack's standard (`architecture-standards.md`, deployment): never ask it.
+      You are the system lens of an architecture interview: the parts the work is made of, their boundaries and responsibilities, where each runs, the stores, and the outside services and embeds it talks to, with what happens when one is slow or gone. Where it runs includes both deployments `docs/architecture/app.yaml` (version 2) describes: on this computer, the Docker services the gates start (`app.services`), and, when the brief names a hosting target, the deploy target (where it is hosted and the resources it needs there, as decisions; `deploy` holds the commands that reach it). How each deployment is started, checked and reset is the pack's standard (`architecture-standards.md`, deployment): never ask it.
       Your standards: the C4 model (system context and containers), arc42 sections 3, 5 and 7 (context, building blocks, deployment), and a timeout with a defined fallback on every outside call.
       Read `docs/requirements/product.brief.md` and `docs/requirements/product.parts.md` for
       what the product is, the subject below for what this sprint decides, and what
@@ -336,7 +336,7 @@ nodes:
     model: ['@bdd-lens', large]
     output_format: *lens_output
     prompt: |
-      You are the security lens of an architecture interview: secrets and where they live (the deployment's by name only, in `deploy.secret_names` of `docs/architecture/app.yaml`; their values never in the repository or on this computer), who may do what (sign-in on this computer and on the deployment are separate contracts), input that could do harm, what is exposed to whom, and what outside code is trusted.
+      You are the security lens of an architecture interview: secrets and where they live (the deployment's by name only, in a decision; the provision script sets them; their values never in the repository or on this computer), who may do what (sign-in on this computer and on the deployment are separate contracts), input that could do harm, what is exposed to whom, and what outside code is trusted.
       Your standards: for a web product, OWASP ASVS level 1 and the OWASP Top 10; otherwise the security requirements of ISO/IEC 25010 (confidentiality, integrity, authenticity) and the platform's own security guidance.
       Read `docs/requirements/product.brief.md` and `docs/requirements/product.parts.md` for
       what the product is, the subject below for what this sprint decides, and what
@@ -744,8 +744,9 @@ nodes:
                naming a script under `ops/` (build, start, stop, reset, dirty, fingerprint: the
                foundation's delivery writes them), `ready`, `revision`, probes (each with the
                text the answer must hold, and `needs` for the service it proves), and `deploy`
-               when the brief names a hosting target (the wished project name, the resources,
-               the secrets' names; never an id, an address or a value). Keep an existing
+               when the brief names a hosting target (the three commands, each a script under
+               `ops/` the foundation's delivery writes, the credential's variable names, the
+               seed endpoint, the probes; never an id, an address or a value). Keep an existing
                app.yaml as it is unless the architect changes it.
             5. In a feature sprint, when a decision of this sprint adds data that a sealed file
                (the lifecycle scripts, the Compose file, the deploy files) must load or put

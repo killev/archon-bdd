@@ -33,10 +33,10 @@ const STEPS = {
   ],
   foundation: [
     '1. `architecture:` the product\'s architecture, frozen in `docs/pack/frozen.json`, and `docs/pack/foundation.json`.',
-    '2. `foundation:` the running skeleton: every service in Docker, the framework installed, the deploy files,',
+    '2. `foundation:` the running skeleton: every service in Docker, the framework installed, the deploy scripts and files,',
     '   checked by the launch check and rehearsed on the test environment.',
     '3. The delivery\'s review and full validation, round by round; this pull request is a draft until it is ready.',
-    '4. `seal:` the deploy files and `docs/pack/deploy.json` frozen; then the snapshot, then the merge.',
+    '4. `seal:` the lifecycle and deploy scripts and the deploy files frozen; then the snapshot, then the merge.',
   ],
 } as const;
 
