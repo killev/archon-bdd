@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- **The architect decides the lint, the foundation writes its files (rc.22).** Replaces rc.21's
+  stop-gap below. The architecture says in words (standard C1) which linter and formatter, which
+  rule sets, that a warning fails and what is excluded, and names the configuration files in
+  `code.yaml`'s `lint.config`, ignore files among them; it writes none of them. The foundation's
+  delivery writes them with the code they check, runs `lint.install` and `lint.command` on the
+  whole skeleton until the command exits 0, and lists in the ignores what the decisions exclude
+  and the files the pack writes (`docs/`, `.alint.yml`, `tests/changes.md`,
+  `tests/mutations.md`), no longer the configuration files themselves. `lint.command` calls the
+  linter and the formatter themselves, not a script the package file defines. The foundation's
+  reviewer holds the files to the decisions: a line that switches off or lowers a rule of a named
+  set, changes a default no decision changes, or excludes what no decision excludes is a finding.
+  The seal freezes them with the lifecycle and deploy scripts (`frozen.py unsealed` now lists
+  `lint.config`; the architecture's commit records them no more), and a feature sprint changes
+  one only through `interview/unseal.yaml`. `architecture.py --interview`, run by the
+  architecture interview, refuses a `lint.config` file written or changed there (git: untracked
+  or modified); a foundation's amendment checks the form only (`--form-only`). Products past
+  their foundation keep their record and need no migration. snf-site-5 (rc.20) stopped because
+  the architect wrote `eslint.config.mjs` without being allowed to run the formatter, and the file
+  was frozen before the one who could run it saw it.
 - **The lint configuration is out of its own formatter's reach (rc.21).** Standard C1 and the
   architecture writer's step 4 list the linter's and the formatter's configuration files in the
   ignore files too: they are frozen with the architecture, written without running the formatter,
