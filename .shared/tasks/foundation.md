@@ -10,9 +10,9 @@ feature will be built on.
 
 What the order's lists mean here:
 
-- `files`: the architecture files among them (`docs/architecture/`, `.alint.yml`, the linter's
-  configuration) say how the skeleton is built. The product's plan (`docs/requirements/`) travels
-  with this sprint and is committed with it; it is context, not part of this task.
+- `files`: the architecture files among them (`docs/architecture/`, `.alint.yml`) say how the
+  skeleton is built. The product's plan (`docs/requirements/`) travels with this sprint and is
+  committed with it; it is context, not part of this task.
 - `review`: the decisions a reviewer judges. `operator`: the decisions a person observes after
   deployment; they are built like any other, and only that observation is left to the person.
 - A decision is asked here where the skeleton builds the thing it is about. A decision about
@@ -35,6 +35,15 @@ Build exactly what `docs/architecture/app.yaml` names:
 - the lifecycle scripts `build`, `start` (detached, exits 0), `stop` (the only teardown), `reset`,
   `dirty`, `fingerprint`, each a bash script in the repository; every `docker compose` call in them
   names `-p "$NAME" -f "$COMPOSE_FILE" -f "$BDD_COMPOSE_OVERRIDE"`;
+- the linter's and the formatter's configuration: every file `lint.config` of
+  `docs/architecture/code.yaml` names, ignore files among them. They hold what the decisions
+  say (which linter and formatter, which rule sets, what is excluded) and nothing weaker: no
+  rule of a named set switched off or lowered, no default changed that no decision changes.
+  Their ignores hold what the decisions exclude and the files the pack writes in its own format
+  (`docs/`, `.alint.yml`, `tests/changes.md`, `tests/mutations.md`), and nothing else. Every
+  setting of the linter and the formatter is in those files. Run `lint.install` and
+  `lint.command` yourself on the whole skeleton (one command, not the pack's validation) and
+  fix until the command exits 0: where code fails a rule, the code changes, not the rule;
 - the data the seed loads and the lifecycle changes: the seed must load something, and `dirty` and
   `reset` must have something to change and put back. Build that, in the form a decision gives it
   (when no decision names any, the smallest thing that serves). A table or code that only a feature
@@ -87,5 +96,8 @@ stopped) and, when `app.yaml` has `deploy`, the rehearsal: the pack runs the dep
 round's files and checks the deployment. Its output is the proof of those scripts; the reviewer
 reads the scripts and that output, and runs none of them. A line of a deploy script that deletes,
 or that creates over, changes, deploys to or promotes anything the script's record does not hold,
-is a finding: it is shown by quoting the line. The pack runs the validation and gives its output
-to the writer and the reviewer. Neither of them deploys or repeats the rehearsal.
+is a finding: it is shown by quoting the line. A line of a lint configuration file that switches
+off or lowers a rule of a set a decision names, changes a default no decision changes, or excludes
+what no decision excludes, is a finding too: it is shown by quoting the line beside the decision.
+The pack runs the validation and gives its output to the writer and the reviewer. Neither of them
+deploys or repeats the rehearsal.

@@ -128,10 +128,11 @@ docs/architecture/<area>.yaml             decisions, one file per area (architec
 docs/architecture/architecture.owner.md   the architect's answers, word for word
 docs/architecture/interview/              the architecture's question catalogue (questions.yaml),
                                           the lens questions, no-decision.yaml, review-notes.json,
-                                          unseal.yaml (the sealed files a sprint's data needs changed)
+                                          unseal.yaml (the sealed files a sprint needs changed)
 docs/architecture/app.yaml                how the gates start the app, and its deploy target
 .alint.yml                                architecture as code: the rules decisions link to
-<lint config>                             the language linter's configuration, named in docs/architecture/code.yaml
+<lint config>                             the linter's and the formatter's configuration, named in docs/architecture/code.yaml,
+                                          written by the foundation's delivery, sealed with it
 tests/                                    the UI tests (tests/run.sh runs them); tests/changes.md, why a test
                                           changed after the code; tests/mutations.md, the mutation step's record
 docs/pack/                                the pack's own records, written only by its scripts
@@ -142,12 +143,13 @@ docs/pack/deploy.json                     an older product's record of its test 
 ```
 
 **The quality files** (the foundation set): every `docs/architecture/*.yaml`,
-`docs/architecture/app.yaml`, `.alint.yml`, the lint configuration named in
-`docs/architecture/code.yaml`, and `docs/requirements/<feature>.yaml` of every feature a
-sprint delivers. A sprint never reaches its tests until they are committed and recorded
-in `docs/pack/frozen.json`; after that only a sprint's own requirements step, or a change the
-owner or the architect answered, changes them. The UI tests are committed before the code
-but are not frozen: the code may correct a wrong test, with its reason in
+`docs/architecture/app.yaml`, `.alint.yml` and `docs/requirements/<feature>.yaml` of every feature
+a sprint delivers. The lint configuration named in `docs/architecture/code.yaml` joins them at
+the foundation's seal, with the lifecycle and deploy scripts and the deploy files. A sprint never
+reaches its tests until they are committed and recorded in `docs/pack/frozen.json`; after that
+only a sprint's own requirements step, or a change the owner or the architect answered, changes
+them. The UI tests are committed before the code but are not frozen: the code may correct a wrong
+test, with its reason in
 `tests/changes.md` (`<pack>/.shared/docs/tests-format.md`, "After the code"), which the history
 gate holds it to and the review judges.
 
@@ -240,11 +242,11 @@ Run from the repository root.
 | Command | Checks | Used by |
 |---|---|---|
 | `python3 <pack>/.shared/gates/requirements.py [files]` | the form of `docs/requirements/*.yaml` | feature interview, validation |
-| `python3 <pack>/.shared/gates/architecture.py` | the form of `docs/architecture/*.yaml`; every decision has `verify`; every `alint:` link names a rule of `.alint.yml`; `alint validate-config`; `code.yaml` names the lint config and command | architecture interview, amendment, validation |
+| `python3 <pack>/.shared/gates/architecture.py` | the form of `docs/architecture/*.yaml`; every decision has `verify`; every `alint:` link names a rule of `.alint.yml`; `alint validate-config`; `code.yaml` names the lint config and command; `--form-only`: the lint config not looked for; `--interview`: none of it written or changed (git) | architecture interview (`--interview`), amendment (`--form-only`), validation |
 | `python3 <pack>/.shared/gates/feasibility.py` | each feature fits a sprint and its budget; every example can run in the one environment the gates start | feature interview |
 | `python3 <pack>/.shared/gates/order.py ids\|unsealed\|write\|take\|unseals` | the sprint order: this sprint's ids, its `unseal` entries, written by the requirements workflow, taken by the ship | requirements, ships |
 | `python3 <pack>/.shared/gates/amend.py check\|order` | an answer during a ship: only the order's files changed, the kind's gates pass, the order written again | `bdd-deliver`, `bdd-tests` |
-| `python3 <pack>/.shared/gates/frozen.py record\|check [--unsealed]\|paths\|unsealed\|deploy-files` | the frozen set's hashes (requirements, architecture, `.alint.yml`, the lint configuration, the files app.yaml names, its deploy scripts and files, `docs/pack/foundation.json`, an older product's `docs/pack/deploy.json`); `--unsealed`: the files a foundation writes before its seal stay out until it | ships, amendment, validation |
+| `python3 <pack>/.shared/gates/frozen.py record\|check [--unsealed]\|paths\|unsealed\|deploy-files` | the frozen set's hashes (requirements, architecture, `.alint.yml`, the lint configuration, the files app.yaml names, its deploy scripts and files, `docs/pack/foundation.json`, an older product's `docs/pack/deploy.json`); `--unsealed`: the files a foundation writes before its seal (the lint configuration among them) stay out until it | ships, amendment, validation |
 | `bash <pack>/.shared/gates/validate.sh requirements` | requirements and architecture forms | |
 | `bash <pack>/.shared/gates/validate.sh tests` | the above, then the tests: static, reference, red | `bdd-tests` |
 | `bash <pack>/.shared/gates/validate.sh all [--base <ref>] [--allow <path>]...` | a feature sprint's full validation: architecture (`alint check`), app.yaml's form, the language linter, every test of every active feature within budget, the standard checks on every page the tests opened, the history, every feature the base recorded still recorded, the launch check (with `--no-placeholder`: the home page no longer the foundation's placeholder), the frozen set (the paths after `--allow`, the order's `unseal` files, may differ) | `bdd-deliver`, merge |

@@ -5,13 +5,13 @@ What a sprint asks is its task text (`<pack>/.shared/tasks/foundation.md` or `co
 order (`docs/order.yaml`). Where this file and the task text differ, the task text holds.
 
 - **What is frozen.** `docs/requirements/*.yaml` (behaviour), `docs/architecture/*.yaml`
-  (decisions), `.alint.yml` (the rules decisions link to) and the language linter's
-  configuration named in `docs/architecture/code.yaml` (`lint.config`) are committed and
-  recorded in `docs/pack/frozen.json` before any code. Code never changes them. The foundation's
-  lifecycle scripts and deploy files join them at its seal; a feature sprint may change one only
-  when its order lists it as `{path, unseal: <decision>}`. When the work cannot be done without
-  changing a frozen file, that is a contradiction for a person (the task text's first case); it
-  is not worked around.
+  (decisions) and `.alint.yml` (the rules decisions link to) are committed and recorded in
+  `docs/pack/frozen.json` before any code. Code never changes them. What the foundation writes
+  for them (the lifecycle scripts, the deploy scripts and files, and the linter's and the
+  formatter's configuration, `lint.config` of `docs/architecture/code.yaml`) joins them at its
+  seal; a feature sprint may change one only when its order lists it as
+  `{path, unseal: <decision>}`. When the work cannot be done without changing a frozen file, that
+  is a contradiction for a person (the task text's first case); it is not worked around.
 - **Which decisions and rules are asked.** Only those the task text and the order make this
   sprint's. A decision or a rule that was there before the sprint is the base: the change keeps
   it working and does not redo it. A decision about something a later sprint builds is not due.

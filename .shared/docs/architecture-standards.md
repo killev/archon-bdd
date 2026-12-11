@@ -47,14 +47,15 @@ otherwise, that wins and the item is not written.
 
 ## code (`code.yaml`)
 
-- **C1 Linter.** The language's standard linter with its recommended configuration (and the
-  framework's, when it has one) and the language's standard formatter; zero warnings;
-  generated files excluded. They check the product's own files only: the files the pack writes
-  in its own format (`docs/`, `.alint.yml`, `tests/changes.md`, `tests/mutations.md`) and the
-  linter's and the formatter's own configuration files (`lint.config`) are listed in every ignore
-  file the linter and the formatter read (e.g. `.prettierignore`, the linter's ignores), since
-  nobody may reformat them (the configuration files are frozen as the architecture wrote them)
-  and a check over them could fail with no way to fix it.
+- **C1 Linter.** The language's standard linter with its recommended rule set (and the
+  framework's, when it has one) and the language's standard formatter with its defaults; a
+  warning fails. They check the product's own files only: generated files are excluded, and so
+  are the files the pack writes in its own format (`docs/`, `.alint.yml`, `tests/changes.md`,
+  `tests/mutations.md`), since nobody may reformat them and a check over them could never pass.
+  The decision says this in words for the stack chosen: which linter, which formatter, which
+  rule sets, what is excluded. The architecture writes no configuration file: the foundation's
+  delivery writes the files `lint.config` names and runs `lint.command` on its own code until
+  it passes.
 - **C2 Names.** The language's and the framework's official conventions for names, files and
   folders.
 - **C3 Types.** For a typed language its strict mode; a type error fails the build.

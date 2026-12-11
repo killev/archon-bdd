@@ -71,12 +71,19 @@ Architectures written before these six lenses may hold other areas (`operations.
 
 ```yaml
 lint:
-  config: [<the linter's and the formatter's configuration files>]   # frozen with the quality files
-  command: "<runs the linter>"      # exits 0 when clean; run from the repository root
-  install: "<installs it>"          # optional: what the command needs installed first
+  config: [<every file that configures the linter or the formatter, their ignore files among them>]   # named here, written by the foundation, sealed with it
+  command: "<runs the linter and the formatter's check>"   # exits 0 when clean; run from the repository root
+  install: "<installs them>"        # optional: what the command needs installed first
 ```
 
-The package knows no language: it runs `lint.command` and freezes `lint.config`.
+The package knows no language: it runs `lint.command` and seals `lint.config`. The architecture
+names these paths and writes none of the files; what they must hold is a decision (standard
+C1). The foundation's delivery writes them with the code they check and runs the command until
+it passes; its reviewer holds them to the decisions; the foundation's seal freezes them with
+the files `app.yaml` names, and a feature sprint changes one only as "A sealed file a sprint's
+data needs changed" says. Every setting of the linter and the formatter is in a file named
+here. `lint.command` calls the linter and the formatter themselves, with their flags written
+out, not a script the package file defines: that file is not sealed.
 
 ### `tests.yaml`: the environment and the budget
 
@@ -219,8 +226,10 @@ reference:                       # optional, as in version 1
   requirements or the architecture.
 - **A sealed file a sprint's data needs changed.** When a feature sprint adds data the seed must
   load or the reset must put back, the lifecycle scripts or the deploy files that do it must
-  change, and they are sealed. The architecture interview names each such file, once, in
-  `docs/architecture/interview/unseal.yaml`, with the decision that needs it:
+  change, and they are sealed. So is a lint configuration file (`lint.config`), when a decision
+  of the sprint changes what the linter or the formatter checks. The architecture interview
+  names each such file, once, in `docs/architecture/interview/unseal.yaml`, with the decision
+  that needs it:
   `- {path: ops/reset.sh, decision: A57, why: "the history table is emptied with the counts"}`.
   Only a sealed file (`frozen.py unsealed`) and a decision this sprint adds or changes may be
   named (`order.py unsealed` checks it). The sprint's order lists the file under `files` as
@@ -290,6 +299,9 @@ Everything a writer needs from the gates is here; their source is not to be read
   `tests/run.sh` is given the copy's values for that (`tests-format.md`, Layout).
   `lint.command` and `lint.install` in
   `code.yaml` are read and run the same way.
+- **`lint.config`.** In the interview, `architecture.py --interview` refuses a lint
+  configuration file written or changed there: the architecture names them and writes none.
+  From the foundation's first round on, the validation wants each of them on disk.
 - **`tests.yaml`.** `feasibility.py` adds up each feature's browser-checked examples at the
   cost of their `kind` (else `default`) and refuses a total over `budget.suite_seconds`.
   `test_seconds` is the timeout of one test. The pack's standard checks (`tests.py final`)
