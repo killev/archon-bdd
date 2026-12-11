@@ -194,7 +194,13 @@ export interface WorkflowOutputs {
     };
   };
   'bdd-implement': {
-    implement: {
+    turn: {
+      readonly done: boolean;
+      readonly green: boolean;
+      readonly red_cause: 'introduced' | 'inherited' | 'environment' | 'incomplete' | '';
+      readonly summary: string;
+    };
+    result: {
       readonly done: boolean;
       readonly green: boolean;
       readonly red_cause: 'introduced' | 'inherited' | 'environment' | 'incomplete' | '';
@@ -994,7 +1000,10 @@ export const OUTPUT_ENUMS = {
     },
   },
   'bdd-implement': {
-    implement: {
+    turn: {
+      red_cause: ['introduced', 'inherited', 'environment', 'incomplete', ''],
+    },
+    result: {
       red_cause: ['introduced', 'inherited', 'environment', 'incomplete', ''],
     },
   },
