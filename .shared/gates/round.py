@@ -372,9 +372,12 @@ def after():
     if turn["resumed"]:  # its reply was kept when it was written
         print(json.dumps({"ok": True, "changed": [], "put_back": [], "note": "resumed: the turn was recorded before the stop"}))
         return
-    if turn["writer"] != "none" and not isinstance(reply, dict):
-        stop("after", f"the writer's reply is not the reply form: {raw[:300]}")
-    reply = {f: reply.get(f) for f in REPLY_FIELDS if f in reply}
+    if turn["writer"] != "none":
+        lacks = [f for f in pl["used"].get(turn["kind"], []) if not isinstance(reply, dict) or f not in reply]
+        if lacks:
+            stop("after", f"the writer's reply lacks {', '.join(lacks)}: {raw[:300]!r}; nothing of the turn "
+                          "is recorded. Resume: the turn is written again")
+    reply = {f: reply.get(f) for f in REPLY_FIELDS if f in reply} if isinstance(reply, dict) else {}
     # A field this place and kind do not use, filled: left out of what is kept, named in the note.
     used = set(pl["used"].get(turn["kind"], []))
     extra = sorted(f for f, v in reply.items() if f not in used and v not in (None, "", [], False))
@@ -453,9 +456,6 @@ def commit():
     if pl["commits"]:
         stop("commit", f"{PLACE}: a place that commits is not switched to the round yet")
     # An interview records its turn in the run's artifacts, not in git (rc.22 commits nothing here).
-    mk = markers()
-    if turn["marker"] not in mk:
-        save(st / "turns.json", mk + [turn["marker"]])
     save(st / "base.json", tree())
     review, prompt = "none", ""
     if turn["kind"] == "author" and inp("review") == "checker":
@@ -469,6 +469,10 @@ def commit():
         review = "checker"
         prompt = render(f"{pl['texts']}.review.md", {**common_values(), "decisions": compact(decisions),
                                                      "gate": g["output"], "review": carry()["review"]})
+    # The marker last: a stop above leaves the turn unmarked, so a resume writes it again.
+    mk = markers()
+    if turn["marker"] not in mk:
+        save(st / "turns.json", mk + [turn["marker"]])
     print(json.dumps({"head": head, "committed": False, "review": review, "review_prompt": prompt, "subject": ""},
                      ensure_ascii=False))
 
@@ -520,6 +524,10 @@ def decide():
     raw = {"checker": os.environ.get("THIS_REVIEW", ""), "source": os.environ.get("THIS_REVIEW_SOURCE", ""),
            "tests": os.environ.get("THIS_REVIEW_TESTS", "")}.get(inp("review"), "").strip()
     review = jenv({"checker": "THIS_REVIEW", "source": "THIS_REVIEW_SOURCE", "tests": "THIS_REVIEW_TESTS"}.get(inp("review"), "THIS_REVIEW"))
+    if turn["kind"] == "author" and inp("review") == "checker" \
+            and not (isinstance(review, dict) and isinstance(review.get("findings"), list)):
+        stop("decide", f"the review's reply has no list of findings: {raw[:300]!r}. Resume: the turn is "
+                       "reviewed and decided again, not written again")
     kind, n = turn["kind"], turn["n"]
     policy = POLICIES.get(inp("policy"))
     if policy is None:

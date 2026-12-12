@@ -102,10 +102,11 @@ class Interview:
         it = {}
         for node in ("pick", "write", "after", "gate", "commit", "review", "decide"):
             if node == "write":
-                it["reply"] = compact(writer(it["pick"], it["pick"]["prompt"])) if it["pick"]["writer"] == "write" else ""
+                r = writer(it["pick"], it["pick"]["prompt"]) if it["pick"]["writer"] == "write" else ""
+                it["reply"] = r if isinstance(r, str) else compact(r)  # a string: the output as the engine gives it
             elif node == "review":
-                it["review"] = compact(reviewer(it["pick"]["n"], it["commit"]["review_prompt"])) \
-                    if it["commit"]["review"] == "checker" else ""
+                r = reviewer(it["pick"]["n"], it["commit"]["review_prompt"]) if it["commit"]["review"] == "checker" else ""
+                it["review"] = r if isinstance(r, str) else compact(r)
             else:
                 env = {"pick": {"PREV_ASK": self.prev_ask, "PREV_DECIDE": self.prev_decide}, "after": {"THIS_WRITE": it.get("reply", ""), "THIS_APPLY": ""},
                        "decide": {"THIS_REVIEW": it.get("review", ""), "THIS_REVIEW_SOURCE": "", "THIS_REVIEW_TESTS": ""}
@@ -302,6 +303,28 @@ os.remove(f"{FAKE_ROOT}/ids-fail")
 st = stopped(its)
 check(st and st[0] == "commit" and "round commit: STOP: order.py ids: order.py: the base cannot be read" in st[1] and not asks(its),
       "E11: a gate step that cannot run is a technical stop with its reason, no question", str(st))
+check(not os.path.exists(f"{iv.art}/round/architecture/turns.json"),
+      "E11, Fable's F1: a stop in commit leaves the turn unmarked")
+again = iv.iterate(in_repo(good), clean)
+check(again.get("pick", {}).get("writer") == "write" and again.get("decide", {}).get("done"),
+      "E11, Fable's F1: the resume writes the turn again and goes on", str(again.get("stop")))
+
+# Fable's F2: an empty writer's reply stops at after, and the resume writes the turn again; an
+# empty review stops at decide, and the resume reviews and decides it again without a writer.
+iv, its = run_case("f2-write", writer=by_turn({1: lambda pk, pr: ""}))
+st = stopped(its)
+check(st and st[0] == "after" and "the writer's reply lacks questions, ask" in st[1]
+      and not os.path.exists(f"{iv.art}/round/architecture/turns.json"), "F2: a writer's reply that lacks a used field stops at after", str(st))
+again = iv.iterate(in_repo(good), clean)
+check(again.get("pick", {}).get("writer") == "write" and again.get("decide", {}).get("done"),
+      "F2: the resume writes the turn again", str(again.get("stop")))
+iv, its = run_case("f2-review", reviewer=lambda n, pr: "")
+st = stopped(its)
+check(st and st[0] == "decide" and "the review's reply has no list of findings" in st[1] and not asks(its),
+      "F2: a review with no list of findings stops at decide, not done", str(st))
+again = iv.iterate(in_repo(good), clean)
+check(again.get("pick", {}).get("writer") == "none" and again.get("decide", {}).get("done"),
+      "F2: the resume reviews and decides the turn again, with no writer", str(again.get("stop")))
 
 # E12, E18: the log and the catalogue are put back; a lint configuration file is left for the gate,
 # whose refusal the next turn reads and acts on.
