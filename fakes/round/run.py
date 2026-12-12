@@ -1074,6 +1074,19 @@ def selfc_s(pk, pr):
 iv, its = scase("s-e17", writer=by_turn({1: selfc_s}, same_s))
 check(done(its) and its[1]["after"]["changed"] == [FREQ], "E17:S: a self-made commit inside the write-set is the correction's change; done")
 
+def selfc_all(pk, pr):
+    r = then_to("R4.d", "Software that lasts")(pk, pr)
+    git("add", "-A", cwd=".")
+    git("commit", "-qm", "writer's own commit", cwd=".")
+    return r
+
+
+iv, its = scase("s-e17-all", writer=by_turn({1: selfc_all}, same_s))
+check(done(its) and FREQ in its[1]["after"]["changed"] and SPARTS in its[1]["after"]["changed"]
+      and "check requirements 2]" in iv.file(SPARTS) and iv.file(FLOG) == SLOG0,
+      "E17:S, plan 2.3: a self-made commit of everything, the parts the look wrote included, puts no protected input "
+      "outside the write-set: its content is the copy's, and the correction goes on", str(its[-1].get("stop")))
+
 # E29w:S: the iteration dies after the correction's writer: the resume writes it again.
 iv, its = scase("s-e29w", writer=by_turn({1: then_to("R4.d", "Software that lasts")}, same_s), most=1)
 died = iv.iterate(in_repo(by_turn({1: then_to("R4.d", "Software that lasts")}, same_s)), page_look, kill="write")

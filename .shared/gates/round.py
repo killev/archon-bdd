@@ -526,7 +526,10 @@ def after():
         print(f"round after: {p} is not the writer's; put back", file=sys.stderr)
     changed = differs(load(st / "start.json", tree()))
     left = lint_config() if pl["lint_left"] else set()
-    outside = [p for p in changed if not match(p, own()) and p not in left]
+    # A protected input is the writer's to leave alone, not a stop (plan 2.3): it was put back above,
+    # also when the writer's own commit holds it (its content is the copy's again).
+    protected = {p for p, _ in pl["protected"]}
+    outside = [p for p in changed if not match(p, own()) and p not in left and p not in protected]
     if outside:
         stop("after", f"the {turn['kind']} writer changed paths outside its write-set: {', '.join(outside)}; nothing "
                       "of the turn is recorded. Put each back as it was when the turn began (a file git tracks: "
