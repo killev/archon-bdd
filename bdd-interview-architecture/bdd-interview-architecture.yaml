@@ -205,7 +205,9 @@ nodes:
       answer. For each: `ask`, `why` it matters (what differs in the code, the run or the
       risk), and `default`, the answer your standards give in one or two sentences, with
       the practice named in `standard`; both null when only the architect can decide (the
-      work itself). Change no file.
+      work itself). A default says what is used. It rules a way of the platform out ("no …",
+      "never …") only where the brief's own words do: what it does not name stays open to the one
+      who builds, who may need it for a requirement written after you. Change no file.
 
       What this sprint decides:
 
@@ -244,7 +246,9 @@ nodes:
       answer. For each: `ask`, `why` it matters (what differs in the code, the run or the
       risk), and `default`, the answer your standards give in one or two sentences, with
       the practice named in `standard`; both null when only the architect can decide (the
-      work itself). Change no file.
+      work itself). A default says what is used. It rules a way of the platform out ("no …",
+      "never …") only where the brief's own words do: what it does not name stays open to the one
+      who builds, who may need it for a requirement written after you. Change no file.
 
       What this sprint decides:
 
@@ -281,7 +285,9 @@ nodes:
       answer. For each: `ask`, `why` it matters (what differs in the code, the run or the
       risk), and `default`, the answer your standards give in one or two sentences, with
       the practice named in `standard`; both null when only the architect can decide (the
-      work itself). Change no file.
+      work itself). A default says what is used. It rules a way of the platform out ("no …",
+      "never …") only where the brief's own words do: what it does not name stays open to the one
+      who builds, who may need it for a requirement written after you. Change no file.
 
       What this sprint decides:
 
@@ -320,7 +326,9 @@ nodes:
       answer. For each: `ask`, `why` it matters (what differs in the code, the run or the
       risk), and `default`, the answer your standards give in one or two sentences, with
       the practice named in `standard`; both null when only the architect can decide (the
-      work itself). Change no file.
+      work itself). A default says what is used. It rules a way of the platform out ("no …",
+      "never …") only where the brief's own words do: what it does not name stays open to the one
+      who builds, who may need it for a requirement written after you. Change no file.
 
       What this sprint decides:
 
@@ -359,7 +367,9 @@ nodes:
       answer. For each: `ask`, `why` it matters (what differs in the code, the run or the
       risk), and `default`, the answer your standards give in one or two sentences, with
       the practice named in `standard`; both null when only the architect can decide (the
-      work itself). Change no file.
+      work itself). A default says what is used. It rules a way of the platform out ("no …",
+      "never …") only where the brief's own words do: what it does not name stays open to the one
+      who builds, who may need it for a requirement written after you. Change no file.
 
       What this sprint decides:
 
@@ -398,7 +408,9 @@ nodes:
       answer. For each: `ask`, `why` it matters (what differs in the code, the run or the
       risk), and `default`, the answer your standards give in one or two sentences, with
       the practice named in `standard`; both null when only the architect can decide (the
-      work itself). Change no file.
+      work itself). A default says what is used. It rules a way of the platform out ("no …",
+      "never …") only where the brief's own words do: what it does not name stays open to the one
+      who builds, who may need it for a requirement written after you. Change no file.
 
       What this sprint decides:
 
