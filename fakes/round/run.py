@@ -1307,7 +1307,8 @@ def pfilled(text, gate=""):
 
 
 T31 = ("absent before the first answer). The owner's last answer (empty when the owner was not asked in the last round; the one word `approve` ends the "
-       "interview, so here it says what to change): What the shape check said")
+       "interview, so here it says what to change; when it asks for no change, as \"approved\" or \"ok\" would, change nothing because of it): "
+       "What the shape check said")
 T16 = ("Work the brief asks someone to carry out on a running copy or on the deployment (content entered, data moved, an "
        "account made) is neither: a sprint delivers code, held by its tests, its review and the gates, and carries out no "
        "such work. Write it in no rule and no scope; list it for the owner, as below.")
@@ -1315,8 +1316,9 @@ T17 = ("Reply with `questions`: the list as a Markdown table (id, title, scope, 
        "then the rules as a short list, then, when the brief asks for any, \"Work outside the sprints\": each such piece of work "
        "with the brief's words, for the owner to say who carries it out and when. What a feature must offer for that work (a "
        "model for the content, an API, a key's rights) stays in that feature's scope.")
-T18 = ("Work to be carried out on a running copy or on the deployment is neither a rule nor a feature: it stands under \"Work "
-       "outside the sprints\", and a rule or a scope that holds it is a finding.")
+T18 = ("Work to be carried out on a running copy or on the deployment is neither a rule nor a feature: a rule or a scope that holds "
+       "it is a finding. The writer lists such work for the owner in its reply, under \"Work outside the sprints\"; that reply is not "
+       "among the files you read, so do not look for the list and raise no finding about it.")
 PWRITE_EDITS = [("absent before the first answer). The owner's last answer, a decision and its words (empty when the owner was not asked in the last round; an "
                  "approval ends the interview, so here it is a rejection, with what to change): Decision: Text: What the shape check said",
                  T31),
@@ -1332,8 +1334,9 @@ check(not why, "the prompt move (P): round 1's review prompt is rc.22's text wit
 why = only_plan_edits(pfilled(rcp["ask"]), asks(its)[0] if asks(its) else "",
                       [("The features proposed for this product. Approve the list, or reject it and say what to change (split, "
                         "merge, rename, reorder, change a scope).",
-                        "The features proposed for this product. Answer `approve` to approve the list, or say what to change "
-                        "(split, merge, rename, reorder, change a scope).")])
+                        "The features proposed for this product. To approve the list, answer with the one word `approve` and nothing "
+                        "else. Any other answer, also \"approved\", \"ok\" or an approval with a remark, is read as what to change "
+                        "(split, merge, rename, reorder, change a scope): the writer applies it and the list comes back to you.")])
 check(not why, "the prompt move (P), text 30: the wait is rc.22's with the list and what the review leaves, and the one word `approve`",
       "; ".join(why))
 check("{{" not in its[0]["pick"]["prompt"] + its[0]["commit"]["review_prompt"] + "".join(asks(its))
@@ -1361,9 +1364,9 @@ iv, its = pcase("p-e5", answers=[CHANGE, "approved", "approve"])
 check(done(its) and kinds(its) == ["author1", "author2", "author3", "none1"] and len(asks(its)) == 3
       and its[1]["pick"]["writer"] == "write" and its[2]["pick"]["writer"] == "write",
       "E5: a change request and `approved` (not the word) are each applied by an author turn, and asked again", str(kinds(its)))
-check(f"so here it says\nwhat to change):\n\n{CHANGE}\n\nWhat the shape check" in its[1]["pick"]["prompt"]
-      and "what to change):\n\napproved\n\nWhat the shape check" in its[2]["pick"]["prompt"]
-      and "what to change):\n\n\n\nWhat the shape check" in its[0]["pick"]["prompt"],
+check(f"change nothing\nbecause of it):\n\n{CHANGE}\n\nWhat the shape check" in its[1]["pick"]["prompt"]
+      and "because of it):\n\napproved\n\nWhat the shape check" in its[2]["pick"]["prompt"]
+      and "because of it):\n\n\n\nWhat the shape check" in its[0]["pick"]["prompt"],
       "E5, text 31: each author turn after an answer is given the owner's words; the first is given none", its[1]["pick"]["prompt"][:900])
 check(iv.file(PLOG).count("<!-- answer ") == 3 and "## Round 3\n" in iv.file(PLOG), "E5: three answers, three rounds of the log")
 

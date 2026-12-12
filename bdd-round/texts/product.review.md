@@ -24,8 +24,10 @@ Judge the list by the principles the writer split it by:
    order is not a dependency.
 4. **A rule is a quality every page holds,** one sentence; a quality with its own
    visible deliverable is a feature instead. Work to be carried out on a running
-   copy or on the deployment is neither a rule nor a feature: it stands under "Work
-   outside the sprints", and a rule or a scope that holds it is a finding.
+   copy or on the deployment is neither a rule nor a feature: a rule or a scope that
+   holds it is a finding. The writer lists such work for the owner in its reply,
+   under "Work outside the sprints"; that reply is not among the files you read, so
+   do not look for the list and raise no finding about it.
 5. **Each feature fits one sprint,** and the sizes are similar.
 6. **Nothing is decided that the brief leaves open,** and every change the owner
    asked for is applied as the owner said it.

@@ -4,7 +4,8 @@ product owner's answers so far, word for word, in
 `docs/requirements/product.owner.md` (the workflow writes it; you never do; it is
 absent before the first answer). The owner's last answer (empty when the owner was not
 asked in the last round; the one word `approve` ends the interview, so here it says
-what to change):
+what to change; when it asks for no change, as "approved" or "ok" would, change nothing
+because of it):
 
 {{answer}}
 
