@@ -127,8 +127,12 @@ A change of the requirements after the code started has a line `requirements: <w
 
 ## The gates
 
-- `bash <pack>/.shared/gates/validate.sh tests` runs, in order: the requirements and architecture
-  forms; `tests.py static` (the rules above); `tests.py reference` (examples marked
+- `bash <pack>/.shared/gates/validate.sh tests` runs, in order: the requirements and
+  architecture forms; `tests.py static` (the rules above); the lint command of
+  `docs/architecture/code.yaml`, after its install (the tests are files of the product: its
+  linter and its formatter check them as they check the code, and they are clean before the
+  code starts, so nobody has to reformat a test afterwards; `validate.sh lint` runs this
+  command alone); `tests.py reference` (examples marked
   `on_reference` pass on the source the work copies; when one fails there, its example is
   looked at on the source again before the next round and corrected from it, as
   requirements-format.md says, and its test then follows the example: a test is never

@@ -7,9 +7,12 @@
 #                                            foundation has built the lint configuration)
 #   <pack>/.shared/gates/validate.sh tests          the above, then the tests before the code:
 #                                            examples named, public interface only, the
-#                                            tests of the source's examples passing on
-#                                            the reference, and every new or changed
-#                                            test failing on a check
+#                                            lint command of docs/architecture/code.yaml
+#                                            (after its install: the tests are files of the
+#                                            product, held by its linter), the tests of
+#                                            the source's examples passing on the
+#                                            reference, and every new or changed test
+#                                            failing on a check
 #   <pack>/.shared/gates/validate.sh all [--allow <path>]...
 #                                            the full validation: the requirements, the
 #                                            architecture (its form, app.yaml's form, then
@@ -72,7 +75,7 @@ while [ $# -gt 0 ]; do
     lint|requirements|tests|all|foundation)
       [ -z "$mode_given" ] || { echo "validate.sh: one mode only"; exit 2; }
       mode="$1"; mode_given=1; shift ;;
-    *) sed -n '2,57p' "$G/validate.sh"; exit 2 ;;
+    *) sed -n '2,60p' "$G/validate.sh"; exit 2 ;;
   esac
 done
 if [ -z "$mode_given" ]; then
@@ -110,7 +113,9 @@ case "$mode" in
   lint) linter ;;
   requirements) run python3 "$G/requirements.py"; run python3 "$G/architecture.py" --form-only ;;
   tests) run python3 "$G/requirements.py"; run python3 "$G/architecture.py" --form-only
-         run python3 "$G/tests.py" static; run python3 "$G/tests.py" reference; run python3 "$G/tests.py" red ;;
+         run python3 "$G/tests.py" static
+         linter
+         run python3 "$G/tests.py" reference; run python3 "$G/tests.py" red ;;
   all) run python3 "$G/frozen.py" check --allow ${allow[@]+"${allow[@]}"}
        run python3 "$G/requirements.py"; run python3 "$G/architecture.py"; run python3 "$G/launch.py" form --kind coding
        run alint check -c .alint.yml

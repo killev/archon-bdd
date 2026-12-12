@@ -606,6 +606,49 @@ else:
     fail(f"an unsealed docs/pack/deploy.json changed after the code: history rc {h.rc} {h.out}")
 g(d, "checkout", "-q", "sprint")
 
+# 8. rc.23: validate.sh's tests mode, as the tests writer and the pack run it. The lint command of
+#    code.yaml runs after the static check (A1): a test file the linter refuses fails the mode on
+#    the lint line, though the static check passes.
+LP = copy_pack(f"{FAKE_ROOT}/pack-tests-mode")  # the forms' own gates stood in: their form is not this case
+write(f"{LP}/.shared/gates/requirements.py", 'print("requirements: stand-in, pass")\n')
+write(f"{LP}/.shared/gates/architecture.py", 'print("architecture: stand-in, pass")\n')
+d = mk("testsmode")
+write(f"{d}/docs/requirements/home.yaml", "rules:\n  - id: R1\n    examples:\n      - id: R1.a\n")
+write(f"{d}/docs/architecture/code.yaml", "area: code\ndecisions: []\nlint:\n  config: [.lintrc]\n  command: [bash, ops/lint.sh]\n")
+write(f"{d}/.lintrc", "rules: none\n")
+write(f"{d}/ops/lint.sh", "#!/usr/bin/env bash\nif grep -rln BADLINT tests --include='*.js'; then echo 'lint: BADLINT found'; exit 1; fi\n"
+                          "echo 'lint: clean'\n")
+g(d, "add", "-A")
+g(d, "commit", "-qm", "the quality files")
+tbase = g(d, "rev-parse", "HEAD").strip()
+write(f"{d}/tests/home.spec.js", SPEC_LINES.replace("step 0", T1) + "// BADLINT\n")
+g(d, "add", "-A")
+g(d, "commit", "-qm", "tests: round 1")
+
+
+def vtests(dd, *args):
+    r_ = run(["bash", f"{LP}/.shared/gates/validate.sh", "tests", "--base", tbase, *args], cwd=dd, merge=True)
+    r_.out = r_.out.rstrip("\n")
+    return r_
+
+
+r = vtests(d)
+said = r.out.split("\n")
+lint_at = next((i for i, l in enumerate(said) if l.startswith("== python3 ") and "run.py --cmd-json" in l), -1)
+static_at = next((i for i, l in enumerate(said) if l.startswith("== python3 ") and l.endswith("tests.py static")), -1)
+reference_at = next((i for i, l in enumerate(said) if l.startswith("== python3 ") and l.endswith("tests.py reference")), -1)
+if (r.rc == 1 and "lint: BADLINT found" in said and "tests static: pass" in said and -1 < static_at < lint_at < reference_at
+        and said[lint_at + 1:lint_at + 3] == ["tests/home.spec.js", "lint: BADLINT found"] and "tests red: pass" in said):
+    ok("validate.sh tests: a test file the lint command refuses fails the mode on the lint line, after the static check "
+       "(which passes) and before the reference and the red checks")
+else:
+    fail(f"validate.sh tests with a lint fault: rc {r.rc}: {r.out}")
+write(f"{d}/tests/home.spec.js", SPEC_LINES.replace("step 0", T1))
+g(d, "commit", "-qam", "tests: round 2, lint clean")
+r = vtests(d)
+ok("validate.sh tests: the same tests, lint clean, pass the mode") if r.rc == 0 and "lint: clean" in r.out \
+    else fail(f"validate.sh tests, lint clean: rc {r.rc}: {r.out}")
+
 if left() == "empty" and records() == 0:
     ok("at the end: nothing of any check is left, no record")
 else:
