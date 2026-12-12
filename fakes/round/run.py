@@ -988,12 +988,14 @@ check(fold(its[0]["commit"]["review_prompt"]) == fold(sfilled(rcs["review"])) an
 check(its[1]["commit"]["review_prompt"] == its[0]["commit"]["review_prompt"], "S: every look is given the same prompt")
 T29 = "When this is a second attempt, the checks refused the first; what they said:"
 GIT_END = "Reading git (`git diff`, `git status`, `git log`, `git show`) is fine."
+NOTHING = "nothing: the checks refused no correction before this one."
 why = only_plan_edits(sfilled(rcs["apply"], look1), its[1]["pick"]["prompt"],
-                      [("Correct each example that `differs`,", f"{T29} Correct each example that `differs`,"), (GIT_END, f"{GIT_END} {T23}")])
+                      [("Correct each example that `differs`,", f"{T29} {NOTHING} Correct each example that `differs`,"),
+                       (GIT_END, f"{GIT_END} {T23}")])
 check(not why, "the prompt move (S): the first correction's prompt is rc.22's source_fix with the look it follows, and only texts 29 and 23 added",
       "; ".join(why))
-check(f"and here:\n\n{look1}\n\n{T29}\n\n\n\nCorrect each" in its[1]["pick"]["prompt"],
-      "text 29: its own paragraph after the look, the checks' words empty when they refused nothing")
+check(f"and here:\n\n{look1}\n\n{T29}\n\n{NOTHING}\n\nCorrect each" in its[1]["pick"]["prompt"],
+      "text 29: its own paragraph after the look; Fable's S4 F5: when the checks refused nothing, it says so")
 check("{{" not in its[1]["pick"]["prompt"] + its[0]["commit"]["review_prompt"] and "$" not in its[1]["pick"]["prompt"],
       "S: every placeholder is filled, no node reference is left")
 
@@ -1046,7 +1048,8 @@ check(its[1]["gate"]["verdict"] == "fail" and "== feasibility.py: FAIL" in its[1
 # The bound with a failing check: both corrections refused; the run stops, naming the checks.
 iv, its = scase("s-bound-fail", writer=breaks_s)
 st = stopped(its)
-check(st and st[0] == "decide" and "still fails its checks after 2 corrections (requirements.py;" in st[1] and "start a fresh run" in st[1]
+check(st and st[0] == "decide" and "still fails its checks after 2 corrections (requirements.py;" in st[1]
+      and "A resume looks once more and stops here again. Start a fresh run with --supersedes" in st[1]
       and len(its) == 3, "S: a correction still refused at the bound stops the run, as rc.22's did, saying what to do", str(st))
 
 # E11:S: a look whose reply has no list of examples is a technical stop at decide; the resume looks
@@ -1064,7 +1067,7 @@ check(again.get("pick", {}).get("writer") == "none" and again.get("decide", {}).
 iv, its = scase("s-e15", writer=by_turn({1: lambda pk, pr: (write("docs/x.md", "outside\n"), then_to("R4.d", "Software that lasts")(pk, pr))[1]},
                                         same_s))
 st = stopped(its)
-check(st and st[0] == "after" and "changed paths outside its write-set: docs/x.md" in st[1]
+check(st and st[0] == "after" and "changed paths outside its write-set: docs/x.md" in st[1] and "git reset --soft" not in st[1]
       and jload(sstate(iv, "turns.json")) == ["turn: run-s-e15 none1"], "E15:S: a path outside home.yaml stops the correction at after", str(st))
 again = iv.iterate(in_repo(then_to("R4.d", "Software that lasts")), page_look)
 check(again.get("stop", ("",))[0] == "pick" and "docs/x.md" in again["stop"][1], "E15:S: the resume stops at pick while the path is there")
@@ -1073,6 +1076,20 @@ write(f"{iv.repo}/{FREQ}", SREQ0)  # the operator puts the turn's own file back 
 again = iv.iterate(in_repo(then_to("R4.d", "Software that lasts")), page_look)
 check(again.get("pick", {}).get("writer") == "apply" and again.get("decide", {}).get("done"),
       "E15:S: put back, the resume writes the correction again and the loop ends", str(again.get("stop")))
+
+# Fable's S4 F1: a writer that also committed the outside path is told to undo its commit first.
+def outside_commit(pk, pr):
+    r = then_to("R4.d", "Software that lasts")(pk, pr)
+    write("docs/x.md", "outside\n")
+    git("add", "-A", cwd=".")
+    git("commit", "-qm", "writer's own commit", cwd=".")
+    return r
+
+
+iv, its = scase("s-e17b", writer=by_turn({1: outside_commit}, same_s))
+st = stopped(its)
+check(st and st[0] == "after" and "docs/x.md" in st[1] and f"The writer also committed: first `git reset --soft {jload(sstate(iv, 'turn.json'))['head']}`" in st[1],
+      "E17b:S, Fable's S4 F1: an outside path in the writer's own commit stops at after, saying to reset the commit first", str(st))
 
 # E47c: a correction that edits the parts, the catalogue and the owner's log: each is put back from
 # the loop's own copy (the parts as the last look wrote them), and the correction goes on.

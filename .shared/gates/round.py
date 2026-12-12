@@ -506,7 +506,7 @@ def pick():
     if pl.get("first"):
         # The source's correction is told what the checks said only when they refused the last one
         # (text 29: "When this is a second attempt, the checks refused the first").
-        given["gate"] = c["gate_output"] if c["verdict"] == "fail" else ""
+        given["gate"] = c["gate_output"] if c["verdict"] == "fail" else "nothing: the checks refused no correction before this one."
         keep_copies(pl)
         if not (st / "marked.json").is_file():
             # The examples marked on_reference before any correction: one that loses its mark must
@@ -560,8 +560,11 @@ def after():
     protected = {p for p, _ in pl["protected"]}
     outside = [p for p in changed if not match(p, own()) and p not in left and p not in protected]
     if outside:
+        moved = git("rev-parse", "HEAD").strip() != turn["head"]
         stop("after", f"the {turn['kind']} writer changed paths outside its write-set: {', '.join(outside)}; nothing "
-                      "of the turn is recorded. Put each back as it was when the turn began (a file git tracks: "
+                      "of the turn is recorded. "
+                      + (f"The writer also committed: first `git reset --soft {turn['head']}`. " if moved else "")
+                      + "Put each back as it was when the turn began (a file git tracks: "
                       "\"git checkout -- <path>\"; a new file: remove it), then resume: the turn is written again.")
     if pl.get("upward"):
         save(st / "upward.json", {"refused": upward(pl, kept.get("upward") or [])})
@@ -795,8 +798,9 @@ def policy_source(pl, c, turn, verdict, reply, review):
             g = load(state_dir() / "gate.json", {}).get("gates") or []
             stop("decide", f"the correction of the source still fails its checks after {made} corrections "
                            f"({', '.join(n for n, ok in g if not ok)}; the whole is {state_dir() / 'gate.txt'}), and the "
-                           "bound allows no more. Nothing of the source check is kept: start a fresh run, which looks "
-                           "at the source again")
+                           "bound allows no more. A resume looks once more and stops here again. Start a fresh run "
+                           "with --supersedes: it starts the source check anew from the requirements the ticket holds; "
+                           "nothing of this one is kept.")
         c["fixing"] = look["differs"]
         return False, "", "the correction's check fails: the next correction repairs it"
     if not (look["counts"].get("holds", 0) + look["counts"].get("differs", 0)):
