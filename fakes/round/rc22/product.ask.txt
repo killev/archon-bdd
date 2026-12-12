@@ -1,0 +1,8 @@
+The features proposed for this product. Approve the list, or reject it and say
+what to change (split, merge, rename, reorder, change a scope).
+
+$write.output.table
+
+What the review leaves for you to decide:
+
+$tally.output.left

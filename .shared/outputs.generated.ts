@@ -374,25 +374,6 @@ export interface WorkflowOutputs {
     baseline: {
       readonly rounds: number;
     };
-    record: {
-      readonly approved: boolean;
-    };
-    write: {
-      readonly table: string;
-    };
-    review: {
-      readonly findings: ReadonlyArray<{
-        readonly where: string;
-        readonly what: string;
-        readonly fix_by: 'writer' | 'owner';
-      }>;
-      readonly notes: ReadonlyArray<string>;
-    };
-    tally: {
-      readonly quiet: number;
-      readonly ask: boolean;
-      readonly left: string;
-    };
     result: {
       readonly features: number;
     };
@@ -1082,11 +1063,6 @@ export const OUTPUT_ENUMS = {
   'bdd-interview-feature': {
     reference: {
       kind: ['url', 'local', 'none'],
-    },
-  },
-  'bdd-interview-product': {
-    review: {
-      'findings[].fix_by': ['writer', 'owner'],
     },
   },
   'bdd-requirements': {

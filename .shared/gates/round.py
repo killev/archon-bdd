@@ -30,9 +30,9 @@ logs, git, and the place's folder in the run's artifacts, `$ARTIFACTS_DIR/round/
                its correction may not change: put back from them (the parts are the scripts' to write)
 
 The places (PLACES) switched to the round so far: the architecture interview (rc.23 S2), the
-feature interview (S3) and the source loop (S4). A place's row names its writers' texts
-(bdd-round/texts/<place>.<what>.md), its log and the inputs a writer may not change (put back, as
-rc.22 did); its gate table is in TABLES and its policy in POLICIES.
+feature interview (S3), the source loop (S4) and the product interview (S5). A place's row names
+its writers' texts (bdd-round/texts/<place>.<what>.md), its log and the inputs a writer may not
+change (put back, as rc.22 did); its gate table is in TABLES and its policy in POLICIES.
 
 The feature interview hands upward what the owner decided about the product and not about the
 feature (rc23-plan.md 5.2, E46): the writer names it in the reply's `upward` ({what, quote}); `after`
@@ -80,6 +80,25 @@ PLACES = {
         "last_review": "last-review.json",
         "commits": False,
         "decisions": True,  # the reviewer's prompt names this sprint's decisions (order.py ids)
+    },
+    # The product interview (rc.23 S5): the feature list and the rules. Its wait is a message: the
+    # owner's one word `approve` is a turn of its own (`none`: no writer, no review; the shape check
+    # on the saved list), and any other answer is what to change, applied by the next author turn.
+    "product": {
+        "log": "docs/requirements/product.owner.md",
+        "log_copy": "owner.md",
+        "log_header": "# The product owner's answers on the feature list\n\nWord for word, as given, written by the workflow and never by an agent.\n",
+        # plan/upward.yaml is inside `own` and is the workflow's (bdd-sprint-requirements hands the
+        # entries, bdd-requirements' publish settles them): put back from the run's copy.
+        "protected": [("docs/requirements/product.owner.md", "owner.md"),
+                      ("docs/requirements/plan/upward.yaml", "round/product/upward.yaml")],
+        "lint_left": False,
+        "texts": "product",
+        "writer": {"author": "write"},
+        "used": {"author": ["questions"]},
+        "last_review": "",
+        "commits": False,
+        "approve": True,
     },
 }
 
@@ -376,8 +395,9 @@ def marked_ids(f):
 
 
 def keep_copies(pl, refresh=False):
-    """The source loop's own copies of the inputs its correction may not change (`protected` entries
-    whose copy is under round/): made at the loop's first turn from the files as they are; with
+    """The run's own copies of the inputs a writer may not change that no node before the loop copies
+    (`protected` entries whose copy is under round/: the source loop's parts and catalogue, the product's
+    plan/upward.yaml): made at the loop's first turn from the files as they are; with
     `refresh`, the parts' copy made again after a script wrote into the parts (look.py record and
     unmarked), so what is put back is what the scripts last wrote."""
     for path, copy in pl["protected"]:
@@ -495,26 +515,31 @@ def pick():
         logged = True
 
     # A place whose first turn writes nothing (the source loop's first look) has it while no turn of
-    # this run is decided; every other turn is an author turn.
-    kind = pl["first"] if pl.get("first") and not c["kinds"] else "author"
+    # this run is decided. In the product interview the owner's answer `approve` (any case, with a
+    # full stop or without, and nothing else) is a turn with no writer: the list as saved is checked.
+    # Every other turn is an author turn.
+    if pl.get("approve") and key and re.fullmatch(r"approve\.?", answer.strip(), re.I):
+        kind = "none"
+    else:
+        kind = pl["first"] if pl.get("first") and not c["kinds"] else "author"
     k = c["kinds"].get(kind, 0) + 1
     n = c["author_n"] + (1 if kind == "author" else 0)
     marker = f"turn: {run_id()} {kind}{k}"
     resumed = marker in markers()
     writer = "none" if resumed else pl["writer"].get(kind, "none")
     given = {"gate": c["gate_output"], "review": c["review"]}
+    keep_copies(pl)
     if pl.get("first"):
         # The source's correction is told what the checks said only when they refused the last one
         # (text 29: "When this is a second attempt, the checks refused the first").
         given["gate"] = c["gate_output"] if c["verdict"] == "fail" else "nothing: the checks refused no correction before this one."
-        keep_copies(pl)
         if not (st / "marked.json").is_file():
             # The examples marked on_reference before any correction: one that loses its mark must
             # have its ground recorded (table_source, "marks").
             save(st / "marked.json", sorted(marked_ids(inp("feature"))[0] or []))
     prompt = ""
     if writer != "none":
-        prompt = render(f"{pl['texts']}.{writer}.md", {**common_values(), **given})
+        prompt = render(f"{pl['texts']}.{writer}.md", {**common_values(), **given, "answer": answer})
     start = tree()
     save(st / "start.json", start)
     save(st / "base.json", start)
@@ -642,7 +667,13 @@ def marks_grounded(f):
                             "`on_reference: true` back." for i in lost)
 
 
-TABLES = {"architecture": table_architecture, "requirements": table_requirements, "source": table_source}
+def table_plan(turn):
+    """The product interview's check (rc.22's `check`): the list's shape, on every turn, the owner's
+    `approve` included (the list as saved)."""
+    return [("plan_shape.py", [sys.executable, "-B", str(G / "plan_shape.py"), "--strict", "."])]
+
+
+TABLES = {"architecture": table_architecture, "requirements": table_requirements, "source": table_source, "plan": table_plan}
 
 
 def gate():
@@ -814,7 +845,36 @@ def policy_source(pl, c, turn, verdict, reply, review):
     return False, "", ""
 
 
-POLICIES = {"interview": policy_interview, "source": policy_source}
+def policy_product(pl, c, turn, verdict, reply, review):
+    """rc.22's product interview (its `tally` and `until_bash`): the owner is asked to approve the list
+    once its shape check passes and the review leaves the writer nothing, or after three rounds the
+    writer could not settle, with what is left shown; a finding for anyone but the writer waits for
+    that ask and is shown with the list. The question is the writer's table, then what the review
+    leaves. The owner's `approve` is a turn of its own (`none`, rc.23 S5): done when the shape check
+    passes on the saved list; else the next author turn is given the check's words. New, as the
+    interviews' (stand, E14): a check still failing after five rounds that asked nothing ends the
+    loop, and the node after it fails the run."""
+    if turn["kind"] == "none":
+        if verdict == "pass":
+            return True, "", ""
+        c["verdict"], c["gate_output"] = "fail", load(state_dir() / "gate.json", {}).get("output", "")
+        return False, "", "approved, but the shape check fails on the saved list: the writer mends it, and the owner is asked again"
+    findings = (review or {}).get("findings") or [] if isinstance(review, dict) else []
+    mine = [f for f in findings if isinstance(f, dict) and f.get("fix_by") == "writer"]
+    theirs = [f for f in findings if isinstance(f, dict) and f.get("fix_by") != "writer"]
+    quiet = c["quiet"] + 1
+    if not (verdict == "pass" and (not mine or quiet >= 3)):
+        c["quiet"] = quiet
+        if verdict != "pass" and quiet >= 5:
+            return True, "", "the shape check still fails after five rounds that asked nothing"
+        return False, "", ""
+    c["quiet"] = 0
+    left = "\n".join(f"- {f.get('where', '')}: {f.get('what', '')}" for f in theirs + mine)
+    table = str(reply.get("questions") or "").rstrip()
+    return False, f"{table}\n\nWhat the review leaves for you to decide:\n\n{left or 'nothing'}", ""
+
+
+POLICIES = {"interview": policy_interview, "source": policy_source, "product": policy_product}
 
 
 def decide():

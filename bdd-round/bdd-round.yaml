@@ -14,7 +14,7 @@ description: |
 inputs:
   place:
     required: true
-    description: "The place: `architecture`, `feature` or `source` (the places switched so far)."
+    description: "The place: `architecture`, `feature`, `source` or `product` (the places switched so far)."
   feature:
     default: ""
     description: "The feature's id, in the feature interview and the source loop."
@@ -29,7 +29,7 @@ inputs:
     description: "The reviewer of an author turn: `checker`, `source` or `tests`."
   policy:
     required: true
-    description: "What a turn's result decides (round.py's POLICIES): `interview` or `source`."
+    description: "What a turn's result decides (round.py's POLICIES): `interview`, `source` or `product`."
   whom:
     default: owner
     description: "Who is asked: `owner` or `architect`."
@@ -44,7 +44,7 @@ inputs:
     description: "The features, as context."
   number:
     default: ""
-    description: "The sprint issue's number, for saving into it as the round goes."
+    description: "The issue's number (the sprint's, or the product's), for saving into it as the round goes."
   bound:
     default: ""
     description: "The most author turns the policy allows (the source loop: its corrections)."

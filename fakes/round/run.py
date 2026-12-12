@@ -1,4 +1,4 @@
-"""The shared round's script (.shared/gates/round.py, rc.23 S2 to S4) at node level: its five steps run
+"""The shared round's script (.shared/gates/round.py, rc.23 S2 to S5) at node level: its five steps run
 as bdd-round/bdd-round.yaml runs them, in a scratch checkout with a bare remote, a function standing
 for each writer and reviewer, stand-in gates (fakes/round/gates.py) beside a copy of the script, and
 no Archon. The cases are the round stand's rows for the places switched so far, from
@@ -12,7 +12,10 @@ prompts moved: the rendered prompts of round 1 against rc.22's YAML text (fakes/
 its values filled in differ only by the texts of the plan's section 7 (23 for the architecture
 interview; 23, 28, 13 and 20 for the feature interview; 29 and 23 for the source loop's correction).
 Column S, the source loop (rc.23 S4: H, E9, E11, E15, E17, E29w, E47, E47b, E47c, E48, E48b, E49,
-E50), runs on a two-page local reference with the pack's real look.py record and unmarked."""
+E50), runs on a two-page local reference with the pack's real look.py record and unmarked. Column P, the
+product interview (rc.23 S5: H, E5, E9, E11, E14, E15, E17, E18, E21, E23 as rc.22 has it, E29c, E29w, E32,
+and E46's handed-up round), runs with the pack's real plan_shape.py; its prompts differ from rc.22's by texts
+31, 16, 17 and 23 (writer), 18 (review) and 30 (the wait)."""
 import difflib
 import json
 import os
@@ -1232,6 +1235,267 @@ check(done(its) and its[1]["after"]["note"] == "the reply filled fields this tur
 iv, its = scase("s-lacks", writer=by_turn({1: lambda pk, pr: {"summary": "done"}}, same_s))
 st = stopped(its)
 check(st and st[0] == "after" and "the writer's reply lacks rewritten, unmarked" in st[1], "S, Fable's S2 F2: a correction's reply without its fields stops at after")
+
+# ---------------------------------------------------------------------------------------------
+# Column P: the product interview (rc.23 S5), the same block with the product's parameters and the
+# pack's real plan_shape.py as its gate. The owner answers `approve` to a message, where rc.22 had an
+# approval form: that answer is a turn of kind `none` (no writer, no review, the shape check on the
+# saved list) and the loop ends when it passes; any other answer is what to change.
+PLOG = "docs/requirements/product.owner.md"
+PFEAT = "docs/requirements/plan/features.yaml"
+PRULES = "docs/requirements/plan/rules.md"
+PUP = "docs/requirements/plan/upward.yaml"
+PLOG_HEADER = "# The product owner's answers on the feature list\n\nWord for word, as given, written by the workflow and never by an agent.\n"
+PFEAT0 = ("features:\n  - id: home\n    title: \"The home page\"\n    scope: \"the home page a visitor sees first\"\n"
+          "    parts: [\"§1\"]\n    depends_on: []\n    estimate: { examples: 30, seconds: 45 }\n")
+TABLE = ("| id | title | scope | depends on | estimate |\n|---|---|---|---|---|\n| home | The home page | the home page a visitor "
+         "sees first | | 30 examples, 45 s |\n\nRules:\n- Every page loads fast.")
+PP = {"key": "product", "log": PLOG, "cat": "docs/requirements/product.questions.yaml", "own_file": PFEAT,
+      "inputs": {"place": "product", "own": "docs/requirements/plan/", "gate": "plan", "review": "checker", "policy": "product",
+                 "whom": "owner", "number": "3"},
+      "base": {"README.md": "A small site.\n"},
+      # bdd-requirements' checkout: the brief and the parts the run wrote, nothing of the product committed.
+      "work": {"docs/requirements/product.brief.md": "A small site: a home page and a blog.\n",
+               "docs/requirements/product.parts.md": "# Parts\n\n- §1 the home page\n- §2 the blog\n"}}
+
+
+def good_p(pk, prompt, **reply):
+    if os.path.isfile(PFEAT):
+        with open(PFEAT, "a") as f:
+            f.write(f"# turn {pk['n']}\n")
+    else:
+        write(PFEAT, PFEAT0)
+    if not os.path.isfile(PRULES):
+        write(PRULES, "- Every page loads fast.\n")
+    return {**REPLY0, "questions": TABLE, **reply}
+
+
+def breaks_p(pk, pr):
+    r = good_p(pk, pr)
+    write(PFEAT, "features: []\n")
+    return r
+
+
+def repairs_p(pk, pr):
+    write(PFEAT, PFEAT0)
+    return good_p(pk, pr)
+
+
+def pcase(name, writer=None, **kw):
+    return run_case(name, **{"pl": PP, **kw}, writer=writer or good_p)
+
+
+def pstate(iv, f):
+    return f"{iv.art}/round/product/{f}"
+
+
+LEFT0 = "What the review leaves for you to decide:\n\nnothing"
+
+# The proof that the prompts moved (S5): round 1's writer, review and wait texts as rendered, against
+# rc.22's YAML text with its values filled in, differ only by the plan's texts 31, 16, 17 and 23
+# (writer), 18 (review) and 30 (the wait).
+iv, its = pcase("p-proof", answers=["approve"])
+rcp = {k: read(f"{HERE}/rc22/product.{k}.txt") for k in ("write", "review", "ask")}
+
+
+def pfilled(text, gate=""):
+    for a, b in (("$LOOP_PREV.ask.output.decision", ""), ("$LOOP_PREV.ask.output.text", ""), ("$LOOP_PREV.check.output", ""),
+                 ("$LOOP_PREV.review.output", ""), ("$check.output", gate), ("$PACK_DIR", P),
+                 ("$write.output.table", TABLE), ("$tally.output.left", "nothing")):
+        text = text.replace(a, b)
+    return text
+
+
+T31 = ("absent before the first answer). The owner's last answer (empty when the owner was not asked in the last round; the one word `approve` ends the "
+       "interview, so here it says what to change): What the shape check said")
+T16 = ("Work the brief asks someone to carry out on a running copy or on the deployment (content entered, data moved, an "
+       "account made) is neither: a sprint delivers code, held by its tests, its review and the gates, and carries out no "
+       "such work. Write it in no rule and no scope; list it for the owner, as below.")
+T17 = ("Reply with `questions`: the list as a Markdown table (id, title, scope, depends on, estimate) for the owner to approve, "
+       "then the rules as a short list, then, when the brief asks for any, \"Work outside the sprints\": each such piece of work "
+       "with the brief's words, for the owner to say who carries it out and when. What a feature must offer for that work (a "
+       "model for the content, an API, a key's rights) stays in that feature's scope.")
+T18 = ("Work to be carried out on a running copy or on the deployment is neither a rule nor a feature: it stands under \"Work "
+       "outside the sprints\", and a rule or a scope that holds it is a finding.")
+PWRITE_EDITS = [("absent before the first answer). The owner's last answer, a decision and its words (empty when the owner was not asked in the last round; an "
+                 "approval ends the interview, so here it is a rejection, with what to change): Decision: Text: What the shape check said",
+                 T31),
+                ("working) is a feature, and then a small one.", f"working) is a feature, and then a small one. {T16}"),
+                ("Reply with `table`: the list as a Markdown table (id, title, scope, depends on, estimate) for the owner to approve, "
+                 "then the rules as a short list.", f"{T17} {T23}")]
+why = only_plan_edits(pfilled(rcp["write"]), its[0]["pick"]["prompt"], PWRITE_EDITS)
+check(not why, "the prompt move (P): round 1's writer prompt is rc.22's text with its values, and only texts 31, 16, 17 and 23",
+      "; ".join(why))
+why = only_plan_edits(pfilled(rcp["review"], "pass"), its[0]["commit"]["review_prompt"],
+                      [("visible deliverable is a feature instead.", f"visible deliverable is a feature instead. {T18}")])
+check(not why, "the prompt move (P): round 1's review prompt is rc.22's text with its values, and only text 18 added", "; ".join(why))
+why = only_plan_edits(pfilled(rcp["ask"]), asks(its)[0] if asks(its) else "",
+                      [("The features proposed for this product. Approve the list, or reject it and say what to change (split, "
+                        "merge, rename, reorder, change a scope).",
+                        "The features proposed for this product. Answer `approve` to approve the list, or say what to change "
+                        "(split, merge, rename, reorder, change a scope).")])
+check(not why, "the prompt move (P), text 30: the wait is rc.22's with the list and what the review leaves, and the one word `approve`",
+      "; ".join(why))
+check("{{" not in its[0]["pick"]["prompt"] + its[0]["commit"]["review_prompt"] + "".join(asks(its))
+      and "$" not in its[0]["pick"]["prompt"] + its[0]["commit"]["review_prompt"], "P: every placeholder is filled, no node reference is left")
+
+# H:P, E5: the list passes its check and the review finds nothing: the owner is asked; `approve` is a
+# turn with no writer and no review, the shape check on the saved list, and the loop ends.
+check(done(its) and kinds(its) == ["author1", "none1"] and [it["pick"]["writer"] for it in its] == ["write", "none"]
+      and its[1]["commit"]["review"] == "none" and its[1]["gate"]["verdict"] == "pass" and its[1]["after"]["changed"] == [],
+      "H:P, E5: author turn 1 asks; `approve` is turn none1: no writer, no review, the check passes on the saved list, done", str(kinds(its)))
+log = iv.file(PLOG)
+check(log == PLOG_HEADER + f"\n## Round 1\n\n<!-- answer {its[1]['pick']['key']} -->\n\n### Asked\n\n{TABLE}\n\n{LEFT0}\n\n"
+      "### Answered\n\napprove\n" and log == read(f"{iv.art}/owner.md") and its[1]["pick"]["logged"] and its[1]["pick"]["logs"] == PLOG,
+      "E5: `approve` is logged word for word with what was asked, no separate decision line; saved into the ticket at once", log)
+check(git("log", "--format=%s", cwd=iv.repo).out.strip() == "base" and its[0]["gate"]["record"] == "checkpoint"
+      and its[1]["gate"]["save"], "H:P: nothing committed; every turn saved into the ticket")
+
+# E5: a change request is applied by the next author turn, given the owner's words; the owner is asked
+# again. `approve` is taken in any case, with a full stop or without, and nothing else.
+for word in ("Approve.", "APPROVE", " approve \n"):
+    iv, its = pcase(f"p-word-{len(word)}-{word.strip()[:3]}", answers=[word])
+    check(done(its) and kinds(its) == ["author1", "none1"], f"E5: {word!r} approves", str(kinds(its)))
+CHANGE = "Add a feature 'blog' for the news posts"
+iv, its = pcase("p-e5", answers=[CHANGE, "approved", "approve"])
+check(done(its) and kinds(its) == ["author1", "author2", "author3", "none1"] and len(asks(its)) == 3
+      and its[1]["pick"]["writer"] == "write" and its[2]["pick"]["writer"] == "write",
+      "E5: a change request and `approved` (not the word) are each applied by an author turn, and asked again", str(kinds(its)))
+check(f"so here it says\nwhat to change):\n\n{CHANGE}\n\nWhat the shape check" in its[1]["pick"]["prompt"]
+      and "what to change):\n\napproved\n\nWhat the shape check" in its[2]["pick"]["prompt"]
+      and "what to change):\n\n\n\nWhat the shape check" in its[0]["pick"]["prompt"],
+      "E5, text 31: each author turn after an answer is given the owner's words; the first is given none", its[1]["pick"]["prompt"][:900])
+check(iv.file(PLOG).count("<!-- answer ") == 3 and "## Round 3\n" in iv.file(PLOG), "E5: three answers, three rounds of the log")
+
+# E5: the owner approves, and the saved list no longer passes its check: no writer in that turn; the next
+# author turn is given the check's words, and the owner is asked again.
+iv, its = pcase("p-approve-fails", answers=[], most=1)
+write(f"{iv.repo}/{PFEAT}", "features: []\n")
+iv.prev_ask = compact({"text": "approve"})
+its += iv.loop(writer=in_repo(by_turn({2: repairs_p}, good_p)), answers=["approve"])
+check(kinds(its) == ["author1", "none1", "author2", "none2"] and its[1]["gate"]["verdict"] == "fail" and not its[1]["decide"]["done"]
+      and not its[1]["decide"]["ask"] and "shape check fails on the saved list" in its[1]["decide"]["note"]
+      and "== plan_shape.py: FAIL: no `features` list" in its[2]["pick"]["prompt"] and done(its),
+      "E5: an approved list whose check fails on the saved list is not done; the writer mends it with the check's words; asked again",
+      str([(it.get("pick", {}).get("kind"), it.get("decide", {}).get("note")) for it in its]))
+
+# E9: a broken list fails the shape check (the pack's real plan_shape.py); it is reviewed anyway, nobody
+# is asked, and the next turn is given the check's words and repairs.
+iv, its = pcase("p-e9", writer=by_turn({1: breaks_p, 2: repairs_p}, good_p), answers=["approve"])
+g1 = its[0]["gate"]
+check(g1["verdict"] == "fail" and g1["output"].startswith("== plan_shape.py: FAIL: no `features` list") and its[0]["commit"]["review"] == "checker"
+      and not its[0]["decide"]["ask"] and f"passed):\n\n{g1['output']}\n\nWhat the last review" in its[1]["pick"]["prompt"]
+      and done(its) and kinds(its) == ["author1", "author2", "none1"],
+      "E9:P: the shape check fails; the turn is reviewed, nobody asked; turn 2 gets the check's words and repairs", g1["output"][:200])
+
+# E11:P: a review with no list of findings stops at decide; the resume reviews it again, with no writer.
+iv, its = pcase("p-e11", reviewer=lambda n, pr: "")
+st = stopped(its)
+check(st and st[0] == "decide" and "the review's reply has no list of findings" in st[1] and not asks(its),
+      "E11:P: a review that cannot be read is a technical stop at decide, nobody asked", str(st))
+again = iv.iterate(in_repo(good_p), clean)
+check(again.get("pick", {}).get("writer") == "none" and again.get("decide", {}).get("ask"),
+      "E11:P: the resume reviews and decides the turn again, with no writer, and asks", str(again.get("stop")))
+
+# E14:P: a check that keeps failing ends the loop after five rounds that asked nothing; result fails.
+iv, its = pcase("p-e14", writer=breaks_p)
+d = its[-1]["decide"]
+check(done(its) and turns(its) == [1, 2, 3, 4, 5] and d["verdict"] == "fail" and "five rounds" in d["note"] and not asks(its),
+      "E14:P: five quiet rounds with a failing shape check end the loop, and say so (result then fails the run)", str(turns(its)))
+
+# E15:P: a path outside docs/requirements/plan/ stops the run at after, nothing of the turn recorded.
+for out in ("docs/x.md", "docs/requirements/product.parts.md"):
+    iv, its = pcase(f"p-e15-{out.replace('/', '-')}", writer=lambda pk, pr, o=out: (open(o, "a").write("outside\n"), good_p(pk, pr))[1])
+    st = stopped(its)
+    check(st and st[0] == "after" and f"changed paths outside its write-set: {out}" in st[1] and not os.path.exists(pstate(iv, "turns.json")),
+          f"E15:P: {out} changed by the writer stops the run at after, nothing of the turn recorded", str(st))
+
+# E17:P: a writer that commits by itself (everything): its commit is the turn's change.
+def selfc_all_p(pk, pr):
+    r = good_p(pk, pr)
+    git("add", "-A", cwd=".")
+    git("commit", "-qm", "writer's own commit", cwd=".")
+    return r
+
+
+iv, its = pcase("p-e17", writer=selfc_all_p, answers=["approve"])
+check(done(its) and its[0]["after"]["changed"] == [PFEAT, PRULES] and kinds(its) == ["author1", "none1"],
+      "E17:P: a self-made commit of everything changes only the plan's files (the brief and the parts are unchanged); done",
+      str(its[0].get("after") or its[-1].get("stop")))
+
+# E18:P, E46: the owner's log holds a round a sprint handed upward (upward.py hand, as the product ticket
+# carries it), and plan/upward.yaml its entry. The writer is pointed at the log; a writer that writes an
+# answer into the log, or settles the entry itself, is put back; the next answer is the log's next round.
+QUOTE = 'Split it: "home-editing" becomes its own feature with R21 and R36'
+UPLOG = PLOG_HEADER + ("\n## Round 1\n\n<!-- upward sprint 41 home -->\n\n### Asked\n\nIn the requirements of home, sprint 41: "
+                       "home-editing becomes a feature of its own, with R21 and R36\n\n### Answered\n\n" + QUOTE + "\n")
+UPYAML = ("- sprint: 41\n  feature: home\n  what: home-editing becomes a feature of its own, with R21 and R36\n  quote: '"
+          + QUOTE + "'\n  settled: false\n")
+PPU = dict(PP, work={**PP["work"], PLOG: UPLOG, PUP: UPYAML, PFEAT: PFEAT0, PRULES: "- Every page loads fast.\n"})
+
+
+def e18_p(pk, pr):
+    with open(PLOG, "a") as f:
+        f.write("\napprove\n")
+    write(PUP, UPYAML.replace("settled: false", "settled: true"))
+    return good_p(pk, pr)
+
+
+iv, its = pcase("p-e18", pl=PPU, writer=by_turn({1: e18_p}, good_p), answers=["approve"])
+log = iv.file(PLOG)
+check(sorted(its[0]["after"]["put_back"]) == sorted([PLOG, PUP]) and iv.file(PUP) == UPYAML and done(its)
+      and kinds(its) == ["author1", "none1"],
+      "E18:P: the log and plan/upward.yaml the writer changed are put back from the run's copies; done", str(its[0].get("after")))
+check(log.startswith(UPLOG) and "\n## Round 2\n\n<!-- answer " in log and log.endswith("### Answered\n\napprove\n") and log.count("## Round ") == 2,
+      "E46:P: the handed-up round stays as upward.py wrote it, and the owner's answer is the log's next round", log[-300:])
+check("`docs/requirements/product.owner.md` (the workflow writes it; you never do" in fold(its[0]["pick"]["prompt"]),
+      "E46:P: the writer is pointed at the owner's log, where the handed-up answer is, word for word")
+r = run(["python3", "-B", f"{P}/.shared/gates/upward.py", "settle", f"{iv.repo}/{PUP}"])
+check(r.rc == 0 and json.loads(r.out)[0]["quote"] == QUOTE and "settled: true" in iv.file(PUP),
+      "E46:P: what the interview leaves, bdd-requirements' publish settles (upward.py settle)", r.both[-300:])
+
+# E21:P: a finding for the owner waits until the writer's own are fixed, then is shown with the list.
+f1 = {"where": "home", "what": "home's scope names the blog's list", "fix_by": "writer"}
+f2 = {"where": "blog", "what": "the brief does not say whether the blog has comments", "fix_by": "owner"}
+iv, its = pcase("p-e21", reviewer=reviews({1: {"findings": [f1, f2], "notes": []}, 2: {"findings": [f2], "notes": []}}),
+                answers=["F1: no comments", "approve"])
+a = asks(its)
+check(its[0]["decide"]["ask"] is False and its[1]["decide"]["ask"] and its[1]["decide"]["whom"] == "owner"
+      and f"{TABLE}\n\nWhat the review leaves for you to decide:\n\n- blog: the brief does not say whether the blog has comments\n" in a[0]
+      and "home's scope" not in a[0] and done(its) and kinds(its) == ["author1", "author2", "author3", "none1"],
+      "E21:P: the owner's finding is asked at author turn 2, once the writer's own is fixed, below the list (rc.22)", a[0] if a else "")
+check(its[0]["decide"]["questions"] == "", "E21:P: turn 1 asks nothing while a finding is the writer's")
+
+# E23:P (rc.22's product policy): a finding the writer leaves is shown to the owner after three rounds
+# that asked nothing, with the list; the owner settles it.
+f7 = {"where": "F7", "what": "R3's rule names no boundary", "fix_by": "writer"}
+iv, its = pcase("p-e23", reviewer=reviews({n: {"findings": [f7], "notes": []} for n in (1, 2, 3)}), answers=["F7: as written", "approve"])
+a = asks(its)
+check(turns(its)[:3] == [1, 2, 3] and [it["decide"]["ask"] for it in its[:3]] == [False, False, True]
+      and "What the review leaves for you to decide:\n\n- F7: R3's rule names no boundary\n" in a[0] and done(its),
+      "E23:P: after three rounds the writer did not settle, the owner is asked with the finding shown", a[0] if a else "")
+
+# E29w, E29c: a turn that died before it was recorded is written again; one recorded is not.
+iv, its = pcase("p-e29w", kills={1: "write"}, answers=["approve"])
+check(done(its) and [it["pick"]["writer"] for it in its] == ["write", "write", "none"], "E29w:P: written again on resume")
+iv, its = pcase("p-e29c", answers=[CHANGE, "approve"], kills={2: "decide"})
+check(done(its) and kinds(its) == ["author1", "author2", "author2", "none1"] and its[2]["pick"]["writer"] == "none"
+      and iv.file(PLOG).count("<!-- answer ") == 2 and iv.file(PLOG).count(CHANGE) == 1 and len(asks(its)) == 3
+      and TABLE in asks(its)[2] and jload(pstate(iv, "carry.json"))["kinds"] == {"author": 2, "none": 1},
+      "E29c:P: the recorded turn is not written again (the lost decision's ask is the engine's to lose); its reply's list is "
+      "asked again; each answer logged once",
+      str([kinds(its), len(asks(its)), iv.file(PLOG).count("<!-- answer "), iv.file(PLOG).count(CHANGE), jload(pstate(iv, "carry.json"))["kinds"]]))
+
+# E32:P: author turns are numbered by themselves, whatever the iterations.
+iv, its = pcase("p-e32", answers=[CHANGE, "approve"])
+check(done(its) and [it["decide"]["n"] for it in its if it["pick"]["kind"] == "author"] == [1, 2] and its[-1]["pick"]["n"] == 2,
+      "E32:P: author turns 1 and 2; the approval's turn counts none")
+
+# Text 23, open point 18: a list that fills a field the product does not use: left out, named, nothing stops.
+iv, its = pcase("p-unused", writer=by_turn({1: lambda pk, pr: good_p(pk, pr, ask=True, summary="the list")}, good_p), answers=["approve"])
+check(done(its) and its[0]["after"]["note"] == "the reply filled fields this turn does not use, left out: ask, summary"
+      and asks(its)[0].count(TABLE) == 1, "text 23:P: filled unused fields are left out and named; nothing stops; the list is asked")
+check(not os.path.exists(f"{iv.art}/last-review.json"), "P: the product keeps no last review (rc.22 kept none)")
 
 # The round's ticket save (bdd-round/scripts/round-save.ts) against the fake forge host, as Archon
 # runs a script node: a checkpoint saves every changed file and the brief, keeping the ticket open
