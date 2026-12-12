@@ -3,7 +3,8 @@ Review the requirements of the feature "{{feature}}". Read only
 `docs/requirements/{{feature}}.brief.md`, what was learnt of an existing
 source `docs/requirements/{{feature}}.parts.md` (when there is one), the
 owner's log
-`docs/requirements/{{feature}}.owner.md` (absent before the first answer),
+`docs/requirements/{{feature}}.owner.md` (absent before the first answer), the product
+owner's log `docs/requirements/product.owner.md` (when it exists),
 `docs/requirements/{{feature}}.questions.yaml` (this work's questions),
 `{{pack}}/.shared/docs/requirements-format.md`, `{{pack}}/.shared/docs/tests-format.md` (what a UI
 test can do), `docs/architecture/tests.yaml` (the one environment every
@@ -55,7 +56,8 @@ brief or the owner it rests on:
 10. Does a rule, or the `how` of one checked by review, rest on work nobody builds: an act
     carried out on a running copy or on the deployment, a record of such an act, or a
     credential a delivery is not given? Name the rule and the words. The owner settles it
-    (`fix_by: owner`), unless the owner's log already says who does that work.
+    (`fix_by: owner`), unless this log or the product's already says who does that work: then
+    the writer traces it (`fix_by: writer`).
 
 And hold to these:
 - **What you cannot check here, you write down and pass on.** A device, a sound,

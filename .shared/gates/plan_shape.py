@@ -98,8 +98,10 @@ def delivered_kept(items):
             found.append(f"feature {fid!r} is delivered (the default branch holds docs/requirements/{fid}.yaml) and is "
                          "no longer in the list: a delivered feature keeps its id and scope")
         elif str(now[fid].get("scope", "")).strip() != str(f.get("scope", "")).strip():
+            scope = " ".join(str(f.get("scope", "")).split())
             found.append(f"feature {fid!r} is delivered (the default branch holds docs/requirements/{fid}.yaml) and its "
-                         "scope changed: a delivered feature keeps its scope; what changes goes to a new feature")
+                         f"scope changed: a delivered feature keeps its scope: put it back as \"{scope}\"; what changes "
+                         "goes to a new feature")
     return found
 
 

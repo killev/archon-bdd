@@ -17,6 +17,7 @@ import { join } from 'node:path';
 import { emit, input, packDir, refuse } from 'archon:script';
 import { viewIssue } from '../../.shared/issue.ts';
 import { upsertComment } from '../../.shared/pr.ts';
+import { UPWARD_MARKER, type UpwardEntry, upwardComment } from '../../.shared/upward.ts';
 import { manifestFull, publish, type Section, thisIssue } from '../../.bdd/tickets.ts';
 import { retriedRead } from '../../.bdd/retry.ts';
 
@@ -45,7 +46,21 @@ function main(): void {
   const issue = thisIssue();
   const features = JSON.parse(input('features')) as { id: string; title: string; depends_on: string[] }[];
   if (existsSync(UPWARD)) {
-    execFileSync('python3', ['-B', join(packDir(), '.shared/gates/upward.py'), 'settle', UPWARD], { stdio: ['ignore', 'pipe', 'inherit'] });
+    const settled = JSON.parse(
+      execFileSync('python3', ['-B', join(packDir(), '.shared/gates/upward.py'), 'settle', UPWARD], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] })
+    ) as UpwardEntry[];
+    // The one comment on these answers says they are taken in, so nobody starts this again for them.
+    if (settled.length > 0) {
+      upsertComment(
+        { kind: 'issue', ref: issue },
+        UPWARD_MARKER,
+        upwardComment(
+          "## bdd: the owner's answers change the feature list",
+          'The feature list took in the owner\'s answers (the table). bdd-split files the next sprint.',
+          settled
+        )
+      );
+    }
   }
   const files = changedFiles();
   if (!files.includes('docs/requirements/product.brief.md')) files.unshift('docs/requirements/product.brief.md');

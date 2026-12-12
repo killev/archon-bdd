@@ -28,11 +28,11 @@ import { artifactsDir, emit, packDir, refuse } from 'archon:script';
 import { viewIssue } from '../../.shared/issue.ts';
 import { upsertComment } from '../../.shared/pr.ts';
 import { openSprints } from '../../.shared/open-sprints.ts';
+import { UPWARD_MARKER, upwardComment } from '../../.shared/upward.ts';
 import { manifestFull, read, sprintMarker, thisIssue } from '../../.bdd/tickets.ts';
 
 const STOP_MARKER = '<!-- bdd:split-stopped -->';
 const SHAPE_MARKER = '<!-- bdd:split-plan-shape -->';
-const UPWARD_MARKER = '<!-- bdd:split-upward -->';
 
 /** Whether the open sprint's ticket shows that the filing of it did not finish. */
 function partlyFiled(body: string, product: number, dependsOn: boolean): boolean {
@@ -87,7 +87,8 @@ function main(): void {
   if (upward.status !== 0) {
     const found = (upward.stdout || upward.stderr || `upward.py exited ${upward.status}`).trim();
     const why = `bdd-split stopped: the owner answered, in a sprint's requirements, something that changes the feature list, and the list does not take it in yet:\n\n${found}\n\nOnce the sprint in work has merged, start bdd-requirements on this issue with the input \`redo=features\`: the product interview reads the owner's words in docs/requirements/product.owner.md, and once the owner approves the list, bdd-split files the next sprint.`;
-    upsertComment({ kind: 'issue', ref: issue }, UPWARD_MARKER, `${UPWARD_MARKER}\n\n${why}`);
+    const comment = upwardComment("## bdd: the owner's answers change the feature list", why, []);
+    upsertComment({ kind: 'issue', ref: issue }, UPWARD_MARKER, comment);
     throw new Error(why);
   }
   const shape = spawnSync('python3', ['-B', join(packDir(), '.shared/gates/plan_shape.py'), '--strict', dir], { encoding: 'utf8' });

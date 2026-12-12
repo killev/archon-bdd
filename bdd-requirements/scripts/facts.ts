@@ -47,7 +47,7 @@ function main(): void {
     }
     if (!redo) {
       throw new Error(
-        `issue ${issue.number} carries published requirements, and answers a sprint handed upward that the feature list does not take in yet (${open.join('; ')}): start this workflow with redo=features`
+        `issue ${issue.number} carries published requirements and an answer of the owner, given in a sprint, that the feature list has not taken in yet (${open.join('; ')}): start this workflow again with the input redo=features`
       );
     }
     const sprint = openSprints(issue, view.labels).open[0];

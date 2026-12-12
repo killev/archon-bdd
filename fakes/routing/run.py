@@ -714,10 +714,11 @@ json.dump(st, open(sys.argv[1], "w"), indent=1)
 # The reader: bdd-split files no sprint on a list the owner changed.
 check(not split_facts("facts40", "split-40a") and "bdd-split stopped: the owner answered, in a sprint's requirements, something that changes "
       "the feature list" in err("facts40") and "sprint 41, home: home-editing becomes" in err("facts40")
-      and len(comments40("<!-- bdd:split-upward -->")) == 1,
+      and len(comments40("<!-- bdd:upward -->")) == 1 and "bdd-split stopped" in comments40("<!-- bdd:upward -->")[0],
       "E46: bdd-split's facts refuses while an entry is not settled, saying why on the product ticket", err("facts40"))
 r = run(["python3", SPRINT, "choose", f"{W}/art-facts40/product"], cwd=M0, merge=True)
-check(r.rc == 1 and "the owner's answers change the feature list" in r.out, "E46: sprint.py choose refuses the same", r.out)
+check(r.rc == 1 and "the owner's answers change the feature list" in r.out and "start bdd-requirements on the product issue with "
+      "redo=features" in r.out, "E46: sprint.py choose refuses the same, naming the way out", r.out)
 
 # Settling it: bdd-requirements with redo=features takes the published ticket; its publish settles.
 check(not req40("req40a", "req-40a") and "redo=features" in err("req40a") and "sprint 41, home" in err("req40a"),
@@ -729,7 +730,10 @@ check(h("pubp40", "bdd-requirements/scripts/publish.ts", cwd=CP, inputs={**REPO,
       "E46: the product's publish runs", err("pubp40"))
 up = yaml.safe_load(p40().get("files", {}).get("docs/requirements/plan/upward.yaml", "") or "[]")
 check([e["settled"] for e in up] == [True], "E46: the product's publish settles the entry", str(up))
-
+c = comments40("<!-- bdd:upward -->")
+check(len(c) == 1 and "The feature list took in the owner's answers (the table). bdd-split files the next sprint." in c[0]
+      and "redo=features" not in c[0] and "| #41 | `home` |" in c[0],
+      "E46, Fable's F5: the one comment now says the list took the answers in", str(c))
 check(split_facts("facts40b", "split-40b"), "E46: settled, bdd-split's facts goes on", err("facts40b"))
 r = run(["python3", SPRINT, "choose", f"{W}/art-facts40b/product"], cwd=M0, merge=True)
 check(r.rc == 0, "E46: and sprint.py choose chooses", r.out)
@@ -747,7 +751,7 @@ for name, text, want in (
         ("kept", "features:\n  - id: home\n    scope: the home page a visitor sees first\n  - id: home-editing\n    scope: editing the home page\n    depends_on: [home]\n", None),
         ("dropped", "features:\n  - id: start\n    scope: the home page a visitor sees first\n", "feature 'home' is delivered"),
         ("rescoped", "features:\n  - id: home\n    scope: the home page, without its editing\n",
-         "its scope changed")):
+         'its scope changed: a delivered feature keeps its scope: put it back as "the home page a visitor sees first"')):
     d = f"{FAKE_ROOT}/shape-{name}"
     shutil.copytree(f"{P}/docs", f"{d}/docs")
     write(f"{d}/docs/requirements/plan/features.yaml", text)

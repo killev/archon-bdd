@@ -98,7 +98,8 @@ def choose(product):
     left = upward.unsettled(upward.entries(upward.read(os.path.join(product, upward.PLAN))))
     if left:
         print("the owner's answers change the feature list, which does not take them in yet: "
-              + "; ".join(upward.line(e) for e in left), file=sys.stderr)
+              + "; ".join(upward.line(e) for e in left)
+              + ": start bdd-requirements on the product issue with redo=features", file=sys.stderr)
         sys.exit(1)
     features = product_features(product)
     ids = [f["id"] for f in features]

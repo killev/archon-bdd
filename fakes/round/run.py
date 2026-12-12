@@ -591,9 +591,12 @@ T13 = ("A `given` that names content by pointing at the source (\"the content of
        "the parts do not hold that content whole and the `then` gives places or sizes that depend on it.")
 T20 = ("10. Does a rule, or the `how` of one checked by review, rest on work nobody builds: an act carried out on a "
        "running copy or on the deployment, a record of such an act, or a credential a delivery is not given? Name the "
-       "rule and the words. The owner settles it (`fix_by: owner`), unless the owner's log already says who does that work.")
+       "rule and the words. The owner settles it (`fix_by: owner`), unless this log or the product's already says who does "
+       "that work: then the writer traces it (`fix_by: writer`).")
 FIXBY = "`fix_by` is `owner` only for what the owner alone can settle, as above; otherwise `writer`. No findings is a valid result."
-REVIEW_EDITS = [("a state? Name the words the parts do not record.", f"a state? {T13} Name the words the parts do not record."),
+READS = "`docs/requirements/home.owner.md` (absent before the first answer),"
+REVIEW_EDITS = [(READS, f"{READS} the product owner's log `docs/requirements/product.owner.md` (when it exists),"),
+                ("a state? Name the words the parts do not record.", f"a state? {T13} Name the words the parts do not record."),
                 ("do not record. And hold to these:", f"do not record. {T20} And hold to these:"),
                 (FIXBY, FIXBY.replace("as above;", "as above and under question 10;"))]
 why = only_plan_edits(ffilled(rcf["write"]), its[0]["pick"]["prompt"], WRITE_EDITS)
