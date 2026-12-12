@@ -513,7 +513,10 @@ def of_files(test_file, files):
     """Whether a test's file (as the runner reports it: from the tests' own folder, or from the
     repository root) is one of `files` (paths from the repository root, `tests/<file>`)."""
     f = test_file.replace(os.sep, "/")
-    return any(p == f or p == f"tests/{f}" or (p.startswith("tests/") and p.endswith(f"/{f}")) for p in files)
+    if any(p in (f, f"tests/{f}") for p in files):
+        return True
+    # A runner whose test folder is deeper than tests/ reports the path from there.
+    return not os.path.isfile(f"tests/{f}") and any(p.startswith("tests/") and p.endswith(f"/{f}") for p in files)
 
 
 def reference(problems, files=()):
