@@ -490,9 +490,10 @@ import shutil  # noqa: E402
 STAND = os.path.join(ROOT, "standin")
 shutil.copytree(os.path.join(PACK, ".shared"), os.path.join(STAND, ".shared"),
                 ignore=shutil.ignore_patterns("node_modules", "__pycache__"))
-SLOG, SEXIT, SREH = (os.path.join(ROOT, n) for n in ("standin.log", "standin.exit", "rehearse.json"))
+SLOG, SEXIT, SREH, SOUT = (os.path.join(ROOT, n) for n in ("standin.log", "standin.exit", "rehearse.json", "standin.out"))
 open(os.path.join(STAND, ".shared", "gates", "validate.sh"), "w").write(
-    f'#!/usr/bin/env bash\necho "validate.sh $*" >> {SLOG}\necho "== stand-in gates: $*"\nexit "$(cat {SEXIT})"\n')
+    f'#!/usr/bin/env bash\necho "validate.sh $*" >> {SLOG}\necho "== stand-in gates: $*"\n'
+    f'if [ -f {SOUT} ]; then cat {SOUT}; fi\nexit "$(cat {SEXIT})"\n')
 open(os.path.join(STAND, ".shared", "deploy", "snapshot.py"), "w").write(
     f'import sys\nopen({SLOG!r}, "a").write("snapshot.py " + " ".join(sys.argv[1:]) + "\\n")\n'
     f'print(open({SREH!r}).read())\n')
@@ -531,6 +532,21 @@ res, text, calls = standin(0, {"verdict": "stop", "class": "provider", "reason":
 check(res.get("verdict") == "stop" and "401" in res.get("reason", ""), "a script's exit 2 in the rehearsal: stop, with the reason", res)
 res, text, calls = standin(0, {"verdict": "pass", "class": "", "reason": ""})
 check(res.get("verdict") == "pass" and len(calls) == 2, "the gates and the rehearsal passing: pass", (res, calls))
+# rc.23 A2: one gate prints 30,000 characters; the output is cut per gate, so every gate's line and
+# the "== gates" block reach the round's output file (a cut at the end kept the last 12,000 alone).
+GATE_LINES = ["== python3 frozen.py check --allow ops/reset.sh", "== python3 requirements.py", "== python3 tests.py history",
+              "== python3 tests.py final", "== gates", "== all gates pass"]
+loud = "".join(f"history: test {i:05d} has no line in tests/changes.md\n" for i in range(600))
+open(SOUT, "w").write(f"{GATE_LINES[0]}\nfrozen: 12 files as recorded\n{GATE_LINES[1]}\nrequirements: pass\n{GATE_LINES[2]}\n{loud}"
+                      f"{GATE_LINES[3]}\ntests final: pass\n{GATE_LINES[4]}\npass  python3 frozen.py check --allow ops/reset.sh\n"
+                      f"pass  python3 requirements.py\npass  python3 tests.py history\npass  python3 tests.py final\n{GATE_LINES[5]}\n")
+res, text, calls = standin(0, {"verdict": "pass", "class": "", "reason": ""})
+os.remove(SOUT)
+check(len(loud) > 30000 and res.get("verdict") == "pass" and all(line in text.split("\n") for line in GATE_LINES)
+      and "characters of this gate's output left out" in text and "pass  python3 tests.py final" in text
+      and "has no line" in text and len(text) < 12000,
+      "a gate that prints 30,000 characters: every gate's line and the `== gates` block stay in the round's output, "
+      "the long gate keeps its head and its end", (len(text), text[:300]))
 os.remove(os.path.join(repo, "docs/architecture/app.yaml"))
 res, text, calls = standin(0, {"verdict": "stop", "class": "provider", "reason": "never read"})
 check(res.get("verdict") == "pass" and calls == [f"validate.sh all --base {base} --allow ops/reset.sh"],

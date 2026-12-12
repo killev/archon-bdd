@@ -14,7 +14,9 @@ history read from the ship's own base holds no one else's commit as this sprint'
   rehearsal (author_check.py, plan R5, rc.17 L1): the pack runs the product's own deploy scripts
   on the round's files and checks the deployment; the rehearsal needs --repo and --pr. Its reason
   (the end of what a script printed, up to 12000 characters) goes whole into --out, after the
-  gates' output.
+  gates' output, which author_check.py cuts per gate (a long gate keeps its head and its end;
+  every gate's line and the "== gates" block stay). Without a deploy target the output is
+  written whole.
 
 Writes everything the validation printed to --out (the reviewer and the next writer read it) and
 prints one JSON document {verdict: pass|repair|stop, head, reason, output}: `repair` when the

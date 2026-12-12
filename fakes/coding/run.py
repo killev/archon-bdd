@@ -608,7 +608,7 @@ g(d, "checkout", "-q", "sprint")
 
 # 8. rc.23: validate.sh's tests mode, as the tests writer and the pack run it. The lint command of
 #    code.yaml runs after the static check (A1): a test file the linter refuses fails the mode on
-#    the lint line, though the static check passes.
+#    the lint line, though the static check passes. The output ends with one line per gate (A2).
 LP = copy_pack(f"{FAKE_ROOT}/pack-tests-mode")  # the forms' own gates stood in: their form is not this case
 write(f"{LP}/.shared/gates/requirements.py", 'print("requirements: stand-in, pass")\n')
 write(f"{LP}/.shared/gates/architecture.py", 'print("architecture: stand-in, pass")\n')
@@ -643,6 +643,15 @@ if (r.rc == 1 and "lint: BADLINT found" in said and "tests static: pass" in said
        "(which passes) and before the reference and the red checks")
 else:
     fail(f"validate.sh tests with a lint fault: rc {r.rc}: {r.out}")
+# A2: the output ends with one line per gate, then the last line as before.
+block = said[said.index("== gates") + 1:-1] if "== gates" in said else []
+want = ["pass  python3 requirements.py", "pass  python3 architecture.py --form-only", "pass  python3 tests.py static",
+        'FAIL  python3 run.py --cmd-json ["bash", "ops/lint.sh"]', "pass  python3 tests.py reference", "pass  python3 tests.py red"]
+if block == want and said[-1] == "== a gate fails" and LP not in "\n".join(block):
+    ok("validate.sh: the `== gates` block names each gate once, in order, `FAIL` on the failing one, without the pack's path; "
+       "the last line is unchanged")
+else:
+    fail(f"the gates block: {block} | last {said[-1:]}")
 write(f"{d}/tests/home.spec.js", SPEC_LINES.replace("step 0", T1))
 g(d, "commit", "-qam", "tests: round 2, lint clean")
 r = vtests(d)

@@ -148,7 +148,7 @@ A change of the requirements after the code started has a line `requirements: <w
   a server error (5xx), an action that found nothing (a click or a fill on what is not there:
   assert first that it is there, `await expect(...)`) or its own code, and not when the app is
   not well before or after the tests (a service down, restarted or replaced, `ready` not
-  answering).
+  answering). The output ends with one line per gate, `pass` or `FAIL`.
 - `bash <pack>/.shared/gates/test.sh [args]` runs the tests against the app now, for a writer to
   see them run.
 - Once the code passes the tests, the mutation step (`<pack>/.shared/docs/mutation.md`) puts

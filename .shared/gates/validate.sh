@@ -55,7 +55,10 @@
 # workflows' own gates always name the kind the sprint was claimed as.
 # Each mode takes `--base <ref>`, the base the sprint was pinned to (else $BASE, else the merge
 # base with origin/main or main).
-# Runs every step, printing each with "== "; exits 1 when any fails.
+# Runs every step, printing each with "== "; then "== gates" and one line per gate, `pass` or
+# `FAIL` and the gate as its "== " line named it (without the pack's path), so a cut that keeps
+# the end keeps every gate's result; then "== all gates pass" or "== a gate fails", last. Exits 1
+# when any fails.
 # Needs python3 with PyYAML and alint; the tests install themselves (tests/run.sh); the launch
 # check needs Docker.
 set -uo pipefail
@@ -75,7 +78,7 @@ while [ $# -gt 0 ]; do
     lint|requirements|tests|all|foundation)
       [ -z "$mode_given" ] || { echo "validate.sh: one mode only"; exit 2; }
       mode="$1"; mode_given=1; shift ;;
-    *) sed -n '2,60p' "$G/validate.sh"; exit 2 ;;
+    *) sed -n '2,63p' "$G/validate.sh"; exit 2 ;;
   esac
 done
 if [ -z "$mode_given" ]; then
@@ -88,7 +91,10 @@ if [ "${#allow[@]}" -gt 0 ] && [ "$mode" != foundation ] && [ "$mode" != all ]; 
   echo "validate.sh: --allow is for the foundation and the full validation only"; exit 2
 fi
 fail=0
-run() { echo "== $*"; "$@" || fail=1; }
+gates=()
+# A gate's result, kept for the block at the end: pass|FAIL and its name, without the pack's path.
+gate() { gates+=("$1  ${2//"$G/"/}"); [ "$1" = pass ] || fail=1; }
+run() { echo "== $*"; if "$@"; then gate pass "$*"; else gate FAIL "$*"; fi; }
 # A value of the lint block of docs/architecture/code.yaml (command, install) as JSON (a string
 # or a list of words, as written), or nothing; read by the pack's own script (no `python3 -c` in
 # the checkout, which would import the checkout's own modules first).
@@ -99,7 +105,7 @@ linter() {
   # Product commands: through run.py (no shell reads them; a short environment).
   if [ -n "$install" ]; then run python3 "$G/run.py" --cmd-json "$install"; fi
   if [ -n "$command" ]; then run python3 "$G/run.py" --cmd-json "$command"
-  else echo "== lint: docs/architecture/code.yaml names no lint.command"; fail=1; fi
+  else echo "== lint: docs/architecture/code.yaml names no lint.command"; gate FAIL "lint: code.yaml names no lint.command"; fi
 }
 # The launch check in a coding sprint: when the base has a version 2 foundation.
 launch_if_base_v2() {
@@ -107,7 +113,7 @@ launch_if_base_v2() {
   if v2="$(python3 "$G/foundation_history.py" base-v2)"; then
     if [ "$v2" = yes ]; then run python3 "$G/launch.py" local --no-placeholder
     else echo "== launch: the base has no version 2 foundation; no launch check"; fi
-  else echo "== launch: the base cannot be read: $v2"; fail=1; fi
+  else echo "== launch: the base cannot be read: $v2"; gate FAIL "launch: the base cannot be read"; fi
 }
 case "$mode" in
   lint) linter ;;
@@ -133,5 +139,7 @@ case "$mode" in
        run python3 "$G/launch.py" local
        run python3 "$G/launch.py" deploy-words ;;
 esac
+echo "== gates"
+for line in ${gates[@]+"${gates[@]}"}; do echo "$line"; done
 [ "$fail" = 0 ] && echo "== all gates pass" || echo "== a gate fails"
 exit "$fail"
