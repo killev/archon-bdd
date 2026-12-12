@@ -11,10 +11,11 @@ gates and judged by no one again.
       JSON {decisions, rules, review, operator}: the decision ids of docs/architecture/*.yaml and
       the rule ids (`<feature>/<id>`) of docs/requirements/<feature>.yaml that differ from <ref>
       (default HEAD), and of those, the ones held by review and by a person after deployment.
-  order.py unsealed
+  order.py unsealed [--base <ref>]
       JSON list: the entries of docs/architecture/interview/unseal.yaml this sprint added (checked:
       each path is a sealed file, each names a decision this sprint added or changed, each says
-      why). Exits 1, printing the problems, when one is wrong.
+      why), and no file the base's record seals (`frozen.py held --at <ref>`) changed or deleted
+      by this run. Exits 1, printing the problems, when one is wrong.
   order.py write --sprint <n> --product <n> --kind foundation|coding [--feature <id>]...
                  --out <file> [--base <ref>] [--revision <n>] [--previous <file>]
       Writes the order to <file> (YAML) and prints {files, review, operator, revision} as JSON.
@@ -22,12 +23,14 @@ gates and judged by no one again.
       sprint again). When it is this sprint's, the new order keeps its revision if nothing else
       differs (a resumed publish writes the same), else takes the revision after it.
       Refused (exit 1, nothing written) when the run deleted a file of the base, left a file that
-      is no regular file, or the kind and the features do not agree.
+      is no regular file, changed a file the base's record seals, or the kind and the features do
+      not agree.
 
   order.py take --sprint <n> --product <n> --kind foundation|coding [--feature <id>]...
       A ship's first step, after the ticket is unpacked: docs/order.yaml is this sprint's own
       (sprint, product, kind, features, done), every hashed file is the one the order hashed,
-      every `unseal` entry names a sealed file, and the base rule holds (the default branch may
+      every `unseal` entry names a sealed file, no hashed entry is a file the base's record
+      seals, and the base rule holds (the default branch may
       have moved since the order's base, but not under a file of the order). Prints JSON
       {base, head, revision, unseal, files}; exits 1 naming every problem.
   order.py unseals
@@ -37,7 +40,9 @@ A sealed file (the lifecycle scripts, the Compose file, the deploy files, the li
 `frozen.py unsealed`) that this sprint's data or one of its decisions needs changed is named in
 docs/architecture/interview/unseal.yaml by the architecture interview, with the decision that
 needs it; the order lists it under `files` as `{path, unseal: <decision id>}`, with no hash: the
-ship lets that one file change.
+ship lets that one file change. A file the base's record holds stays sealed when the architecture
+no longer names it (`frozen.py held`): the interview changes none, the order carries none hashed,
+and the delivery changes or removes it through such an entry.
 
 Usage: run from the repository root.
 """
@@ -151,8 +156,9 @@ def changed_ids(base):
     return {"decisions": decisions, "rules": rules, "review": review, "operator": operator}
 
 
-def sealed():
-    r = subprocess.run([sys.executable, "-B", os.path.join(GATES, "frozen.py"), "unsealed"],
+def _frozen(*args):
+    """A JSON list frozen.py prints, as a set (empty when it fails)."""
+    r = subprocess.run([sys.executable, "-B", os.path.join(GATES, "frozen.py"), *args],
                        capture_output=True, text=True)
     try:
         return set(json.loads(r.stdout)) if r.returncode == 0 else set()
@@ -160,18 +166,42 @@ def sealed():
         return set()
 
 
+def held(base):
+    """The sealed files the base's record holds (frozen.py held --at <base>)."""
+    return _frozen("held", "--at", base) if base else set()
+
+
+def sealed(base=None):
+    """The sealed files: the tree's unsealed set (what app.yaml and code.yaml name), and what the
+    base's record holds, so a file the architecture no longer names can still be unsealed."""
+    return _frozen("unsealed") | held(base)
+
+
+def touched_sealed(base):
+    """Text 21, once for each file the base's record seals that this run changed or deleted."""
+    hold = held(base)
+    if not hold:
+        return []
+    paths, _, deleted = changed_files()
+    return [f"{p} is sealed (the base's docs/pack/frozen.json holds it) and was changed here: an interview changes "
+            "no sealed file. Put it back; when a decision of this sprint needs it changed, name it in "
+            "docs/architecture/interview/unseal.yaml, and the delivery changes it."
+            for p in sorted(hold & {*paths, *deleted})]
+
+
 def unsealed(base):
     """This sprint's entries of unseal.yaml, and the problems with them."""
+    touched = touched_sealed(base)
     doc = now(UNSEAL) if os.path.isfile(UNSEAL) else None
     if doc is None:
-        return [], []
+        return [], touched
     if not isinstance(doc, list):
-        return [], [f"{UNSEAL}: a list of {{path, decision, why}}"]
+        return [], [f"{UNSEAL}: a list of {{path, decision, why}}", *touched]
     before = at_base(base, UNSEAL) or []
     new = [e for e in doc if e not in before]
     ids = set(changed_ids(base)["decisions"])
-    seal = sealed()
-    problems = []
+    seal = sealed(base)
+    problems = list(touched)
     for e in new:
         if not isinstance(e, dict) or not all(isinstance(e.get(k), str) and e[k].strip() for k in ("path", "decision", "why")):
             problems.append(f"{UNSEAL}: {e!r}: each entry has path, decision and why")
@@ -220,6 +250,9 @@ def write(argv):
     base_ref = opts.get("--base") or "HEAD"
     base = git("rev-parse", base_ref).strip()
     paths, odd, deleted = changed_files()
+    touched = touched_sealed(base)
+    if touched:
+        return fail("order.py write: refused, nothing written:\n" + "\n".join(touched))
     if deleted:
         return fail(f"order.py write: the run deleted {', '.join(deleted)}, which the base has; an order carries files, not removals")
     if odd:
@@ -306,7 +339,8 @@ def take(argv):
     if len(base) != 40 or subprocess.run(["git", "cat-file", "-e", f"{base}^{{commit}}"], capture_output=True).returncode != 0:
         problems.append(f"`base` {base!r} is no commit of this repository")
         base = ""
-    seal = sealed()
+    seal = sealed(base)
+    hold = held(base)
     paths = []
     for entry in doc["files"]:
         path = entry.get("path") if isinstance(entry, dict) else None
@@ -319,6 +353,9 @@ def take(argv):
                 problems.append(f"{path}: the order lists it and the ticket did not carry it")
             elif sha256(path) != entry["sha256"]:
                 problems.append(f"{path}: not the file the order hashed (the ticket carries another)")
+            if path in hold:
+                problems.append(f"{path}: sealed (the base's docs/pack/frozen.json holds it), and the order carries it "
+                                "hashed: only an `unseal` entry lets a sprint change a sealed file, in its delivery")
         elif "unseal" in entry:
             if not isinstance(entry["unseal"], str) or not entry["unseal"].strip():
                 problems.append(f"{path}: an `unseal` entry names the decision that needs it")

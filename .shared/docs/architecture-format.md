@@ -231,6 +231,8 @@ reference:                       # optional, as in version 1
   names each such file, once, in `docs/architecture/interview/unseal.yaml`, with the decision
   that needs it:
   `- {path: ops/reset.sh, decision: A57, why: "the history table is emptied with the counts"}`.
+  The interview itself changes none of these files, and a file once sealed stays sealed when the
+  architecture no longer names it: the delivery changes or removes it, through that entry.
   Only a sealed file (`frozen.py unsealed`) and a decision this sprint adds or changes may be
   named (`order.py unsealed` checks it). The sprint's order lists the file under `files` as
   `{path, unseal: <decision id>}`: the ship lets that one file change, and nobody is asked.

@@ -7,7 +7,11 @@ docs/architecture/app.yaml (version 2) names (its Compose file, the script each 
 command and each deploy command runs, every file those scripts source, its `helpers`, the deploy
 section's `files`), and, when they are there, .alint.yml, docs/pack/foundation.json and
 docs/pack/deploy.json (an older product's record, written by the pack before rc.20 and read by
-nobody since; once recorded, a later absence is a change). The tests are not in it: the code may correct a
+nobody since; once recorded, a later absence is a change). A sealed file stays sealed: every path
+the record on disk holds outside the two trees, .alint.yml and docs/pack/ (`held`) stays in the
+set while its file is there, also once app.yaml or code.yaml no longer names it; a file of it that
+is gone is `removed`, refused unless allowed (an `unseal` entry), and leaves the record at the
+next `record`. The tests are not in it: the code may correct a
 wrong test, and `tests.py history` holds every change to tests/ after the code started to a
 reason in tests/changes.md (<pack>/.shared/docs/tests-format.md); a change to a frozen file after
 the code started needs its `requirements:` line there too.
@@ -35,6 +39,9 @@ committed at HEAD (validate.sh foundation: the author's own uncommitted record c
                                          record, the deploy files before the seal); a path
                                          ending in / allows everything below it
   frozen.py paths                        the named files (JSON list), for the history's order
+  frozen.py held [--at <commit>]         the sealed paths the record holds (JSON list): of the
+                                         record on disk, or of the one committed at <commit>
+                                         (none when it holds no record)
   frozen.py unsealed                     the unsealed set (JSON list)
   frozen.py deploy-files                 app.yaml's deploy.files (JSON list)
   frozen.py lint-value command|install|config   a value of code.yaml's lint block, as JSON
@@ -180,9 +187,45 @@ def allowed(path, allow):
     return path in allow or any(a.endswith("/") and path.startswith(a) for a in allow)
 
 
+def held(record):
+    """The paths a record ({path: sha256}) holds outside the two trees, .alint.yml (the
+    architecture's own) and docs/pack/ (the pack's records): the sealed files it recorded. Only a
+    path inside the repository (relative, no '..') counts."""
+    out = []
+    for p in record if isinstance(record, dict) else ():
+        if not isinstance(p, str) or not p.strip() or os.path.isabs(p) or ".." in p.split("/"):
+            continue
+        c = clean(p)
+        if c == ".alint.yml" or c.startswith(f"{PACK}/") or any(c.startswith(f"{t}/") for t in TREES):
+            continue
+        out.append(c)
+    return sorted(set(out))
+
+
+def recorded(at=None):
+    """The record on disk, or the one committed at `at`: {path: sha256}; {} when there is none or
+    it is no JSON object."""
+    try:
+        if at is None:
+            if not os.path.isfile(RECORD) or os.path.islink(RECORD):
+                return {}
+            doc = json.load(open(RECORD))
+        else:
+            import subprocess
+            p = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "show", f"{at}:{RECORD}"],
+                               capture_output=True, timeout=60)
+            if p.returncode:
+                return {}
+            doc = json.loads(p.stdout)
+    except (OSError, ValueError):
+        return {}
+    return doc if isinstance(doc, dict) else {}
+
+
 def frozen_set(allow=(), skip=()):
     """({path: sha256} of every file of the frozen set as it is on disk now, problems). A path in
-    `skip` (the unsealed set, for `record --unsealed`) is left out, whether it is there or not."""
+    `skip` (the unsealed set, for `record --unsealed`) is left out, whether it is there or not. A
+    sealed path the record on disk holds is in the set while its file is there (`held`)."""
     problems, paths = [], set()
     for top in TREES:
         if os.path.islink(top):
@@ -201,6 +244,7 @@ def frozen_set(allow=(), skip=()):
         elif not allowed(p, allow) and p not in skip:
             problems.append(f"missing {p}: the frozen set names it")
     paths.update(p for p in there if os.path.lexists(p))
+    paths.update(p for p in held(recorded()) if os.path.lexists(p))
     out = {}
     for p in sorted(clean(x) for x in paths):
         if p in skip:
@@ -273,6 +317,11 @@ def main():
             return 0
         if args == ["unsealed"]:
             print(json.dumps(unsealed()))
+            return 0
+        if args[:1] == ["held"]:
+            if not (len(args) == 1 or (len(args) == 3 and args[1] == "--at" and args[2] and not args[2].startswith("-"))):
+                raise ValueError
+            print(json.dumps(held(recorded(args[2] if len(args) == 3 else None))))
             return 0
         if args == ["deploy-files"]:
             print(json.dumps(deploy_paths()))

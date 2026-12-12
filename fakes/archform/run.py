@@ -1,7 +1,7 @@
 """The form of docs/architecture/app.yaml (versions 1 and 2, the deploy target), the frozen set's named
 files, the history's order and the foundation's history, and tests.yaml's `state` (rc.19; with
-S18-1's tests.yaml replayed), and the lint configuration sealed with the foundation and refused in
-the interview (rc.22): model-free, inside the wall."""
+S18-1's tests.yaml replayed), the lint configuration sealed with the foundation and refused in
+the interview (rc.22), and a sealed file that stays sealed (rc.23 D1): model-free, inside the wall."""
 import json
 import os
 import re
@@ -10,6 +10,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.environ["FAKES"], "lib"))
 from fake import *  # noqa: E402,F403
+import yaml  # noqa: E402
 
 os.environ["GIT_CONFIG_GLOBAL"] = f"{FAKE_ROOT}/gitconfig"
 write(os.environ["GIT_CONFIG_GLOBAL"], "[user]\n\tname = fake\n\temail = fake@example.invalid\n[init]\n\tdefaultBranch = main\n")
@@ -400,6 +401,91 @@ if "PLANTED" not in r.out:
 else:
     fail(f"planted yaml: {r.out.rstrip()}")
 os.remove(f"{d}/yaml.py")
+
+
+# 4b. rc.23 D1: a sealed file stays sealed (the two traces of rc.21's check, as cases).
+s1 = f"{FAKE_ROOT}/sealed"
+for sub in ("docs/architecture", "docs/requirements", "ops"):
+    os.makedirs(f"{s1}/{sub}", exist_ok=True)
+write(f"{s1}/docs/architecture/app.yaml", V2 + "\n")
+write(f"{s1}/docs/architecture/code.yaml", "lint:\n  config: [.lintrc]\n  command: [bash, ops/lint.sh]\n")
+write(f"{s1}/docs/architecture/system.yaml", "area: system\ndecisions:\n  - {id: A1, decision: one service}\n")
+write(f"{s1}/.lintrc", "rules\n")
+write(f"{s1}/.alint.yml", "version: 1\n")
+write(f"{s1}/Dockerfile", "FROM scratch\n")
+write(f"{s1}/compose.yaml", "{}\n")
+for c in ("build", "start", "stop", "reset", "dirty", "fingerprint"):
+    write(f"{s1}/ops/{c}.sh", "#!/usr/bin/env bash\ntrue\n")
+must(["git", "init", "-q"], cwd=s1)
+
+
+def sealed_run(*args):
+    r = run(["python3", *args], cwd=s1, merge=True)
+    r.out = r.out.rstrip("\n")
+    return r
+
+
+def sealed_commit(message):
+    must(["git", "add", "-A"], cwd=s1)
+    must(["git", "commit", "-qm", message], cwd=s1)
+
+
+r = sealed_run(f"{G}/frozen.py", "record")
+sealed_commit("the foundation, sealed")
+held = sealed_run(f"{G}/frozen.py", "held", "--at", "HEAD").out
+check(held == json.dumps(sorted("compose.yaml Dockerfile .lintrc ops/build.sh ops/dirty.sh ops/fingerprint.sh ops/reset.sh "
+                                "ops/start.sh ops/stop.sh".split())),
+      "frozen.py held --at HEAD: the sealed files the commit's record holds (not the trees, not .alint.yml, not docs/pack/)", held)
+# Trace 1: a feature sprint's requirements run changes two sealed files.
+write(f"{s1}/ops/reset.sh", "#!/usr/bin/env bash\necho changed\n")
+write(f"{s1}/.lintrc", "rules, changed\n")
+write(f"{s1}/docs/requirements/counter.yaml", "feature: counter\nrules: []\n")
+TEXT21 = ("is sealed (the base's docs/pack/frozen.json holds it) and was changed here: an interview changes no sealed file. "
+          "Put it back; when a decision of this sprint needs it changed, name it in docs/architecture/interview/unseal.yaml, "
+          "and the delivery changes it.")
+r = sealed_run(f"{G}/order.py", "unsealed")
+check(r.rc == 1 and f"ops/reset.sh {TEXT21}" in r.out and f".lintrc {TEXT21}" in r.out,
+      "order.py unsealed: two sealed files changed with no unseal.yaml are refused, each named (text 21)", r.out)
+WRITE = [f"{G}/order.py", "write", "--sprint", "2", "--product", "1", "--kind", "coding", "--feature", "counter",
+         "--out", f"{FAKE_ROOT}/sealed-order.yaml"]
+r = sealed_run(*WRITE)
+check(r.rc == 1 and "ops/reset.sh is sealed" in r.out and ".lintrc is sealed" in r.out
+      and not os.path.exists(f"{FAKE_ROOT}/sealed-order.yaml"),
+      "order.py write: the same run is refused, nothing written, both named", r.out)
+write(f"{s1}/docs/architecture/system.yaml",
+      "area: system\ndecisions:\n  - {id: A1, decision: one service}\n  - {id: A2, decision: the reset empties history}\n")
+os.makedirs(f"{s1}/docs/architecture/interview", exist_ok=True)
+write(f"{s1}/docs/architecture/interview/unseal.yaml", "- {path: ops/reset.sh, decision: A2, why: the history is emptied}\n")
+must(["git", "checkout", "-q", "--", ".lintrc"], cwd=s1)
+r = sealed_run(f"{G}/order.py", "unsealed")
+check(r.rc == 1 and f"ops/reset.sh {TEXT21}" in r.out and ".lintrc" not in r.out,
+      "order.py unsealed: an unseal.yaml entry does not let the interview change the file itself (the delivery does)", r.out)
+must(["git", "checkout", "-q", "--", "ops/reset.sh"], cwd=s1)
+r = sealed_run(f"{G}/order.py", "unsealed")
+r2 = sealed_run(*WRITE)
+order_doc = yaml.safe_load(read(f"{FAKE_ROOT}/sealed-order.yaml", "{}")) or {}
+check(r.rc == 0 and '"ops/reset.sh"' in r.out and r2.rc == 0
+      and {"path": "ops/reset.sh", "unseal": "A2"} in (order_doc.get("files") or []),
+      "with the file put back, the entry passes and the order lists it as unsealed", f"{r.out} | {r2.out}")
+must(["git", "reset", "-q", "--hard"], cwd=s1)
+must(["git", "clean", "-qfd"], cwd=s1)
+# Trace 2: a path dropped from app.yaml stays sealed while its file is there.
+write(f"{s1}/docs/architecture/app.yaml", re.sub(r"\n  dirty: \[bash, ops/dirty.sh\]", "", V2) + "\n")
+r = sealed_run(f"{G}/frozen.py", "record")
+rec = jload(f"{s1}/docs/pack/frozen.json")
+check(r.rc == 0 and "ops/dirty.sh" in rec, "frozen.py record: a sealed file app.yaml no longer names stays in the record", r.out)
+sealed_commit("app.yaml drops dirty")
+write(f"{s1}/ops/dirty.sh", "#!/usr/bin/env bash\necho changed\n")
+r = sealed_run(f"{G}/frozen.py", "check")
+check(r.rc == 1 and "changed ops/dirty.sh" in r.out.split("\n"), "frozen.py check: the dropped file, changed, is a change", r.out)
+os.remove(f"{s1}/ops/dirty.sh")
+r = sealed_run(f"{G}/frozen.py", "check")
+check(r.rc == 1 and "removed ops/dirty.sh" in r.out.split("\n"), "frozen.py check: the dropped file, deleted, is `removed`", r.out)
+r = sealed_run(f"{G}/frozen.py", "check", "--allow", "ops/dirty.sh")
+r2 = sealed_run(f"{G}/frozen.py", "record")
+check(r.rc == 0 and "removed ops/dirty.sh (allowed)" in r.out and r2.rc == 0
+      and "ops/dirty.sh" not in jload(f"{s1}/docs/pack/frozen.json"),
+      "frozen.py check --allow: its removal passes (an unseal entry), and the next record no longer holds it", f"{r.out} | {r2.out}")
 
 
 # 5. The foundation's history.

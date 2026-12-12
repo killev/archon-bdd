@@ -5,8 +5,9 @@ Archon's dry run of both graphs on a copy of the pack whose agent nodes are bash
 What must hold:
 - taking the order (.shared/gates/order.py take): a whole order of this sprint is taken; another
   sprint's, another kind's, a file not as hashed or not carried, a base not in the history, a
-  base under which the default branch changed an order file, or an `unseal` naming no sealed file
-  is refused; the default branch moving elsewhere is accepted (the base rule);
+  base under which the default branch changed an order file, an `unseal` naming no sealed file,
+  or a hashed file the base's record seals (rc.23 D1) is refused; an `unseal` of a file only the
+  base's record holds is taken; the default branch moving elsewhere is accepted (the base rule);
 - the ships have no provision step (rc.20: the product's own provision runs in the rounds'
   rehearsal and the snapshot);
 - bdd-tests' round: a finding on an example is asked at once, a finding on a test from the third
@@ -189,6 +190,38 @@ check(rc == 0 and json.loads(out) == ["ops/reset.sh"], "`order.py unseals` lists
 order(files=[{"path": p, "sha256": sha(repo, p)} for p in FILES] + [{"path": ".lintrc", "unseal": "A3"}])
 rc, out, err = py(repo, TAKE, *ARGS)
 check(rc == 0 and json.loads(out)["unseal"] == [".lintrc"], "an `unseal` entry naming a lint configuration file (sealed with the foundation since rc.22) is taken", (rc, out, err))
+# rc.23 D1: a file the base's record seals stays sealed, also once app.yaml no longer names it.
+held_repo = os.path.join(ROOT, "repo-held")
+os.makedirs(held_repo)
+git(held_repo, "init", "-q")
+write(held_repo, "docs/architecture/app.yaml", "version: 2\napp:\n  reset: [bash, ops/reset.sh]\n")
+write(held_repo, "ops/reset.sh", "#!/bin/bash\necho reset\n")
+write(held_repo, "ops/old.sh", "#!/bin/bash\necho old\n")  # named by an earlier app.yaml, sealed then
+write(held_repo, "docs/pack/frozen.json", json.dumps({p: sha(held_repo, p) for p in
+                                                      ("docs/architecture/app.yaml", "ops/reset.sh", "ops/old.sh")}) + "\n")
+git(held_repo, "add", "-A")
+git(held_repo, "commit", "-qm", "base, sealed")
+held_base = git(held_repo, "rev-parse", "HEAD")
+write(held_repo, "docs/requirements/counter.yaml", "feature: counter\nrules: []\n")
+
+
+def held_order(extra):
+    o = {"order": 1, "revision": 1, "sprint": 6, "product": 1, "kind": "coding", "features": ["counter"], "base": held_base,
+         "files": [{"path": "docs/requirements/counter.yaml", "sha256": sha(held_repo, "docs/requirements/counter.yaml")}, *extra],
+         "done": "all", "review": [], "operator": []}
+    write(held_repo, "docs/order.yaml", yaml.safe_dump(o, sort_keys=False))
+
+
+write(held_repo, "ops/old.sh", "#!/bin/bash\necho changed\n")
+held_order([{"path": "ops/old.sh", "sha256": sha(held_repo, "ops/old.sh")}])
+rc, out, err = py(held_repo, TAKE, *ARGS)
+check(rc == 1 and "ops/old.sh: sealed (the base's docs/pack/frozen.json holds it)" in err,
+      "a hashed entry for a file the base's record seals (no longer named by app.yaml) is refused", (rc, err))
+git(held_repo, "checkout", "-q", "--", "ops/old.sh")
+held_order([{"path": "ops/old.sh", "unseal": "A3"}])
+rc, out, err = py(held_repo, TAKE, *ARGS)
+check(rc == 0 and json.loads(out)["unseal"] == ["ops/old.sh"],
+      "an `unseal` entry for a file only the base's record holds is taken", (rc, out, err))
 # The base rule: the default branch moved after the order was gathered; the ticket's files are
 # written over its tip.
 def tip(path, text, msg):
