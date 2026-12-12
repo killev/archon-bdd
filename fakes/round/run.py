@@ -461,7 +461,12 @@ check("Q5: by hand" not in iv.file(LOG) and iv.file(LOG) == read(f"{iv.art}/owne
       "rc.22's record: a log changed by someone else than the workflow is put back before the answer is added")
 iv.prev_ask = compact({"text": "  "})
 it = iv.iterate(in_repo(good), clean)
-check(it.get("stop", ("",))[0] == "pick" and "an empty answer" in it["stop"][1], "E6b: an empty answer stops at pick")
+check(it.get("stop", ("",))[0] == "pick" and "the answer given to the wait is empty" in it["stop"][1] and "--supersedes" in it["stop"][1],
+      "E6b: an empty answer stops at pick, saying a fresh run is the way on")
+iv.prev_ask = "just words"
+it = iv.iterate(in_repo(good), clean)
+check(it.get("stop", ("",))[0] == "pick" and "the wait's answer is not as Archon gives it: just words" in it["stop"][1],
+      "F3: an answer not in Archon's form is told apart from an empty one")
 
 shutil.copy(f"{P}/bdd-round/texts/architecture.write.md", f"{FAKE_ROOT}/write.md")
 with open(f"{P}/bdd-round/texts/architecture.write.md", "a") as f:

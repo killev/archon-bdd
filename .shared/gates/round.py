@@ -327,14 +327,19 @@ def pick():
         protected = {p for p, _ in pl["protected"]}
         stray = [p for p in differs(base) if not match(p, own()) and p not in protected]
         if stray:
-            stop("pick", f"the checkout differs from what the pack recorded at {', '.join(stray)}: put "
-                         "these paths back as the pack left them, then resume (the pack's fault before the "
-                         "writer, or a path the last turn stopped on, still there)")
+            stop("pick", f"the checkout differs from what the pack recorded at {', '.join(stray)}, outside this "
+                         "place's own files. Put each back, then resume: a file git tracks with \"git checkout -- "
+                         "<path>\", a file it does not track by removing it. Either the last turn stopped on the "
+                         "path and it is still there, or the checkout was changed between two turns.")
 
     key, logged = "", False
     if prev.strip():
+        if not (isinstance(ask, dict) and isinstance(ask.get("text"), str)):
+            stop("pick", f"the wait's answer is not as Archon gives it: {prev[:200]}")
         if not answer.strip():
-            stop("pick", "an empty answer: nothing to record or apply")
+            stop("pick", "the answer given to the wait is empty: nothing to record or apply. A resume reads the "
+                         "same answer, so this run cannot go on: start a fresh run with --supersedes; the "
+                         "interview continues from what the ticket holds.")
         key = hashlib.sha1(f"{run_id()}\n{c['answers']}\n{c['questions']}\n{answer}".encode()).hexdigest()[:12]
         record_answer(pl, key, c["questions"], answer)
         logged = True
@@ -392,7 +397,8 @@ def after():
     outside = [p for p in changed if not match(p, own()) and p not in left]
     if outside:
         stop("after", f"the {turn['kind']} writer changed paths outside its write-set: {', '.join(outside)}; nothing "
-                      "of the turn is recorded. Put them back as they were (git), then resume")
+                      "of the turn is recorded. Put each back as it was when the turn began (a file git tracks: "
+                      "\"git checkout -- <path>\"; a new file: remove it), then resume: the turn is written again.")
     note = f"the reply filled fields this turn does not use, left out: {', '.join(extra)}" if extra else ""
     print(json.dumps({"ok": True, "changed": changed, "put_back": back, "note": note}, ensure_ascii=False))
 
