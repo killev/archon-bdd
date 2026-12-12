@@ -1,0 +1,322 @@
+name: bdd-round
+description: |
+  The round, one shared block: one iteration of a place's loop is one writer turn. `pick` chooses
+  the turn from state (the answer logs, git, the run's artifacts) and renders its whole prompt from
+  bdd-round/texts/; one writer node runs it; `after` holds the turn to its write-set; `gate` runs
+  the place's gate table; `save` and `commit` record the turn; the place's reviewer reads it;
+  `decide` says what comes next; and the person is asked last, when there is a question. Every
+  step is a command of .shared/gates/round.py, which keeps the round's state in
+  $ARTIFACTS_DIR/round/<place>/.
+
+  NOT for: running by hand. Each place includes it as the only node of its loop_group, whose
+  until_bash reads `$round.output.done`.
+
+inputs:
+  place:
+    required: true
+    description: "The place: `architecture` (the places switched so far)."
+  own:
+    required: true
+    description: "The author turn's write-set: paths and globs, space-separated (a folder ends with `/`)."
+  gate:
+    required: true
+    description: "The author turn's gate table (round.py's TABLES)."
+  review:
+    required: true
+    description: "The reviewer of an author turn: `checker`, `source` or `tests`."
+  policy:
+    required: true
+    description: "What a turn's result decides (round.py's POLICIES): `interview`."
+  whom:
+    default: owner
+    description: "Who is asked: `owner` or `architect`."
+  kind:
+    default: ""
+    description: "The sprint's kind: `foundation` or `coding`."
+  subject:
+    default: ""
+    description: "What this sprint decides, as the place's subject node wrote it."
+  context:
+    default: ""
+    description: "The features, as context."
+  number:
+    default: ""
+    description: "The sprint issue's number, for saving into it as the round goes."
+
+returns: decide
+
+nodes:
+  # The turn, from state: the last answer recorded word for word in its log, once by its key; the
+  # checkout as the pack left it; the turn's kind and numbers; its whole prompt rendered.
+  - id: pick
+    bash: |
+      exec 3>&1 1>&2
+      set -euo pipefail
+      answer=$LOOP_PREV.ask.output
+      last=$LOOP_PREV.decide.output
+      export PREV_ASK="$answer" PREV_DECIDE="$last"
+      python3 -B "$PACK_DIR/.shared/gates/round.py" pick >&3
+    output_format:
+      type: object
+      properties:
+        kind: { type: string, enum: [author, amend, tests, none] }
+        writer: { type: string, enum: [write, apply, none] }
+        n: { type: integer }
+        k: { type: integer }
+        key: { type: string }
+        logged: { type: boolean }
+        logs: { type: string }
+        prompt: { type: string }
+      required: [kind, writer, n, k, key, logged, logs, prompt]
+
+  # The answer's log into the ticket at once, beside the writer's turn: a run cancelled while the
+  # writer works keeps the answer.
+  - id: save_answer
+    depends_on: [pick]
+    when: "$pick.output.logged == 'true'"
+    script: round-save
+    runtime: bun
+    with:
+      mode: checkpoint
+      paths: "$pick.output.logs"
+      number: $INPUTS.number
+
+  # The writers. One reply form for every turn: each text names the fields its task uses and
+  # asks for the others empty. `write` has context7; `apply` (an answer applied, the source's
+  # correction) has none (rc.20).
+  - id: write
+    depends_on: [pick]
+    when: "$pick.output.writer == 'write'"
+    model: ['@bdd-writer', large]
+    mcp: { path: /etc/bdd/mcp/context7.json, optional: true }
+    output_format: &reply
+      type: object
+      required: [replies, unchecked, blocked, upward, rewritten, unmarked, questions, ask, summary]
+      properties:
+        replies:
+          type: array
+          items:
+            type: object
+            required: [id, done, why]
+            properties:
+              id: { type: string }
+              done: { type: string, enum: [fixed, declined] }
+              why: { type: string }
+        unchecked:
+          type: array
+          items:
+            type: object
+            required: [example_id, why]
+            properties:
+              example_id: { type: string }
+              why: { type: string }
+        blocked:
+          type: array
+          items:
+            type: object
+            required: [ids, why]
+            properties:
+              ids: { type: array, items: { type: string } }
+              why: { type: string }
+        upward:
+          type: array
+          items:
+            type: object
+            required: [what, quote]
+            properties:
+              what: { type: string }
+              quote: { type: string }
+        rewritten: { type: array, items: { type: string } }
+        unmarked:
+          type: array
+          items:
+            type: object
+            required: [id, by, quote]
+            properties:
+              id: { type: string }
+              by: { type: string }
+              quote: { type: string }
+        questions: { type: string }
+        ask: { type: boolean }
+        summary: { type: string }
+    prompt: "$pick.output.prompt"
+
+  - id: apply
+    depends_on: [pick]
+    when: "$pick.output.writer == 'apply'"
+    model: ['@bdd-writer', large]
+    output_format: *reply
+    prompt: "$pick.output.prompt"
+
+  # The write-set: a protected input is put back, any other path outside the turn's set stops the
+  # run with nothing of the turn recorded; the reply kept.
+  - id: after
+    depends_on: [pick, write, apply]
+    trigger_rule: none_failed_min_one_success
+    bash: |
+      exec 3>&1 1>&2
+      set -euo pipefail
+      w=$write.output
+      a=$apply.output
+      export THIS_WRITE="$w" THIS_APPLY="$a"
+      python3 -B "$PACK_DIR/.shared/gates/round.py" after >&3
+    output_format:
+      type: object
+      properties:
+        ok: { type: boolean }
+        changed: { type: array, items: { type: string } }
+        put_back: { type: array, items: { type: string } }
+        note: { type: string }
+      required: [ok, changed, put_back, note]
+
+  # The place's gate table, before anything is recorded.
+  - id: gate
+    depends_on: [after]
+    bash: |
+      exec 3>&1 1>&2
+      set -euo pipefail
+      python3 -B "$PACK_DIR/.shared/gates/round.py" gate >&3
+    output_format:
+      type: object
+      properties:
+        verdict: { type: string, enum: [pass, fail] }
+        output: { type: string }
+        save: { type: boolean }
+        record: { type: string, enum: [checkpoint, amend, ""] }
+        paths: { type: string }
+      required: [verdict, output, save, record, paths]
+
+  # The ticket save, before the commit.
+  - id: save
+    depends_on: [gate, save_answer]
+    trigger_rule: none_failed_min_one_success
+    when: "$gate.output.save == 'true'"
+    script: round-save
+    runtime: bun
+    with:
+      mode: "$gate.output.record"
+      paths: "$gate.output.paths"
+      number: $INPUTS.number
+
+  # The one record of the turn; it renders the reviewer's prompt.
+  - id: commit
+    depends_on: [gate, save]
+    trigger_rule: none_failed_min_one_success
+    bash: |
+      exec 3>&1 1>&2
+      set -euo pipefail
+      python3 -B "$PACK_DIR/.shared/gates/round.py" commit >&3
+    output_format:
+      type: object
+      properties:
+        head: { type: string }
+        committed: { type: boolean }
+        review: { type: string, enum: [checker, source, tests, none] }
+        review_prompt: { type: string }
+        subject: { type: string }
+      required: [head, committed, review, review_prompt, subject]
+
+  # The reviewers, one node per reply form: the interviews' checker, the look at the source, the
+  # tests' reviewer.
+  - id: review
+    depends_on: [commit]
+    when: "$commit.output.review == 'checker'"
+    model: ['@bdd-checker', medium]
+    output_format:
+      type: object
+      required: [findings, notes]
+      properties:
+        findings:
+          type: array
+          items:
+            type: object
+            required: [where, what, fix_by]
+            properties:
+              where: { type: string }
+              what: { type: string }
+              fix_by: { type: string, enum: [writer, owner, architect] }
+        notes: { type: array, items: { type: string } }
+    prompt: "$commit.output.review_prompt"
+
+  - id: review_source
+    depends_on: [commit]
+    when: "$commit.output.review == 'source'"
+    model: ['@bdd-checker', medium]
+    output_format:
+      type: object
+      required: [examples]
+      properties:
+        examples:
+          type: array
+          items:
+            type: object
+            required: [id, verdict, seen, at]
+            properties:
+              id: { type: string }
+              verdict: { type: string, enum: [holds, differs, not_seen] }
+              seen: { type: string }
+              at: { type: string }
+    prompt: "$commit.output.review_prompt"
+
+  - id: review_tests
+    depends_on: [commit]
+    when: "$commit.output.review == 'tests'"
+    model: ['@review-tests', medium]
+    mutates_checkout: false
+    output_format:
+      type: object
+      required: [reviewed, not_reviewed_reason, findings]
+      properties:
+        reviewed: { type: boolean }
+        not_reviewed_reason: { type: string }
+        findings:
+          type: array
+          items:
+            type: object
+            required: [id, kind, example_id, example, test, what]
+            properties:
+              id: { type: string }
+              kind: { type: string, enum: [test, example] }
+              example_id: { type: string }
+              example: { type: string }
+              test: { type: string }
+              what: { type: string }
+    prompt: "$commit.output.review_prompt"
+
+  # What comes next: done, another turn, or a question. A skipped reviewer's output is empty.
+  - id: decide
+    depends_on: [commit, review, review_source, review_tests]
+    trigger_rule: none_failed_min_one_success
+    bash: |
+      exec 3>&1 1>&2
+      set -euo pipefail
+      r=$review.output
+      s=$review_source.output
+      t=$review_tests.output
+      export THIS_REVIEW="$r" THIS_REVIEW_SOURCE="$s" THIS_REVIEW_TESTS="$t"
+      python3 -B "$PACK_DIR/.shared/gates/round.py" decide >&3
+    output_format:
+      type: object
+      properties:
+        done: { type: boolean }
+        ask: { type: boolean }
+        questions: { type: string }
+        asks: { type: string }
+        whom: { type: string }
+        n: { type: integer }
+        kind: { type: string }
+        verdict: { type: string }
+        review: { type: string }
+        conflicts: { type: string }
+        asked: { type: boolean }
+        note: { type: string }
+        turn: { type: string }
+      required: [done, ask, questions, asks, whom, n, kind, verdict, review, conflicts, asked, note, turn]
+
+  # Asked last, only when the round has a question: the loop body's only terminal node.
+  - id: ask
+    depends_on: [decide]
+    when: "$decide.output.ask == 'true'"
+    wait:
+      form: message
+      attention: "$decide.output.questions"

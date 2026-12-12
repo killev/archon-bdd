@@ -48,10 +48,8 @@ nodes:
       f="docs/architecture/architecture.owner.md"
       n=0
       # The highest round number in the log, not the count of rounds: a round that asked nothing
-      # has no heading, so the numbers have gaps.
+      # has no heading, so the numbers have gaps. The round numbers this run's answers after it.
       if [ -f "$f" ]; then cp "$f" "$ARTIFACTS_DIR/owner.md"; n=$(sed -n 's/^## Round \([0-9][0-9]*\)$/\1/p' "$f" | sort -n | tail -1); fi
-      # This run's rounds are numbered after the log's, so an answer never meets an old heading.
-      echo "${n:-0}" > "$ARTIFACTS_DIR/rounds-before"
       echo "the architect's log has ${n:-0} rounds" >&2
       mkdir -p docs/architecture/interview
       # This sprint's own work only, by its number: the catalogue holds this sprint's questions
@@ -555,7 +553,7 @@ nodes:
       n=$(python3 -c 'import os, yaml; f="docs/architecture/interview/questions.yaml"; print(sum(1 for q in ((yaml.safe_load(open(f)) or []) if os.path.exists(f) else []) if isinstance(q, dict) and str(q.get("sprint", "")) == os.environ["SPRINT"]))')
       if [ "$n" = 0 ] && ! git ls-files docs/architecture | grep -q '\.yaml$'; then n=1; fi
       # The run's own copy of the catalogue as the lenses (or the ticket) gave it: no agent
-      # changes it, and any change is put back (keep_catalogue).
+      # changes it, and any change is put back (the round's `after`, from this copy).
       [ ! -f docs/architecture/interview/questions.yaml ] || cp docs/architecture/interview/questions.yaml "$ARTIFACTS_DIR/questions.yaml"
       echo "$n"
 
@@ -565,444 +563,41 @@ nodes:
     trigger_rule: none_failed_min_one_success
     when: "$baseline.output.interviewed != 'true' && $asks.output != '0'"
     loop_group:
-      # One loop, the same as every interview's: record → save → write → check → review →
-      # ask, the ask last; the ask carries the writer's questions and the review's findings
-      # marked for the architect. Done when nothing is left to ask the architect, the check passes and
-      # the review found nothing; or, nothing left to ask and the check passing, after three
-      # rounds that asked the architect nothing, whatever the review still says (what it says
-      # is kept as notes). A check still failing after five such rounds ends the loop, and the
-      # check after it fails the run: a rerun continues the interview from what was saved. A
-      # round that asks does not count: its answer is applied in the next one, so every answer
-      # gets its rounds of check and review. max_iterations is only a fuse against a broken
-      # count; a blown fuse fails the run.
+      # One loop, the same as every interview's, on the shared round (bdd-round): one iteration is
+      # one writer turn. The architect's last answer is recorded word for word in the log and saved
+      # into the ticket at once; the writer writes the decisions; a file it changes outside
+      # docs/architecture/ and .alint.yml stops the run (the log and the catalogue are put back, a
+      # lint configuration file is the check's to refuse); the check (the architecture gate,
+      # app.yaml's form, the sealed files a feature sprint names) runs; the round is saved; the
+      # review reads it; and, last, the architect is asked the writer's questions and every finding
+      # of the review that is not the writer's. Done when nothing is left to ask the architect, the
+      # check passes and the review found nothing; or, nothing left to ask and the check passing,
+      # after three rounds that asked the architect nothing, whatever the review still says (what
+      # it says is kept as notes). A check still failing after five such rounds ends the loop, and
+      # the check after it fails the run: a rerun continues the interview from what was saved. A
+      # round that asks does not count: its answer is applied in the next one, so every answer gets
+      # its rounds of check and review. max_iterations is only a fuse against a broken count; a
+      # blown fuse fails the run.
       max_iterations: 20
       on_exhausted: fail
       until_bash: |
         set -euo pipefail
-        found=$review.output
-        ask=$tally.output.ask
-        quiet=$tally.output.quiet
-        check=$check.output
-        printf '%s' "$found" > "$ARTIFACTS_DIR/last-review.json"
-        n=$(printf '%s' "$found" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["findings"]))')
-        [ "$ask" = false ] || exit 1
-        if [ "$check" = pass ]; then [ "$n" = 0 ] || [ "${quiet:-0}" -ge 3 ]; else [ "${quiet:-0}" -ge 5 ]; fi
+        d=$round.output.done
+        [ "$d" = true ]
       nodes:
-        - id: record
-          # The architect's last answer, word for word, into the architect's log:
-          # written here, never by an agent, so an answer quoted from it is the
-          # architect's. The run keeps its own copy, outside the checkout, to tell an
-          # edited log.
-          bash: |
-            set -e
-            asked=$LOOP_PREV.tally.output.questions
-            answer=$LOOP_PREV.ask.output.text
-            f="docs/architecture/architecture.owner.md"
-            copy="$ARTIFACTS_DIR/owner.md"
-            if [ -f "$copy" ] && ! cmp -s "$f" "$copy"; then
-              echo "the architect's log was changed by someone else than the workflow; putting it back"; cp "$copy" "$f"
-            elif [ ! -f "$copy" ] && [ -f "$f" ]; then
-              echo "an architect's log appeared that the workflow did not write; removing it"; rm "$f"
-            fi
-            if [ -n "$answer" ]; then
-              # The answer is to the round before this one, named by its number as Archon
-              # gives it (after the log's earlier rounds), so a round run again after a
-              # crash finds its answer recorded.
-              n=$(( $(cat "$ARTIFACTS_DIR/rounds-before") + $(python3 -c 'import json, os; print(json.loads(os.environ["ARCHON_NODE_EXECUTION"])["invocation"]["loopPath"][-1]["iteration"])') - 1 ))
-              mkdir -p docs/architecture
-              [ -f "$copy" ] || printf "# The architect's answers\n\nWord for word, as given, written by the workflow and never by an agent.\n" > "$copy"
-              if grep -qx "## Round $n" "$copy"; then
-                echo "round $n was recorded already"
-              else
-                printf '\n## Round %s\n\n### Asked\n\n%s\n\n### Answered\n\n%s\n' "$n" "$asked" "$answer" >> "$copy"
-                echo "recorded round $n"
-              fi
-              cp "$copy" "$f"
-            else
-              echo "nothing to record"
-            fi
-
-        # The architect's answer is saved into the ticket at once, beside the writer's pass.
-        - id: save_answer
-          depends_on: [record]
-          script: checkpoint
-          runtime: bun
+        - id: round
+          include: bdd-round
           with:
-            stage: ""
-            paths: docs/architecture/architecture.owner.md
+            place: architecture
+            own: "docs/architecture/ .alint.yml"
+            gate: architecture
+            review: checker
+            policy: interview
+            whom: architect
+            kind: "$subject.output.kind"
+            subject: "$subject.output.text"
+            context: "$subject.output.context"
             number: $INPUTS.number
-
-        - id: write
-          mcp: { path: /etc/bdd/mcp/context7.json, optional: true }
-          depends_on: [record]
-          output_format:
-            type: object
-            required: [questions, ask]
-            properties:
-              questions: { type: string }
-              ask: { type: boolean }
-          prompt: |
-            You write the architecture of this product with its architect, in
-            `docs/architecture/`. What this sprint decides:
-
-            $subject.output.text
-
-            The features, as context:
-
-            $subject.output.context
-
-            The format, and what makes a good decision:
-            `$PACK_DIR/.shared/docs/architecture-format.md`. The questions this sprint answers:
-            those of `docs/architecture/interview/questions.yaml` with `sprint: $INPUTS.number`,
-            made for it by the lenses; the questions of earlier sprints are settled by the
-            decisions already in `docs/architecture/` and stay as they are. An answer in an
-            earlier sprint's rounds answers only the questions of its own round: a `rest:` or
-            `all:` there never answers this sprint's questions. The brief, word for word:
-            `docs/requirements/product.brief.md` (never change it); what was learnt of
-            everything it points to: `docs/requirements/product.parts.md`.
-
-            The architect's answers so far are in `docs/architecture/architecture.owner.md`
-            (the workflow writes it; you never do; it is absent before the first answer).
-            What the check said of your last draft (empty on the first pass; `pass` when it
-            passed):
-
-            $LOOP_PREV.check.output
-
-            What the last review found (empty on the first pass):
-
-            $LOOP_PREV.review.output
-
-            The bdd pack sits at $PACK_DIR in this run only: in any file you write, name a file of the pack as `bdd pack: .shared/<path>`, never by that path. Read only this checkout's `docs/`, the pack's `$PACK_DIR/.shared/docs/`, the files you write, and
-            files the brief or the architect names (a context7 lookup apart). Never read the source of
-            `$PACK_DIR/.shared/gates/`: run a gate and read what it prints, and
-            `$PACK_DIR/.shared/docs/architecture-format.md` says what the gates do with each file and
-            which alint rule kinds there are. Never install or run anything but the gates,
-            `alint list` and `alint check` (no package managers, linters, browsers or
-            servers): what you decide and name is installed, configured and run by the
-            first sprint. Never look elsewhere on this computer.
-
-            In this pass:
-            1. Settle every question of this sprint with a decision in the area file its
-               `lenses` name, listing the question in the decision's `settles`: from the
-               brief, quoting its exact words (`by: brief`); from the architect's answers in
-               the log, quoting the architect's words (`by: architect`); or, only for a
-               question the architect left to its default (`Qn: standard`, `rest: standard`
-               after it was asked, or `all: standard`), with the question's `default`, its
-               practice named in `standard` (`by: standard`). The default is the lens's:
-               never write your own. Anything else is a question for the architect, under
-               `questions`, with `q`, `ask`, why it matters, and the question's default (none
-               for a question without one), so the architect can take it in one word. A
-               question with `lens_asks` joins several lenses' questions: it is settled only
-               when every one of them is answered. A question whose answer is that the work
-               has none of it is settled by a decision saying so ("no outside service is
-               called"). Only a question that truly needs no decision goes in
-               `docs/architecture/interview/no-decision.yaml` (`Qn: <why>`). A question
-               the architect answers `Qn: none` (nothing is fixed; the base and the
-               framework's default hold) goes there too, with the architect's words, and
-               makes no decision. `none` as the whole answer means nothing is decided; an
-               answer in words that the work has none of a thing ("no sign-in") is still a
-               decision.
-            2. Ask also, at most two at a time, about a contradiction or an ambiguity in the
-               brief that changes how what this sprint decides is built (an extra question
-               X<n>, quoting the brief; it has no default): never about how one of the
-               brief's numbers is measured or accepted, or how the product is operated.
-               Never ask what the brief, the architect, the pack's standards or a decision
-               already there answers. Never decide what a user sees or does: the features'
-               requirements hold that.
-            3. Write one decision per question: its answer in plain words, as short as the
-               answer allows (usually one to three sentences), keeping every part of it a
-               reader can check, with an id continuing from the last A<n> in
-               `docs/architecture/`. Split an answer into two decisions only when its parts
-               are held by different checks; never split it to be smaller. Hold each decision
-               the one way that fits it: by a rule of `.alint.yml`
-               (`verify: {alint: <rule id>}`) only when the rule guards what the code could
-               break unnoticed and fails when the decision is broken; by a person after
-               deployment (`verify: {operator: <what the person observes>}`) only for what no
-               one but a person can observe (a hosted provider's setting, a physical device,
-               what exists only on the live deployment); otherwise by review
-               (`verify: {review: <how a reviewer checks it>}`). A review check names only what
-               the reviewer of the sprint that builds the thing can see by reading the repository
-               or running the work on this computer: for a foundation, never a feature, a test,
-               a browser reading, a provider's setting or a gate that needs a feature. A part of
-               a decision that only a person or the live deployment can show is an operator
-               check of its own. Never write a decision only so
-               that a rule can hold it. The rule kinds, each with an example, are in the
-               format; `alint list -c .alint.yml` shows whether yours load, and
-               `alint check -c .alint.yml` runs them on the files there are now. What the
-               pack's standards give (`$PACK_DIR/.shared/docs/architecture-standards.md`) and
-               this sprint's subject needs, write without asking, each as one short decision
-               `by: standard` naming its item (`bdd pack: .shared/docs/architecture-standards.md, T1`)
-               in the area it names, with no `settles`; the brief or the architect saying
-               otherwise wins. A question of the catalogue that goes beyond the subject (what
-               the platform decides by default, how a feature or a number is checked or
-               accepted, how the product is operated outside its code, what another sprint
-               decides) is settled in `docs/architecture/interview/no-decision.yaml` as
-               `Qn: not architecture: <why>`, unless the architect answered it: what the
-               architect answered (except `Qn: none`) is always written as a decision. Never change
-               `docs/architecture/interview/questions.yaml`: the workflow puts it back. Never
-               change a decision of an earlier sprint unless the architect answered this
-               sprint's question by changing it.
-            4. `code.yaml` names the language's linter (its `lint` block): the path of every
-               file that will configure the linter or the formatter, their ignore files among
-               them, and the command, which calls the linter and the formatter themselves with
-               their flags written out. Write none of those files, and change none that is
-               there: the foundation's delivery writes them with the code they check and runs
-               the command until it passes (in a feature sprint they are sealed: step 5). What
-               they must hold is your decision under standard C1, in words their writer and
-               their reviewer are held to: which linter and which formatter, which rule sets,
-               that a warning fails, what is excluded. `tests.yaml` holds the environment,
-               the budget and the costs, and, when a decision has the tests write a store
-               directly, `state`: every table that setup writes and each column it writes
-               there. Where the decisions leave a name open, name it by the framework's
-               convention (standard C2) and write it there only: that is a name, not a
-               decision. `docs/architecture/app.yaml` says how the gates build, start, check,
-               reset and stop the work, and the source it copies when there is one. For a foundation (an app.yaml not written yet) write version 2 as
-               the format gives it: every service in Docker (`services`, the Compose file, the
-               web service and its port in the container), every command a list of words
-               naming a script under `ops/` (build, start, stop, reset, dirty, fingerprint: the
-               foundation's delivery writes them), `ready`, `revision`, probes (each with the
-               text the answer must hold, and `needs` for the service it proves), and `deploy`
-               when the brief names a hosting target (the three commands, each a script under
-               `ops/` the foundation's delivery writes, the credential's variable names, the
-               seed endpoint, the probes; never an id, an address or a value). Keep an existing
-               app.yaml as it is unless the architect changes it.
-            5. In a feature sprint, when a decision of this sprint adds data that a sealed file
-               (the lifecycle scripts, the Compose file, the deploy files) must load or put
-               back, or changes what the linter or the formatter checks (a lint configuration
-               file), name that file once in `docs/architecture/interview/unseal.yaml` with the
-               decision and why, as the format says ("A sealed file a sprint's data needs
-               changed"). The sprint's delivery then changes it; nobody is asked.
-            6. Fix what the check reported, then every finding of the last review that is yours
-               to fix. A finding marked for the architect is asked of the architect by the workflow,
-               beside your questions, word for word: do not settle it yourself and do not ask it
-               again; apply the architect's answer once it is in the log.
-            7. Run `python3 $PACK_DIR/.shared/gates/architecture.py --interview` and
-               `python3 $PACK_DIR/.shared/gates/launch.py form --kind $subject.output.kind`
-               until they report nothing but what waits for the architect's answers, or pass,
-               at most five times; say what still fails if it does.
-
-            Do not stage, commit, stash or push: the pack does that after you. Delete a file
-            with plain `rm`. Reading git (`git diff`, `git status`, `git log`, `git show`) is
-            fine.
-
-            Before you fix a version, an adapter, a provider's resource or its kind, or rely on two of
-            them working together, check it in context7 (the `mcp__context7__*` tools): which versions
-            exist and fit each other, what kind of thing each resource is at its provider and how it is
-            created. Go by what the documentation says over what you remember. When those tools are not
-            in your tool list or a lookup fails, decide as before and say in your reply what you
-            assumed; a lookup is never a reason to stop or to ask the architect.
-            Your reply has no field for it: write what you assumed into the document itself, next
-            to the decision it shaped.
-
-            Reply with `questions`: the questions for the architect as Markdown, one per
-            line, `**Qn** <question> — <why it matters> — default: <the question's default, or
-            "none">`, and `ask: true`; or an empty `questions` and `ask: false` when nothing is
-            left to ask.
-
-        # The catalogue is the lenses': a question the writer would drop goes to
-        # no-decision.yaml, never out of the catalogue, so a change to it is put back
-        # before the check and the review read the round and the round is saved.
-        - id: keep_catalogue
-          depends_on: [write]
-          bash: |
-            q="docs/architecture/interview/questions.yaml"
-            c="$ARTIFACTS_DIR/questions.yaml"
-            if [ -f "$c" ] && ! cmp -s "$q" "$c"; then
-              echo "the catalogue was changed in the round; putting it back"; cp "$c" "$q"
-            else
-              echo "the catalogue is as the lenses made it"
-            fi
-
-        # The check, by script alone, inside the loop, so what it finds has a writer to fix it:
-        # the architecture gate, app.yaml's form for the sprint's kind, the sealed files a
-        # feature sprint names, and the architect's log exactly as the workflow wrote it.
-        - id: check
-          depends_on: [keep_catalogue]
-          bash: |
-            set -euo pipefail
-            f="docs/architecture/architecture.owner.md"
-            kind=$subject.output.kind
-            gates="$PACK_DIR/.shared/gates"
-            if [ -f "$ARTIFACTS_DIR/owner.md" ]; then cp "$ARTIFACTS_DIR/owner.md" "$f"; else rm -f "$f"; fi
-            out=""; ok=1
-            if ! a=$(python3 "$gates/architecture.py" --interview 2>&1); then out="$a"; ok=0; fi
-            if ! l=$(python3 "$gates/launch.py" form --kind "$kind" 2>&1); then out="${out}${out:+$'\n'}${l}"; ok=0; fi
-            if [ "$kind" = coding ] && ! u=$(python3 -B "$gates/order.py" unsealed 2>&1); then out="${out}${out:+$'\n'}${u}"; ok=0; fi
-            if [ "$ok" = 1 ]; then echo pass; else printf '%s\n' "$out"; fi
-
-        # The ids this sprint adds or changes against the base, by script: the review's part.
-        - id: ids
-          depends_on: [keep_catalogue]
-          bash: |
-            exec 3>&1 1>&2
-            set -euo pipefail
-            python3 -B "$PACK_DIR/.shared/gates/order.py" ids >&3
-          output_format:
-            type: object
-            properties:
-              decisions: { type: array, items: { type: string } }
-              rules: { type: array, items: { type: string } }
-              review: { type: array, items: { type: string } }
-              operator: { type: array, items: { type: string } }
-            required: [decisions, rules, review, operator]
-
-        - id: review
-          depends_on: [write, check, ids]
-          model: ['@bdd-checker', medium]
-          output_format:
-            type: object
-            required: [findings, notes]
-            properties:
-              findings:
-                type: array
-                items:
-                  type: object
-                  required: [where, what, fix_by]
-                  properties:
-                    where: { type: string }
-                    what: { type: string }
-                    fix_by: { type: string, enum: [writer, architect] }
-              notes: { type: array, items: { type: string } }
-          prompt: |
-            You review the architecture decisions this sprint wrote, before anyone builds on
-            them. Change no file.
-
-            What this sprint decides:
-
-            $subject.output.text
-
-            The features, as context:
-
-            $subject.output.context
-
-            Your part is the decisions this sprint adds or changes, and only those:
-            $ids.output.decisions. Every other decision in `docs/architecture/` is settled: it
-            is not yours to judge, reopen or improve, and a fault you see in it is no finding.
-            Read what you need to judge your part: the area files that hold those decisions,
-            this sprint's questions in `docs/architecture/interview/questions.yaml`
-            (`sprint: $INPUTS.number`), `interview/no-decision.yaml`, `interview/unseal.yaml`
-            when there is one, the architect's log `architecture.owner.md` (absent before the
-            first answer), `.alint.yml`, `docs/architecture/app.yaml`, the brief
-            `docs/requirements/product.brief.md`, `docs/requirements/product.parts.md`,
-            `$PACK_DIR/.shared/docs/architecture-format.md` and
-            `$PACK_DIR/.shared/docs/architecture-standards.md`. What the check printed for this
-            draft (`pass` when it passed); it already checks the form, app.yaml's form and that
-            each quote stands in its source, so do not check those again:
-
-            $check.output
-
-            Your last report (empty in the first round):
-
-            $LOOP_PREV.review.output
-
-            Judge by these principles.
-
-            1. **The subject is the edge.** A decision of yours that decides what the subject
-               leaves to another sprint (for a foundation, what only a feature builds; for a
-               feature sprint, a settled decision rewritten, or what a later feature needs) is
-               a finding: it belongs in `no-decision.yaml` or to its own sprint, unless the
-               architect answered it.
-            2. **A decision says what its source says,** no more and no less: the brief's
-               quote, the architect's words, the named practice or standard item.
-            3. **Nothing contradicts:** not the brief, not the architect, not another decision,
-               this sprint's or a settled one. Quote both sides. The finding is about your
-               decision; the settled one stands.
-            4. **Every question of this sprint is settled** by a decision listing it in
-               `settles` (a question with `lens_asks`: every one of them), or truly needs no
-               decision (the architect's `Qn: none` included).
-            5. **A decision can be held, and is held the right way:** by an alint rule only
-               when the rule fails when the decision is broken; by a person after deployment
-               only for what no one but a person can observe; by review otherwise. A review
-               check must be one the reviewer of the sprint that builds the thing can make by
-               reading the repository or running the work on this computer: for a foundation,
-               a check that needs a feature, a test, a browser reading, a provider's setting or
-               a gate that needs a feature is a finding (it is an operator check, or it belongs
-               to the sprint that builds the feature). A decision no one building or checking
-               the work could be held to is a finding.
-            6. **The gates can start the work** from `app.yaml` as written (its services,
-               probes and their `needs`, its deploy target match the decisions and the brief),
-               and `tests.yaml` fits the brief; when a decision of yours has the tests write a
-               store directly, its `state` names every table and column this sprint's
-               decisions give that store. In a feature sprint, a decision of yours that
-               adds data a sealed file must load or put back, or that changes what the linter
-               or the formatter checks, names that file in `interview/unseal.yaml`.
-            7. **What you cannot check here, you write down and pass on.** A provider's
-               setting, a device, the running app: put it in `notes`, with who can check it and
-               when. It is never a finding and never a question.
-            8. **Ask the architect only about a contradiction** between two things people wrote,
-               or a choice the brief and the log leave open that no standard settles. Never
-               about what the brief, the log, the pack's standards or a settled decision
-               answers.
-            9. **What is settled stays settled.** A finding of your last report that the
-               writer fixed, or answered in the files with a reason you cannot show wrong, is
-               not raised again, in these words or in others.
-
-            Nothing else is a finding: not wording, not more precision, not splitting a
-            decision into smaller ones, not a detail no one building or checking the work
-            would notice. Each finding names the decision, rule or file, and the words of
-            the brief, the architect or the standard it rests on. `fix_by` is `architect`
-            only under principle 8; otherwise `writer`. No findings is a valid result.
-
-        # The round's drafts, saved once the review has read them.
-        - id: save_round
-          depends_on: [review, save_answer]
-          script: checkpoint
-          runtime: bun
-          with:
-            stage: ""
-            paths: ""
-            number: $INPUTS.number
-
-        # What this round asks the architect, by script: the writer's questions and, beside them,
-        # every finding of the review marked for the architect, word for word (the review's questions
-        # are questions, not the writer's to pass on). Whether anything is asked, and how many
-        # rounds in a row have asked nothing, this one included: worked out from the last round's
-        # count, never kept in a file, so a round run again after a crash counts once.
-        - id: tally
-          depends_on: [write, review]
-          bash: |
-            exec 3>&1 1>&2
-            set -euo pipefail
-            prev=$LOOP_PREV.tally.output.quiet
-            wrote=$write.output.questions
-            wants=$write.output.ask
-            found=$review.output
-            export PREV="$prev" WROTE="$wrote" WANTS="$wants" FOUND="$found"
-            python3 - <<'PY' >&3
-            import json, os
-            found = json.loads(os.environ["FOUND"])
-            theirs = [f for f in found.get("findings", []) if f.get("fix_by") == "architect"]
-            wrote = os.environ["WROTE"].strip() if os.environ["WANTS"] == "true" else ""
-            parts = [wrote] if wrote else []
-            if theirs:
-                parts.append("From the review, for the architect (answer `F1: <your answer>`):\n"
-                             + "\n".join(f"**F{n}** {f['where']}: {f['what']}" for n, f in enumerate(theirs, 1)))
-            ask = bool(parts)
-            quiet = int(os.environ["PREV"] or 0) + (0 if ask else 1)
-            print(json.dumps({"ask": ask, "quiet": quiet, "questions": "\n\n".join(parts)}))
-            PY
-          output_format:
-            type: object
-            properties:
-              ask: { type: boolean }
-              quiet: { type: integer }
-              questions: { type: string }
-            required: [ask, quiet, questions]
-
-        - id: ask
-          # Last, after review too, so the group's output stays the review.
-          depends_on: [review, tally, save_round]
-          when: "$tally.output.ask == 'true'"
-          wait:
-            form: message
-            attention: |
-              Questions for the architect about this product's architecture. Answer one
-              line per question: `Q4: <your answer>`, `Q4: standard` to take the
-              standard answer, `Q4: none` when nothing is to be decided, or
-              `rest: standard` for every question left (`all: standard` for later
-              questions too).
-
-              $tally.output.questions
 
   # The interview is over. Its check must pass now, or the run fails here and a rerun continues
   # the interview from what was saved (the loop ends on a failing check only after five quiet

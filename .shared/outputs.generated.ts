@@ -282,29 +282,6 @@ export interface WorkflowOutputs {
         readonly standard: string | null;
       }>;
     };
-    write: {
-      readonly questions: string;
-      readonly ask: boolean;
-    };
-    ids: {
-      readonly decisions: ReadonlyArray<string>;
-      readonly rules: ReadonlyArray<string>;
-      readonly review: ReadonlyArray<string>;
-      readonly operator: ReadonlyArray<string>;
-    };
-    review: {
-      readonly findings: ReadonlyArray<{
-        readonly where: string;
-        readonly what: string;
-        readonly fix_by: 'writer' | 'architect';
-      }>;
-      readonly notes: ReadonlyArray<string>;
-    };
-    tally: {
-      readonly ask: boolean;
-      readonly quiet: number;
-      readonly questions: string;
-    };
     result: {
       readonly areas: ReadonlyArray<string>;
       readonly decisions: number;
@@ -725,6 +702,137 @@ export interface WorkflowOutputs {
       readonly elsewhere: ReadonlyArray<Readonly<Record<string, unknown>>>;
     };
   };
+  'bdd-round': {
+    pick: {
+      readonly kind: 'author' | 'amend' | 'tests' | 'none';
+      readonly writer: 'write' | 'apply' | 'none';
+      readonly n: number;
+      readonly k: number;
+      readonly key: string;
+      readonly logged: boolean;
+      readonly logs: string;
+      readonly prompt: string;
+    };
+    write: {
+      readonly replies: ReadonlyArray<{
+        readonly id: string;
+        readonly done: 'fixed' | 'declined';
+        readonly why: string;
+      }>;
+      readonly unchecked: ReadonlyArray<{
+        readonly example_id: string;
+        readonly why: string;
+      }>;
+      readonly blocked: ReadonlyArray<{
+        readonly ids: ReadonlyArray<string>;
+        readonly why: string;
+      }>;
+      readonly upward: ReadonlyArray<{
+        readonly what: string;
+        readonly quote: string;
+      }>;
+      readonly rewritten: ReadonlyArray<string>;
+      readonly unmarked: ReadonlyArray<{
+        readonly id: string;
+        readonly by: string;
+        readonly quote: string;
+      }>;
+      readonly questions: string;
+      readonly ask: boolean;
+      readonly summary: string;
+    };
+    apply: {
+      readonly replies: ReadonlyArray<{
+        readonly id: string;
+        readonly done: 'fixed' | 'declined';
+        readonly why: string;
+      }>;
+      readonly unchecked: ReadonlyArray<{
+        readonly example_id: string;
+        readonly why: string;
+      }>;
+      readonly blocked: ReadonlyArray<{
+        readonly ids: ReadonlyArray<string>;
+        readonly why: string;
+      }>;
+      readonly upward: ReadonlyArray<{
+        readonly what: string;
+        readonly quote: string;
+      }>;
+      readonly rewritten: ReadonlyArray<string>;
+      readonly unmarked: ReadonlyArray<{
+        readonly id: string;
+        readonly by: string;
+        readonly quote: string;
+      }>;
+      readonly questions: string;
+      readonly ask: boolean;
+      readonly summary: string;
+    };
+    after: {
+      readonly ok: boolean;
+      readonly changed: ReadonlyArray<string>;
+      readonly put_back: ReadonlyArray<string>;
+      readonly note: string;
+    };
+    gate: {
+      readonly verdict: 'pass' | 'fail';
+      readonly output: string;
+      readonly save: boolean;
+      readonly record: 'checkpoint' | 'amend' | '';
+      readonly paths: string;
+    };
+    commit: {
+      readonly head: string;
+      readonly committed: boolean;
+      readonly review: 'checker' | 'source' | 'tests' | 'none';
+      readonly review_prompt: string;
+      readonly subject: string;
+    };
+    review: {
+      readonly findings: ReadonlyArray<{
+        readonly where: string;
+        readonly what: string;
+        readonly fix_by: 'writer' | 'owner' | 'architect';
+      }>;
+      readonly notes: ReadonlyArray<string>;
+    };
+    review_source: {
+      readonly examples: ReadonlyArray<{
+        readonly id: string;
+        readonly verdict: 'holds' | 'differs' | 'not_seen';
+        readonly seen: string;
+        readonly at: string;
+      }>;
+    };
+    review_tests: {
+      readonly reviewed: boolean;
+      readonly not_reviewed_reason: string;
+      readonly findings: ReadonlyArray<{
+        readonly id: string;
+        readonly kind: 'test' | 'example';
+        readonly example_id: string;
+        readonly example: string;
+        readonly test: string;
+        readonly what: string;
+      }>;
+    };
+    decide: {
+      readonly done: boolean;
+      readonly ask: boolean;
+      readonly questions: string;
+      readonly asks: string;
+      readonly whom: string;
+      readonly n: number;
+      readonly kind: string;
+      readonly verdict: string;
+      readonly review: string;
+      readonly conflicts: string;
+      readonly asked: boolean;
+      readonly note: string;
+      readonly turn: string;
+    };
+  };
   'bdd-snapshot': {
     target: {
       readonly head: string;
@@ -1011,9 +1119,6 @@ export const OUTPUT_ENUMS = {
     subject: {
       kind: ['foundation', 'coding'],
     },
-    review: {
-      'findings[].fix_by': ['writer', 'architect'],
-    },
   },
   'bdd-interview-feature': {
     reference: {
@@ -1075,6 +1180,34 @@ export const OUTPUT_ENUMS = {
     publish: {
       verdict: ['correct', 'ask', 'ready'],
       'asks[].role': ['architect', 'owner'],
+    },
+  },
+  'bdd-round': {
+    pick: {
+      kind: ['author', 'amend', 'tests', 'none'],
+      writer: ['write', 'apply', 'none'],
+    },
+    write: {
+      'replies[].done': ['fixed', 'declined'],
+    },
+    apply: {
+      'replies[].done': ['fixed', 'declined'],
+    },
+    gate: {
+      verdict: ['pass', 'fail'],
+      record: ['checkpoint', 'amend', ''],
+    },
+    commit: {
+      review: ['checker', 'source', 'tests', 'none'],
+    },
+    review: {
+      'findings[].fix_by': ['writer', 'owner', 'architect'],
+    },
+    review_source: {
+      'examples[].verdict': ['holds', 'differs', 'not_seen'],
+    },
+    review_tests: {
+      'findings[].kind': ['test', 'example'],
     },
   },
   'bdd-snapshot': {
