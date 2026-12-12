@@ -8,8 +8,9 @@ writes such entries, each with the owner's words, to docs/requirements/<feature>
     upward.py hand --sprint <n> [--upward <file>] [--log <file>] <feature>...
         bdd-sprint-requirements' publish: the entries of the features' upward files that the
         product's docs/requirements/plan/upward.yaml (--upward, as the product ticket carries it)
-        does not hold yet. Prints JSON: {"new": <count>, "upward": <the product's upward.yaml, with
-        each new entry {sprint, feature, what, settled: false}>, "log": <the product owner's log
+        does not hold yet (an answer is known by its feature and its quote, settled or not). Prints
+        JSON: {"new": <count>, "upward": <the product's upward.yaml, with each new entry {sprint,
+        feature, what, quote, settled: false}>, "log": <the product owner's log
         (--log) with one round per new entry, asked "in the requirements of <feature>, sprint <n>"
         and answered with the owner's words>, "open": [every entry not settled]}.
     upward.py open <product_dir>
@@ -17,7 +18,8 @@ writes such entries, each with the owner's words, to docs/requirements/<feature>
         not settled, one per line, and exits 1 when there is one; exits 0, printing nothing, when
         there is none. The next sprint is not filed on a list the owner changed.
     upward.py settle <file>
-        bdd-requirements' publish, once the owner approved the list: every entry settled.
+        bdd-requirements' publish, once the owner approved the list: every entry settled. Prints
+        JSON: the entries it settled now (an empty list when every one was settled already).
 """
 import json
 import os
@@ -29,6 +31,12 @@ import yaml
 sys.dont_write_bytecode = True
 PLAN = "docs/requirements/plan/upward.yaml"
 LOG_HEADER = "# The product owner's answers on the feature list\n\nWord for word, as given, written by the workflow and never by an agent.\n"
+
+
+def norm(s):
+    """A quote as look.py unmarked compares it: quotes, backticks and stars dropped, case and
+    whitespace folded. An answer is known by its quote so normalised."""
+    return " ".join(re.sub(r"[`*\"“”‘’']", "", str(s)).lower().split())
 
 
 def entries(text):
@@ -82,8 +90,11 @@ def hand(argv):
             what, quote = str(e.get("what", "")).strip(), str(e.get("quote", "")).strip()
             if not what or not quote:
                 continue
-            entry = {"sprint": int(sprint), "feature": f, "what": what, "settled": False}
-            if any((p.get("sprint"), p.get("feature"), p.get("what")) == (entry["sprint"], f, what) for p in plan):
+            entry = {"sprint": int(sprint), "feature": f, "what": what, "quote": quote, "settled": False}
+            # The same answer again, settled or not: the feature and the quote (an older entry
+            # without a quote: its `what`).
+            if any(p.get("feature") == f and (norm(p["quote"]) == norm(quote) if p.get("quote") else p.get("what") == what)
+                   for p in plan):
                 continue
             plan.append(entry)
             new.append(entry)
@@ -106,7 +117,9 @@ def open_(product):
 
 def settle(path):
     items = entries(read(path))
-    if not items:
+    now = [dict(e) for e in items if e.get("settled") is not True]
+    print(json.dumps(now, ensure_ascii=False))
+    if not now:
         return 0
     for e in items:
         e["settled"] = True

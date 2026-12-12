@@ -24,19 +24,15 @@
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { artifactsDir, emit, item, packDir, refuse } from 'archon:script';
+import { artifactsDir, emit, packDir, refuse } from 'archon:script';
 import { viewIssue } from '../../.shared/issue.ts';
 import { upsertComment } from '../../.shared/pr.ts';
+import { openSprints } from '../../.shared/open-sprints.ts';
 import { manifestFull, read, sprintMarker, thisIssue } from '../../.bdd/tickets.ts';
 
 const STOP_MARKER = '<!-- bdd:split-stopped -->';
 const SHAPE_MARKER = '<!-- bdd:split-plan-shape -->';
 const UPWARD_MARKER = '<!-- bdd:split-upward -->';
-
-function issueNumber(key: string): number | null {
-  const number = Number(/^issue-(\d+)$/.exec(key)?.[1]);
-  return Number.isInteger(number) && number > 0 ? number : null;
-}
 
 /** Whether the open sprint's ticket shows that the filing of it did not finish. */
 function partlyFiled(body: string, product: number, dependsOn: boolean): boolean {
@@ -68,22 +64,10 @@ function main(): void {
   const sections = read(issue);
   if (sections.length === 0) throw new Error(`product issue ${issue.number} carries no published requirements`);
 
-  const onItem = item();
-  if (onItem === null && view.labels.includes('bdd-in-delivery')) {
-    throw new Error(`product issue ${issue.number} has a sprint in delivery (bdd-in-delivery), and this run is on no item to see which`);
-  }
-  const active = (onItem?.links ?? []).filter(link => !('ended' in link && link.ended));
-  const sprints = active.filter(link => link.kind === 'part_of' && link.direction === 'incoming');
-  const waitsOn = new Set(
-    active.filter(link => link.kind === 'depends_on' && link.direction === 'outgoing').map(link => link.other.key)
-  );
+  const { open, waitsOn } = openSprints(issue, view.labels);
   let partial: number | null = null;
-  for (const link of sprints) {
-    const number = issueNumber(link.other.key);
-    if (number === null) continue;
-    const sprint = viewIssue({ repo: issue.repo, number });
-    if (sprint.state !== 'open') continue;
-    if (partial === null && partlyFiled(sprint.body, issue.number, waitsOn.has(link.other.key))) {
+  for (const { number, key, body } of open) {
+    if (partial === null && partlyFiled(body, issue.number, waitsOn.has(key))) {
       partial = number;
       continue;
     }
@@ -102,7 +86,7 @@ function main(): void {
   const upward = spawnSync('python3', ['-B', join(packDir(), '.shared/gates/upward.py'), 'open', dir], { encoding: 'utf8' });
   if (upward.status !== 0) {
     const found = (upward.stdout || upward.stderr || `upward.py exited ${upward.status}`).trim();
-    const why = `bdd-split stopped: the owner answered, in a sprint's requirements, something that changes the feature list, and the list does not take it in yet:\n\n${found}\n\nStart bdd-requirements on this issue with \`redo=features\`: the product interview reads the owner's words in docs/requirements/product.owner.md, and once the owner approves the list, bdd-split files the next sprint.`;
+    const why = `bdd-split stopped: the owner answered, in a sprint's requirements, something that changes the feature list, and the list does not take it in yet:\n\n${found}\n\nOnce the sprint in work has merged, start bdd-requirements on this issue with the input \`redo=features\`: the product interview reads the owner's words in docs/requirements/product.owner.md, and once the owner approves the list, bdd-split files the next sprint.`;
     upsertComment({ kind: 'issue', ref: issue }, UPWARD_MARKER, `${UPWARD_MARKER}\n\n${why}`);
     throw new Error(why);
   }

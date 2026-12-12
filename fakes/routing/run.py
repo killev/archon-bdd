@@ -624,8 +624,11 @@ edit_state(r'''import json, sys
 st = json.load(open(sys.argv[1]))
 st["repos"][0]["issues"] += [{"number": 40, "title": "A small site, again", "labels": ["bdd-product"], "body": "A small site."},
                              {"number": 41, "title": "Sprint 2 (home)", "labels": ["bdd-sprint"], "body": "<!-- bdd:sprint 40 home -->\nThe home page."}]
-st["items"] += [{"key": "issue-40", "projectKey": "acme/shop", "runs": ["split-40a", "split-40b", "req-40a", "req-40b", "pubp-40"]},
+st["items"] += [{"key": "issue-40", "projectKey": "acme/shop", "runs": ["split-40a", "split-40b", "req-40a", "req-40b", "req-40c", "pubp-40"]},
                 {"key": "issue-41", "projectKey": "acme/shop", "runs": ["pub-41"]}]
+ref = lambda k: {"id": f"item-{k}", "projectKey": "acme/shop", "key": k, "title": None}
+st.setdefault("links", []).append({"id": "link-41", "kind": "part_of", "from": ref("issue-41"), "to": ref("issue-40"), "at": "t",
+                                   "via": "cli", "by": None, "fromRun": None, "ended": None})
 json.dump(st, open(sys.argv[1], "w"), indent=1)
 ''')
 write(f"{W}/publish-product-40.ts", open(f"{W}/publish-product.ts").read().replace("number: 3 }", "number: 40 }"))
@@ -669,18 +672,44 @@ if not h("pub41", ".shared/scripts/requirements-publish.ts", cwd=C41, inputs={**
 t = p40()
 up = yaml.safe_load(t.get("files", {}).get("docs/requirements/plan/upward.yaml", "") or "[]")
 log40 = t.get("files", {}).get("docs/requirements/product.owner.md", "")
-check(up == [{"sprint": 41, "feature": "home", "what": "home-editing becomes a feature of its own, with R21 and R36", "settled": False}]
+check(up == [{"sprint": 41, "feature": "home", "what": "home-editing becomes a feature of its own, with R21 and R36", "quote": QUOTE,
+             "settled": False}]
       and t.get("complete") is True,
       "E46, the way up: the sprint's publish adds the entry to the product ticket's plan/upward.yaml, not settled; the ticket stays published", str(t)[:400])
 check(log40.startswith("# The product owner's answers on the feature list\n") and "## Round 1\n\n<!-- upward sprint 41 home -->\n\n### Asked\n\n"
       "In the requirements of home, sprint 41: home-editing becomes a feature of its own, with R21 and R36\n\n### Answered\n\n" + QUOTE + "\n" in log40,
       "E46, the way up: a round of the product owner's log, written by script, with the owner's words as the answer", log40)
 c = comments40("<!-- bdd:upward -->")
-check(len(c) == 1 and "redo=features" in c[0] and "| #41 | `home` | home-editing becomes" in c[0], "E46, the way up: one marked comment for people", str(c))
+check(len(c) == 1 and "once the sprint in work has merged, start bdd-requirements on this issue with the input `redo=features`" in c[0]
+      and "| #41 | `home` | home-editing becomes a feature of its own, with R21 and R36 | " + QUOTE.replace('|', '\\|') + " |" in c[0],
+      "E46, the way up: one marked comment for people, with the owner's words (Fable's F1, F3)", str(c))
 cp(STATE, f"{W}/state-after-pub41.json")
 h("pub41b", ".shared/scripts/requirements-publish.ts", cwd=C41, inputs={**REPO, "features": '["home"]', "kind": "coding"},
   engine={"WORKFLOW_ID": "pub-41"})
 check(same_world(STATE, f"{W}/state-after-pub41.json"), "E46, the way up: published again (a resume), nothing is written twice")
+# Fable's F1: the feature's file names the same answer again in other words (a later turn): no new entry.
+jdump(f"{C41}/docs/requirements/home.upward.json", [{"what": "home-editing becomes a feature of its own, with R21 and R36", "quote": QUOTE},
+                                                   {"what": "the editing of home is split out", "quote": QUOTE}])
+h("pub41c", ".shared/scripts/requirements-publish.ts", cwd=C41, inputs={**REPO, "features": '["home"]', "kind": "coding"},
+  engine={"WORKFLOW_ID": "pub-41"})
+check(len(yaml.safe_load(p40()["files"]["docs/requirements/plan/upward.yaml"])) == 1,
+      "E46, Fable's F1: the same quote under another `what` is the same answer: no second entry, no second round")
+
+# Fable's F3: while the sprint is open (not merged yet), bdd-requirements does not settle the answer.
+def req40(name, run_id, **inputs):
+    return h(name, "bdd-requirements/scripts/facts.ts", cwd=CP, inputs={**REPO, **inputs}, engine={"WORKFLOW_ID": run_id})
+
+
+CP = f"{FAKE_ROOT}/checkout-40"
+os.makedirs(CP)
+must(["git", "-C", CP, "init", "-q", "-b", "main"])
+check(not req40("req40c", "req-40c", redo="features") and "sprint 41 is still open; start this again with redo=features once it has merged"
+      in err("req40c"), "E46, Fable's F3: bdd-requirements' facts refuses while the product's sprint is open", err("req40c"))
+edit_state(r'''import json, sys
+st = json.load(open(sys.argv[1]))
+next(i for i in st["repos"][0]["issues"] if i["number"] == 41)["state"] = "closed"
+json.dump(st, open(sys.argv[1], "w"), indent=1)
+''')
 
 # The reader: bdd-split files no sprint on a list the owner changed.
 check(not split_facts("facts40", "split-40a") and "bdd-split stopped: the owner answered, in a sprint's requirements, something that changes "
@@ -691,13 +720,6 @@ r = run(["python3", SPRINT, "choose", f"{W}/art-facts40/product"], cwd=M0, merge
 check(r.rc == 1 and "the owner's answers change the feature list" in r.out, "E46: sprint.py choose refuses the same", r.out)
 
 # Settling it: bdd-requirements with redo=features takes the published ticket; its publish settles.
-def req40(name, run_id, **inputs):
-    return h(name, "bdd-requirements/scripts/facts.ts", cwd=CP, inputs={**REPO, **inputs}, engine={"WORKFLOW_ID": run_id})
-
-
-CP = f"{FAKE_ROOT}/checkout-40"
-os.makedirs(CP)
-must(["git", "-C", CP, "init", "-q", "-b", "main"])
 check(not req40("req40a", "req-40a") and "redo=features" in err("req40a") and "sprint 41, home" in err("req40a"),
       "E46: bdd-requirements' facts refuses the published ticket without redo=features, naming it", err("req40a"))
 check(req40("req40b", "req-40b", redo="features"), "E46: started with redo=features, bdd-requirements' facts takes it", err("req40b"))
@@ -707,6 +729,7 @@ check(h("pubp40", "bdd-requirements/scripts/publish.ts", cwd=CP, inputs={**REPO,
       "E46: the product's publish runs", err("pubp40"))
 up = yaml.safe_load(p40().get("files", {}).get("docs/requirements/plan/upward.yaml", "") or "[]")
 check([e["settled"] for e in up] == [True], "E46: the product's publish settles the entry", str(up))
+
 check(split_facts("facts40b", "split-40b"), "E46: settled, bdd-split's facts goes on", err("facts40b"))
 r = run(["python3", SPRINT, "choose", f"{W}/art-facts40b/product"], cwd=M0, merge=True)
 check(r.rc == 0, "E46: and sprint.py choose chooses", r.out)
@@ -723,7 +746,8 @@ SHAPE = f"{PACK}/.shared/gates/plan_shape.py"
 for name, text, want in (
         ("kept", "features:\n  - id: home\n    scope: the home page a visitor sees first\n  - id: home-editing\n    scope: editing the home page\n    depends_on: [home]\n", None),
         ("dropped", "features:\n  - id: start\n    scope: the home page a visitor sees first\n", "feature 'home' is delivered"),
-        ("rescoped", "features:\n  - id: home\n    scope: the home page, without its editing\n", "its scope changed")):
+        ("rescoped", "features:\n  - id: home\n    scope: the home page, without its editing\n",
+         "its scope changed")):
     d = f"{FAKE_ROOT}/shape-{name}"
     shutil.copytree(f"{P}/docs", f"{d}/docs")
     write(f"{d}/docs/requirements/plan/features.yaml", text)

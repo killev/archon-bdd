@@ -6,8 +6,9 @@
  *
  * One published ticket is taken: one whose docs/requirements/plan/upward.yaml holds an entry not
  * settled (an answer a sprint's feature interview handed upward; rc.23, E46), in a run started
- * with `redo=features`. The product interview then takes the owner's words into the feature
- * list, and the publish settles the entries.
+ * with `redo=features`, and only once no sprint of the product is open: a feature the sprint in work
+ * delivers keeps its scope (plan_shape.py), so the list is changed after its merge. The product
+ * interview then takes the owner's words into the feature list, and the publish settles the entries.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -16,6 +17,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { emit, input, packDir, refuse } from 'archon:script';
 import { viewIssue } from '../../.shared/issue.ts';
+import { openSprints } from '../../.shared/open-sprints.ts';
 import { briefOf, manifestFull, read, thisIssue } from '../../.bdd/tickets.ts';
 
 const UPWARD = 'docs/requirements/plan/upward.yaml';
@@ -47,6 +49,10 @@ function main(): void {
       throw new Error(
         `issue ${issue.number} carries published requirements, and answers a sprint handed upward that the feature list does not take in yet (${open.join('; ')}): start this workflow with redo=features`
       );
+    }
+    const sprint = openSprints(issue, view.labels).open[0];
+    if (sprint !== undefined) {
+      throw new Error(`issue ${issue.number}: sprint ${sprint.number} is still open; start this again with redo=features once it has merged`);
     }
   }
   const brief = briefOf(view.body);

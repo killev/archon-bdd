@@ -32,6 +32,7 @@ shutil.copy(f"{G}/round.py", f"{P}/.shared/gates/round.py")
 shutil.copytree(f"{PACK}/bdd-round/texts", f"{P}/bdd-round/texts")
 for g in ("architecture.py", "launch.py", "order.py", "requirements.py", "feasibility.py"):
     shutil.copy(f"{HERE}/gates.py", f"{P}/.shared/gates/{g}")
+shutil.copy(f"{G}/upward.py", f"{P}/.shared/gates/upward.py")  # the round's own: an answer is known by its quote
 
 SUBJECT = "This sprint builds the features below on an architecture already decided (the base)."
 CONTEXT = "home: the home page\nabout: the about page"
@@ -760,6 +761,30 @@ check(g2["verdict"] == "fail" and "== upward: FAIL: upward: the quote is not in 
 check(g2["output"] in its[2]["pick"]["prompt"] and done(its) and turns(its) == [1, 2, 3] and json.loads(iv.file(FUP) or "null") == [UP]
       and jload(fstate(iv, "upward.json")) == {"refused": []},
       "E46:F: the next turn reads the refusal in its prompt, quotes the owner exactly, and only that entry is written")
+check("Copy a whole line of an answer in docs/requirements/home.owner.md exactly, or leave the entry out if the owner did "
+      "not decide it." in g2["output"], "E46:F, Fable's F2: the refusal says what to do", g2["output"][:600])
+
+# Fable's F1: an answer is known by its quote. Every turn reads the whole log, so a later turn names the
+# same answer again in other words; it is not a second entry. A part of the quote is the same answer too.
+again = dict(UP, what="the editing of home moves to a feature of its own")
+part = dict(UP, what="home-editing is split out", quote="becomes its own feature with R21, R36, R37 and R38")
+iv, its = fcase("f-e46-again", writer=by_turn({1: asker_x, 2: lambda pk, pr: good_f(pk, pr, upward=[UP]),
+                                               3: lambda pk, pr: good_f(pk, pr, upward=[again, part])}, good_f),
+                answers=[SPLIT], reviewer=reviews({2: {"findings": [{"where": "R1", "what": "R1 names no boundary", "fix_by": "writer"}],
+                                                       "notes": []}}))
+check(turns(its) == [1, 2, 3] and done(its) and json.loads(iv.file(FUP) or "null") == [UP] and its[2]["gate"]["verdict"] == "pass",
+      "E46:F, Fable's F1: the same answer named again with another `what` (or a part of its quote) is not a second entry",
+      iv.file(FUP))
+
+# Fable's F2: an answer taken in one word is quotable as its whole line; an entry with no `what` is refused
+# by its own line.
+iv, its = fcase("f-e46-short", writer=by_turn({1: asker_x, 2: lambda pk, pr: good_f(pk, pr, upward=[dict(UP, quote="X1: yes"),
+                                                                                                    dict(UP, what="", quote="X1: yes")])},
+                                              good_f), answers=["X1: yes"])
+g2 = its[1]["gate"]
+check(json.loads(iv.file(FUP) or "null") == [dict(UP, quote="X1: yes")] and "== upward: FAIL: upward: an entry has no `what`" in g2["output"]
+      and "not in the owner's log" not in g2["output"],
+      "E46:F, Fable's F2: `X1: yes`, a whole line of an answer, is quoted; an entry with no `what` is refused as such", g2["output"][:400])
 
 # The round's ticket save (bdd-round/scripts/round-save.ts) against the fake forge host, as Archon
 # runs a script node: a checkpoint saves every changed file and the brief, keeping the ticket open

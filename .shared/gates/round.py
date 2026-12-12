@@ -325,12 +325,6 @@ def common_values():
 # ---------------------------------------------------------------------------------------------
 # The feature interview's `upward` (rc23-plan.md 5.2): each quote held to the owner's answers.
 
-def norm(s):
-    """A quote as look.py unmarked compares it: quotes, backticks and stars dropped, case and
-    whitespace folded."""
-    return " ".join(re.sub(r"[`*\"“”‘’']", "", str(s)).lower().split())
-
-
 def answered(log):
     """The owner's words in the log: every `### Answered` part, never what was asked."""
     text = Path(log).read_text() if os.path.isfile(log) else ""
@@ -339,22 +333,37 @@ def answered(log):
 
 def upward(pl, entries):
     """The reply's `upward` entries: those whose quote is the owner's, word for word, are added to
-    the feature's upward file (once each); the others are returned, refused."""
-    said = [norm(a) for a in answered(pl["log"])]
+    the feature's upward file; the others are returned, refused. A quote is the owner's when it is
+    a whole line of an answer, or, of twelve characters or more, a part of one. An answer is known
+    by its quote: an entry whose quote holds, or is held in, the quote of an entry the file has
+    already is that answer again, however its `what` is worded (each turn reads the whole log)."""
+    from upward import norm
+    answers = answered(pl["log"])
+    said = [norm(a) for a in answers]
+    lines = {norm(l) for a in answers for l in a.splitlines() if l.strip()}
     good, bad = [], []
     for e in entries if isinstance(entries, list) else [entries]:
         what = str(e.get("what", "")).strip() if isinstance(e, dict) else ""
         quote = str(e.get("quote", "")).strip() if isinstance(e, dict) else ""
         q = norm(quote)
-        if what and len(q) >= 12 and any(q in a for a in said):
+        if not what:
+            bad.append({"what": what, "quote": quote, "why": "what"})
+        elif q and (q in lines or (len(q) >= 12 and any(q in a for a in said))):
             good.append({"what": what, "quote": quote})
         else:
-            bad.append({"what": what, "quote": quote})
+            bad.append({"what": what, "quote": quote, "why": "quote"})
     if good:
         path = Path(pl["upward"])
         have = load(path, [])
         have = [h for h in have if isinstance(h, dict)] if isinstance(have, list) else []
-        new = [g for g in good if g not in have]
+        known = [norm(h.get("quote", "")) for h in have]
+        new = []
+        for g in good:
+            q = norm(g["quote"])
+            if any(q in k or k in q for k in known if k):
+                continue
+            new.append(g)
+            known.append(q)
         if new:
             save(path, have + new)
             print(f"round after: {len(new)} upward entr{'y' if len(new) == 1 else 'ies'} for the product's owner, in {path}",
@@ -502,8 +511,12 @@ def table_requirements():
          ("feasibility.py", py + [str(G / "feasibility.py"), f])]
     refused = load(state_dir() / "upward.json", {}).get("refused") or []
     if refused:
-        lines = "\n".join(f"upward: the quote is not in the owner's log: \"{r['quote']}\", in the entry \"{r['what']}\""
-                          for r in refused)
+        log = f"docs/requirements/{inp('feature')}.owner.md"
+        lines = "\n".join(
+            "upward: an entry has no `what`" if r.get("why") == "what" else
+            f"upward: the quote is not in the owner's log: \"{r['quote']}\", in the entry \"{r['what']}\". Copy a whole "
+            f"line of an answer in {log} exactly, or leave the entry out if the owner did not decide it."
+            for r in refused)
         t.append(("upward", lambda: (False, lines)))
     return t
 

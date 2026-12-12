@@ -12,13 +12,14 @@
  * same. A run started by hand to gather a published sprint again (`redo`, `reset`) publishes the
  * order with the revision after the one the ticket carries, when anything in it changed.
  *
- * After the order, what a feature interview handed upward (docs/requirements/<feature>.upward.json:
- * an answer of the owner that changes the product, not only the feature; rc.23, E46) goes to the
- * product ticket, by .shared/gates/upward.py: each new entry as a round of the product owner's log
- * (docs/requirements/product.owner.md, the owner's words as the answer), as an entry of
- * docs/requirements/plan/upward.yaml that is not settled, and in one marked comment for people.
- * bdd-split files no sprint while an entry is not settled; bdd-requirements with `redo=features`
- * takes the entries into the feature list, and its publish settles them.
+ * After the order is written and before the sprint is published, what a feature interview handed
+ * upward (docs/requirements/<feature>.upward.json: an answer of the owner that changes the product,
+ * not only the feature; rc.23, E46) goes to the product ticket, by .shared/gates/upward.py: each
+ * new entry as a round of the product owner's log (docs/requirements/product.owner.md, the owner's
+ * words as the answer), as an entry of docs/requirements/plan/upward.yaml that is not settled, and
+ * in one marked comment for people. bdd-split files no sprint while an entry is not settled;
+ * bdd-requirements with `redo=features`, once the sprint has merged, takes the entries into the
+ * feature list, and its publish settles them.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -31,17 +32,11 @@ import { manifestFull, publish, read, type Section, sprintMarker, thisIssue } fr
 import { retriedRead } from '../../.bdd/retry.ts';
 import { upsertComment } from '../pr.ts';
 import type { QualifiedPr } from '../identity.ts';
+import { UPWARD_MARKER, type UpwardEntry, upwardComment } from '../upward.ts';
 
 const ORDER = 'docs/order.yaml';
 const OWNER_LOG = 'docs/requirements/product.owner.md';
 const UPWARD = 'docs/requirements/plan/upward.yaml';
-const UPWARD_MARKER = '<!-- bdd:upward -->';
-
-interface Upward {
-  readonly sprint: number;
-  readonly feature: string;
-  readonly what: string;
-}
 
 /** The features' upward entries into the product ticket: its owner's log, its upward.yaml, a comment. */
 function handUpward(sprint: number, product: QualifiedPr, features: readonly string[]): number {
@@ -60,7 +55,7 @@ function handUpward(sprint: number, product: QualifiedPr, features: readonly str
     new: number;
     upward: string;
     log: string;
-    open: Upward[];
+    open: UpwardEntry[];
   };
   if (out.new > 0) {
     const before = manifestFull(retriedRead(() => viewIssue(product).body));
@@ -75,17 +70,12 @@ function handUpward(sprint: number, product: QualifiedPr, features: readonly str
   }
   // Written again when nothing is new, so a run stopped between the two writes finishes the second.
   if (out.open.length === 0) return out.new;
-  const rows = out.open.map(e => `| #${e.sprint} | \`${e.feature}\` | ${e.what.replace(/\|/g, '\\|')} |`);
-  upsertComment(
-    { kind: 'issue', ref: product },
-    UPWARD_MARKER,
-    [
-      UPWARD_MARKER,
-      "## bdd: the owner's answers change the feature list",
-      "While a sprint's requirements were gathered, the owner answered something that changes the product, not only the feature it was asked in. The owner's words are in docs/requirements/product.owner.md. bdd-split files no further sprint until the feature list takes them in: start bdd-requirements on this issue with `redo=features`.",
-      '| Sprint | Feature | What changes |\n|---|---|---|\n' + rows.join('\n'),
-    ].join('\n\n')
+  const comment = upwardComment(
+    "## bdd: the owner's answers change the feature list",
+    "While a sprint's requirements were gathered, the owner answered something that changes the product, not only the feature it was asked in. The owner's words are in docs/requirements/product.owner.md. bdd-split files no further sprint until the feature list takes them in: once the sprint in work has merged, start bdd-requirements on this issue with the input `redo=features`.",
+    out.open
   );
+  upsertComment({ kind: 'issue', ref: product }, UPWARD_MARKER, comment);
   return out.new;
 }
 
@@ -144,10 +134,12 @@ function main(): void {
     .filter(file => file.sha256 !== undefined)
     .map(file => section(file.path, new Uint8Array(readFileSync(file.path))));
   sections.push({ path: ORDER, kind: 'file', content: orderText });
+  // The answers handed upward first: a stop between the two writes leaves the sprint unpublished, so
+  // the next run publishes it, and hands nothing twice (an answer is known by its quote).
+  handUpward(sprint.number, { repo: sprint.repo, number: live.product }, features);
   const before = manifestFull(retriedRead(() => viewIssue(sprint).body));
   const progress = [...(before?.progress ?? []).filter(stage => stage !== 'requirements'), 'requirements'];
   const entries = publish(sprint, sections, { complete: true, progress });
-  handUpward(sprint.number, { repo: sprint.repo, number: live.product }, features);
   emit({ outcome: 'ready', number: sprint.number, sections: entries.length, features: features.length });
 }
 
