@@ -48,7 +48,8 @@ exit "$code"
 ''')
 SETTINGS = read(f"{AP}/.shared/gates/settings.yaml")
 for k, v in (("provision_seconds: 600", "provision_seconds: 20"), ("deploy_seconds: 1800", "deploy_seconds: 8"),
-             ("promote_seconds: 300", "promote_seconds: 20"), ("settle_seconds: 120", "settle_seconds: 3")):
+             ("promote_seconds: 300", "promote_seconds: 20"), ("settle_seconds: 120", "settle_seconds: 3"),
+             ("offline_seconds: 60", "offline_seconds: 4")):
     assert k in SETTINGS, k
     SETTINGS = SETTINGS.replace(k, v)
 write(f"{AP}/.shared/gates/settings.yaml", SETTINGS)
@@ -1066,5 +1067,83 @@ print("ok   provision is snapshot.py's: the product's own script, its address re
 ''', f"{AP}/bdd-snapshot/bdd-snapshot.yaml")
 gone = [s_ for s_ in ("local", "scope", "commit") if snap(S, "run-gone", 3, s_) != 2 or "no step" not in cat(f"run-gone-{s_}.json")]
 ok("snapshot.py has no step local, scope or commit any more (refused)") if not gone else fail(f"steps still there: {gone}")
+
+# =============================================================================================
+# M. rc.23 E56: the deploy scripts with no network (launch.py deploy-offline, the foundation's gate).
+#    Each command must exit 2, as when its provider does not answer: a script that answers an
+#    unreachable provider with exit 1 would cost the code writer its rounds for an outage. The
+#    scripts here reach the stand-in provider over this machine's loopback, which the gate's run
+#    does not have: the same scripts run as they are reach it.
+REACH = """import sys, urllib.request
+code = int(sys.argv[1])
+url = open("ops/deploy/provider").read().strip()
+try:
+    urllib.request.urlopen(url + "/d/none/", timeout=3)
+except urllib.error.HTTPError:
+    pass  # it answered: reached
+except OSError as e:
+    print(f"the provider at {url} does not answer: {e}", file=sys.stderr)
+    sys.exit(code)
+print(url + "/a/reached")
+"""
+
+
+def offline_tree(name, scripts, deploy=True):
+    """A product whose deploy scripts are `scripts` ({command: script text}), committed."""
+    P_ = f"{FAKE_ROOT}/offline/{name}"
+    os.makedirs(f"{P_}/ops/deploy", exist_ok=True)
+    write(f"{P_}/docs/architecture/app.yaml", APP + (DEPLOY if deploy else ""))
+    write(f"{P_}/ops/deploy/reach.py", REACH)
+    write(f"{P_}/ops/deploy/provider", f"http://127.0.0.1:{PORT}\n")
+    for c, text in scripts.items():
+        write(f"{P_}/ops/deploy/{c}.sh", text)
+    must(["git", "init", "-q", "-b", "main"], cwd=P_)
+    gitc("-C", P_, "add", "-A")
+    gitc("-C", P_, "commit", "-qm", "the deploy scripts")
+    return P_
+
+
+def offline(P_, *args):
+    r_ = run(["python3", f"{AP}/.shared/gates/launch.py", "deploy-offline", *args], cwd=P_, merge=True)
+    r_.out = r_.out.rstrip("\n")
+    return r_
+
+
+reach = {c: f"#!/usr/bin/env bash\npython3 ops/deploy/reach.py 2\n" for c in ("provision", "deploy", "promote")}
+O = offline_tree("good", reach)
+online = run(["bash", "ops/deploy/provision.sh"], cwd=O)
+r = offline(O)
+if (online.rc == 0 and online.out.strip().endswith("/a/reached") and r.rc == 0 and "launch deploy-offline: pass" in r.out
+        and all(f"ok   deploy.{c} exits 2 with no network" in r.out for c in ("provision", "deploy", "promote"))):
+    ok("deploy-offline: scripts that exit 2 when the provider does not answer pass; run as they are, the same scripts reach it")
+else:
+    fail(f"deploy-offline, good scripts: online rc {online.rc} {online.out!r} | rc {r.rc}: {r.out}")
+O = offline_tree("bad", {**reach, "provision": "#!/usr/bin/env bash\npython3 ops/deploy/reach.py 1\n"})
+r = offline(O)
+if (r.rc == 1 and "FAIL deploy.provision exited 1 with no network, not 2" in r.out and "does not answer" in r.out
+        and "ok   deploy.deploy exits 2 with no network" in r.out and r.out.endswith("launch deploy-offline: FAIL")):
+    ok("deploy-offline: a provision that exits 1 when the provider does not answer fails the gate, with what it printed")
+else:
+    fail(f"deploy-offline, exit 1: rc {r.rc}: {r.out}")
+O = offline_tree("slow", {**reach, "deploy": "#!/usr/bin/env bash\nsleep 30\n"})
+r = offline(O)
+if r.rc == 1 and "FAIL deploy.deploy ran past 4 s with no network" in r.out:
+    ok("deploy-offline: a command that waits past deploy.offline_seconds fails the gate")
+else:
+    fail(f"deploy-offline, a wait: rc {r.rc}: {r.out}")
+O = offline_tree("tool", {c: deploy_script(c) for c in ("provision", "deploy", "promote")})
+shutil.copy(f"{FAKES}/lib/deploy-fake.py", f"{O}/ops/deploy/tool.py")
+write(f"{O}/ops/deploy/name", "tool\n")
+gitc("-C", O, "add", "-A")
+gitc("-C", O, "commit", "-qm", "the stand-in provider's tool")
+r = offline(O)
+r2 = offline(offline_tree("none", {}, deploy=False))
+r3 = offline(O, "--if-unsealed", "ops/reset.sh")
+if (r.rc == 0 and "launch deploy-offline: pass" in r.out and r2.rc == 0 and "no deploy block: pass" in r2.out
+        and r3.rc == 0 and "the order unseals no deploy script: pass" in r3.out):
+    ok("deploy-offline: the fakes' products (the stand-in provider's tool) pass; no deploy block passes; a feature sprint "
+       "whose order unseals no deploy script is not held to it")
+else:
+    fail(f"deploy-offline, the tool: rc {r.rc} {r.out} | none rc {r2.rc} {r2.out} | unsealed rc {r3.rc} {r3.out}")
 
 finish()

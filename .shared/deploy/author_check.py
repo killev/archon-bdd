@@ -15,8 +15,8 @@
    foundation) also `promote`, then the permanent address answers the candidate. The writer runs
    none of them.
 
-Prints one JSON document {verdict: pass|repair|stop, stage, class, reason, gates} (also written to
---out). `gates` is what validate.sh printed, cut per gate, never at its end: a part runs from one
+Prints one JSON document {verdict: pass|repair|stop, stage, class, command, reason, gates} (also
+written to --out; `command` is the deploy command the rehearsal failed at, when one did). `gates` is what validate.sh printed, cut per gate, never at its end: a part runs from one
 line beginning "== " to the next, and a part longer than 6000 characters keeps its first 2000 and
 its last 4000, with one line between saying how many were left out; no part is dropped, so every
 gate's line and the closing "== gates" block are there. The verdict: `repair` when the writer can
@@ -84,7 +84,7 @@ def main(argv):
     if gates.returncode:
         reason = "the local acceptance fails" if opts["mode"] == "foundation" else "the validation fails"
         res = {"verdict": "repair" if gates.returncode == 1 else "stop", "stage": "gates", "class": "gates",
-               "reason": reason, "gates": text}
+               "command": "", "reason": reason, "gates": text}
     else:
         r = subprocess.run([sys.executable, os.path.join(HERE, "snapshot.py"), "rehearse", "--repo", opts["repo"],
                             "--pr", opts["pr"], "--mode", opts["mode"], "--unsealed", json.dumps(allow[1::2])],
@@ -94,7 +94,7 @@ def main(argv):
         except ValueError:
             doc = {"verdict": "stop", "class": "provider", "reason": (r.stdout + r.stderr)[-1500:]}
         verdict = doc.get("verdict") or ("pass" if r.returncode == 0 else "stop")
-        res = {"verdict": verdict, "stage": "rehearsal", "class": doc.get("class", ""),
+        res = {"verdict": verdict, "stage": "rehearsal", "class": doc.get("class", ""), "command": doc.get("command", ""),
                "reason": doc.get("reason", ""), "gates": text,
                "candidate": doc.get("candidate", ""), "url": doc.get("url", "")}
     out = json.dumps(res, sort_keys=True)

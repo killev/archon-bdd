@@ -50,6 +50,15 @@ commit it should.
       Without a deploy block it passes. With --if-unsealed (the full validation, the order's
       unsealed paths after it) it checks only when one of those paths is a deploy script or a
       file one sources; else it passes, saying so.
+  launch.py deploy-offline [--if-unsealed <path>...]
+      The deploy scripts decide by what they can reach (architecture-format.md's `deploy`: exit 2
+      when nothing in the files can mend it): each of app.yaml's `deploy.provision`, `deploy` and
+      `promote`, run through run.py with no network, from a copy of the tree a commit made now
+      would hold, with an empty state folder ($BDD_STATE_DIR) and stand-in values for the
+      variables `deploy.credentials` names and the ones the command is given ($BDD_SEED_KEY,
+      $BDD_REVISION, $BDD_DEPLOYMENT), must exit 2 within settings.yaml's deploy.offline_seconds.
+      Exit 0, 1, another code or a timeout fails, with the end of what it printed. The credential
+      file is never read. Without a deploy block it passes; --if-unsealed as for deploy-words.
   launch.py janitor
       Reconcile the records whose owner is gone (projects.py).
 
@@ -465,14 +474,8 @@ def base(args):
     return 0
 
 
-def deploy_words(args):
-    if args and args[0] != "--if-unsealed":
-        print(__doc__)
-        return 2
-    doc, problems = load()
-    if doc is None or appform.version(doc) != 2 or not isinstance(doc.get("deploy"), dict):
-        print("launch deploy-words: no deploy block: pass")
-        return 0
+def deploy_files(doc):
+    """(every file the deploy scripts are and source, the problems reaching them)."""
     import run
     files, refused = [], []
     for key, script in appform.deploy_scripts(doc).items():
@@ -483,12 +486,30 @@ def deploy_words(args):
             files += [rel for rel, _, _ in run.sourced(os.path.abspath(script), os.getcwd(), os.getcwd())]
         except run.Refused as e:
             refused.append(f"deploy.{key}: {e}")
-    files = list(dict.fromkeys(os.path.normpath(f).replace(os.sep, "/") for f in files))
-    if args:
-        unsealed = {os.path.normpath(a).replace(os.sep, "/") for a in args[1:]}
-        if not unsealed & set(files) and not refused:
-            print("launch deploy-words: the order unseals no deploy script: pass")
-            return 0
+    return list(dict.fromkeys(os.path.normpath(f).replace(os.sep, "/") for f in files)), refused
+
+
+def unseals_none(args, files, refused):
+    """With --if-unsealed: whether the order's unsealed paths (after it) hold no deploy script nor
+    a file one sources, so the deploy gates have nothing of this sprint to hold."""
+    if not args:
+        return False
+    unsealed = {os.path.normpath(a).replace(os.sep, "/") for a in args[1:]}
+    return not unsealed & set(files) and not refused
+
+
+def deploy_words(args):
+    if args and args[0] != "--if-unsealed":
+        print(__doc__)
+        return 2
+    doc, problems = load()
+    if doc is None or appform.version(doc) != 2 or not isinstance(doc.get("deploy"), dict):
+        print("launch deploy-words: no deploy block: pass")
+        return 0
+    files, refused = deploy_files(doc)
+    if unseals_none(args, files, refused):
+        print("launch deploy-words: the order unseals no deploy script: pass")
+        return 0
     found = []
     for f in files:
         for n, line in enumerate(open(f, encoding="utf-8", errors="replace"), 1):
@@ -503,6 +524,73 @@ def deploy_words(args):
     ok = not found and not refused
     print(f"launch deploy-words: {'pass' if ok else 'FAIL'} ({len(files)} file(s))")
     return 0 if ok else 1
+
+
+OFFLINE_EXIT = 2  # architecture-format.md's `deploy`: nothing in the files can mend it
+STAND_IN = "bdd-offline-stand-in"  # every credential's value in the offline run: no credential is read
+
+
+def deploy_offline(args):
+    """Each deploy command, with no network, exits 2: a script decides by what it could reach, so
+    a provider that is down stops the run instead of costing the writer its rounds (rc.23 E56)."""
+    if args and args[0] != "--if-unsealed":
+        print(__doc__)
+        return 2
+    doc, problems = load()
+    if doc is None or appform.version(doc) != 2 or not isinstance(doc.get("deploy"), dict):
+        print("launch deploy-offline: no deploy block: pass")
+        return 0
+    files, refused = deploy_files(doc)
+    if unseals_none(args, files, refused):
+        print("launch deploy-offline: the order unseals no deploy script: pass")
+        return 0
+    import run
+    deploy = doc["deploy"]
+    limit = int((SETTINGS.get("deploy") or {}).get("offline_seconds", 60))
+    names = [n for n in deploy.get("credentials") or [] if isinstance(n, str)]
+    given = {"provision": {"BDD_SEED_KEY": STAND_IN} if deploy.get("seed") else {},
+             "deploy": {"BDD_REVISION": head() or "0" * 40},
+             "promote": {"BDD_DEPLOYMENT": "https://bdd-offline.invalid"}}
+    failed = [f"FAIL {r}" for r in refused]
+    root = safe.make("deploy-offline")
+    try:
+        tree, state = os.path.join(root, "tree"), os.path.join(root, "state")
+        os.mkdir(tree)
+        try:
+            projects.export_tree(".", tree)
+        except StackError as e:
+            print(f"FAIL the tree as a commit would hold it could not be copied apart: {e}")
+            print("launch deploy-offline: FAIL")
+            return 1
+        for key in ("provision", "deploy", "promote"):
+            if not deploy.get(key):
+                continue
+            os.mkdir(state + "-" + key, 0o700)  # empty, as on a product's first run
+            values = {**{n: STAND_IN for n in names}, "BDD_STATE_DIR": state + "-" + key, **given[key]}
+            try:
+                p = run.Command(deploy[key], tree, values, root=tree, label=f"deploy.{key}",
+                                offline=True).run(timeout=limit)
+            except run.Refused as e:
+                failed.append(f"FAIL deploy.{key} was not run: {e}")
+                continue
+            except subprocess.TimeoutExpired:
+                failed.append(f"FAIL deploy.{key} ran past {limit} s with no network: with nothing to reach, it "
+                              "must say so at once, exit 2")
+                continue
+            if p.returncode == OFFLINE_EXIT:
+                print(f"ok   deploy.{key} exits 2 with no network")
+                continue
+            said = (p.stdout + p.stderr).strip()[-1500:] or "(it printed nothing)"
+            failed.append(f"FAIL deploy.{key} exited {p.returncode} with no network, not 2: a script that cannot reach "
+                          f"its provider, or that the provider answers with a failure of its own, exits 2 "
+                          f"(architecture-format.md, `deploy`); any other exit says the files are at fault. It "
+                          f"printed:\n{said}")
+    finally:
+        safe.discard_quietly(root)
+    for line in failed:
+        print(line)
+    print(f"launch deploy-offline: {'FAIL' if failed else 'pass'}")
+    return 1 if failed else 0
 
 
 # ------------------------------------------------------------------- remote
@@ -569,6 +657,8 @@ def main(argv):
         return base(argv[1:])
     if argv[:1] == ["deploy-words"]:
         return deploy_words(argv[1:])
+    if argv[:1] == ["deploy-offline"]:
+        return deploy_offline(argv[1:])
     if argv == ["janitor"]:
         return 1 if projects.janitor() else 0
     print(__doc__)

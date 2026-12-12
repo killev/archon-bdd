@@ -519,8 +519,12 @@ def standin(gates, rehearsal, order_doc=feature):
 res, text, calls = standin(1, {"verdict": "pass"})
 check(res.get("verdict") == "repair" and calls == [f"validate.sh all --base {base} --allow ops/reset.sh"] and "== stand-in gates" in text,
       "a feature sprint with a deploy target, its gates failing: repair, no rehearsal", (res, calls))
+check((res.get("stage"), res.get("class"), res.get("command")) == ("gates", "gates", ""),
+      "its gates failing: stage and class `gates`, no command", res)
 log = "deploy.deploy exited 1\n" + "".join(f"build line {i:05d}\n" for i in range(700)) + "Error: Module not found: Can't resolve './x'"
-res, text, calls = standin(0, {"verdict": "repair", "class": "script", "reason": log})
+res, text, calls = standin(0, {"verdict": "repair", "class": "script", "reason": log, "command": "deploy"})
+check((res.get("stage"), res.get("class"), res.get("command")) == ("rehearsal", "script", "deploy"),
+      "a failed rehearsal's stage, class and command reach the round's result (rc.23 E56: the decision reads them)", res)
 check(res.get("verdict") == "repair"
       and calls[-1] == 'snapshot.py rehearse --repo github.com/acme/counter --pr 7 --mode all --unsealed ["ops/reset.sh"]'
       and calls[0] == f"validate.sh all --base {base} --allow ops/reset.sh",

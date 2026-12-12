@@ -27,6 +27,7 @@ launch: {build_seconds: 1800, command_seconds: 600}
 # (provision, deploy with its build on the provider, promote), each of the pack's own HTTP calls,
 # how long the permanent address may take to answer a promoted deployment, how many attempts a
 # snapshot has in a run (one deployment each), how long a product's reservation holds before
-# another run may take it over.
+# another run may take it over, and how long each deploy command may take to exit 2 with no
+# network (launch.py deploy-offline).
 deploy: {provision_seconds: 600, deploy_seconds: 1800, promote_seconds: 300, http_seconds: 60, settle_seconds: 120,
-         attempts: 3, reservation_hours: 12}
+         attempts: 3, reservation_hours: 12, offline_seconds: 60}

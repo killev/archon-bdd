@@ -67,8 +67,10 @@ Fixed by the pack, the same for every product (the format file says it in full):
   afterwards update, only the resources the product names as its own. They delete nothing,
   anywhere, and change nothing they did not create. They know their own by the record they keep
   in `$BDD_STATE_DIR`: the provider's id of each thing, written when it is created. A wanted name
-  that exists and is not in the record is someone else's: the script names it and exits 2. The
-  pack refuses the words `delete`, `remove`, `destroy`, `purge`, `prune` and `rm` in these
+  that exists and is not in the record is someone else's: the script names it and exits 2. A
+  script also exits 2 when it cannot reach the provider or the provider answers with a failure of
+  its own; any other exit says the files are at fault, and the next round is yours. The pack
+  refuses the words `delete`, `remove`, `destroy`, `purge`, `prune` and `rm` in these
   scripts and what they source, in any letter case, inside a longer word and in a comment too
   (the flags `--rm` and `--remove-orphans` are not refused);
   they need no cleanup, since they run in a copy the pack throws away.

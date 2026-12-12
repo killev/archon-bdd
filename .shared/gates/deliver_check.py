@@ -19,10 +19,13 @@ history read from the ship's own base holds no one else's commit as this sprint'
   written whole.
 
 Writes everything the validation printed to --out (the reviewer and the next writer read it) and
-prints one JSON document {verdict: pass|repair|stop, head, reason, output}: `repair` when the
-writer can fix it next round (a gate, a deploy script's failure, a revision, a seed, a probe),
-`stop` when no writer can (a missing credential, a script's exit 2, a validation that cannot run). It exits 0 for every verdict, and 2
-only on a wrong call.
+prints one JSON document {verdict: pass|repair|stop, stage, class, command, head, reason, output}:
+`repair` when the writer can fix it next round (a gate, a deploy script's failure, a revision, a
+seed, a probe), `stop` when no writer can (a missing credential, a script's exit 2, a validation
+that cannot run). `stage` is `gates` or `rehearsal` (empty when the validation did not run),
+`class` the failure's class (`gates`, or the rehearsal's: `script`, `provider`, ...) and `command`
+the deploy command the rehearsal failed at (empty otherwise), as author_check.py gives them. It
+exits 0 for every verdict, and 2 only on a wrong call.
 """
 import json
 import os
@@ -74,18 +77,21 @@ def main(argv):
                     doc = {"verdict": "stop", "reason": "the rehearsal printed no verdict", "gates": ""}
                 text = f"{doc.get('gates', '')}\n\n== rehearsal ({doc.get('stage', '')}): {doc.get('verdict')} " \
                        f"{doc.get('class', '')}\n{doc.get('reason', '')}\n{r.stderr[-2000:]}"
-                res = {"verdict": doc.get("verdict", "stop"), "reason": doc.get("reason", ""), "text": text}
+                res = {"verdict": doc.get("verdict", "stop"), "reason": doc.get("reason", ""), "text": text,
+                       "stage": doc.get("stage", ""), "class": doc.get("class", ""), "command": doc.get("command", "")}
         else:
             r = subprocess.run(["bash", os.path.join(GATES, "validate.sh"), done, "--base", base, *allow],
                                capture_output=True, text=True)
             failing = "the foundation's validation fails" if done == "foundation" else "the validation fails"
             res = {"verdict": "pass" if r.returncode == 0 else "repair" if r.returncode == 1 else "stop",
-                   "reason": "" if r.returncode == 0 else failing, "text": r.stdout + r.stderr}
+                   "reason": "" if r.returncode == 0 else failing, "text": r.stdout + r.stderr,
+                   "stage": "gates", "class": "" if r.returncode == 0 else "gates", "command": ""}
     else:
         res = {"verdict": "stop", "reason": f"the order's done is {done!r}, not foundation or all", "text": ""}
     with open(opts["out"], "w") as f:
         f.write(res["text"])
-    print(json.dumps({"verdict": res["verdict"], "head": head, "reason": res["reason"][-1500:], "output": opts["out"]}))
+    print(json.dumps({"verdict": res["verdict"], "stage": res.get("stage", ""), "class": res.get("class", ""),
+                      "command": res.get("command", ""), "head": head, "reason": res["reason"][-1500:], "output": opts["out"]}))
     return 0
 
 

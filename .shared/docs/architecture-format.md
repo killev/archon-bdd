@@ -194,8 +194,10 @@ reference:                       # optional, as in version 1
 
   - An address is `https://<host>[/<path>]`: no credential, query or fragment.
   - Exit 0: done. Exit 2: nothing in the files can mend it (the credential refused, a quota, the
-    provider not answering). Any other exit: the files' fault; what it printed says why (a build
-    log's end).
+    provider not answering). The gates hold this: each command, run with no network, must exit 2
+    (`launch.py deploy-offline`), so a script decides by what it could reach, not by the first
+    command that fails. Any other exit: the files' fault; what it printed says why (a build log's
+    end).
   - Safe to run again for the same commit. `provision` runs in every round.
   - **Only its own resources (the hard rule).** The provider's account holds other people's
     projects. A script creates, and afterwards updates, only the resources the product names as its

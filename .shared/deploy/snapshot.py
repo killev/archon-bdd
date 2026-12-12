@@ -556,7 +556,8 @@ def rehearse(repo, pr, mode="all", unsealed=()):
                     stop = True
                     reason += (f"\ndeploy.{e.extra.get('command')} is sealed and this sprint's order does not unseal it: "
                                "no writer of this sprint may change it.")
-                return 1, {"verdict": "stop" if stop else "repair", "class": e.cls, "reason": reason, "candidate": cand}
+                return 1, {"verdict": "stop" if stop else "repair", "class": e.cls, "reason": reason, "candidate": cand,
+                           "command": e.extra.get("command", "")}
     except (product.Refused, state.Refused) as e:
         return 1, {"verdict": "stop", "class": "refused", "reason": redacted(repo, f"refused: {e}"), "candidate": cand}
     return 0, {"verdict": "pass", "class": "", "reason": "", "candidate": cand, "url": url, "loaded": loaded}
