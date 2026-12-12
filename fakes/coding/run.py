@@ -95,10 +95,23 @@ def reset():
     p = subprocess.run(["bash", "-euo", "pipefail", "ops/reset.sh"], cwd=os.path.dirname(here),
                        capture_output=True, text=True)
     return None if p.returncode == 0 else f"Error: Command failed: bash ops/reset.sh\n{p.stderr[-200:]}"
-def spec(title, error=None):
+def spec(title, error=None, file="home.spec.js"):
     res = [] if "--list" in sys.argv else [{"duration": 10, "errors": [{"message": error}] if error else []}]
-    return {"title": title, "file": "home.spec.js", "line": 1 + len(title) % 7, "tags": [],
+    return {"title": title, "file": file, "line": 1 + len(title) % 7, "tags": [],
             "tests": [{"status": "unexpected" if error else "expected", "results": res}]}
+# As Playwright does: a positional argument is a pattern for the test files' paths; --grep's value is not one.
+args, positional = sys.argv[1:], []
+while args:
+    a = args.pop(0)
+    if a == "--grep":
+        args = args[1:]
+    elif not a.startswith("-"):
+        positional.append(a)
+with open(os.path.join(os.environ.get("TMPDIR", "/tmp"), "runner-args.jsonl"), "a") as f:
+    f.write(json.dumps(sys.argv[1:]) + "\n")
+def chosen(file):
+    import re
+    return not positional or any(re.search(p, os.path.join(here, file)) for p in positional)
 # As Playwright does: a run writes its output folder, by default under tests/ (test-results).
 outdir = next((a[len("--output="):] for a in sys.argv if a.startswith("--output=")), os.path.join(here, "test-results"))
 if "--list" not in sys.argv:
@@ -119,7 +132,8 @@ else:
         err = err or f"Error: page.goto: net::ERR_CONNECTION_REFUSED at {base}/ ({e})"
     specs.append(spec("the home page shows the feature @R1.a", err))
 for t in case.get("tests", []):
-    specs.append(spec(t["title"], None if "--list" in sys.argv else (reset() or t.get("error"))))
+    if chosen(t.get("file", "home.spec.js")):
+        specs.append(spec(t["title"], None if "--list" in sys.argv else (reset() or t.get("error")), t.get("file", "home.spec.js")))
 if case.get("break") and "--list" not in sys.argv:
     urllib.request.urlopen(base + "/__fake/break", timeout=5).read()
 json.dump({"suites": [{"title": "home.spec.js", "file": "home.spec.js", "specs": specs, "suites": []}],
@@ -609,6 +623,7 @@ g(d, "checkout", "-q", "sprint")
 # 8. rc.23: validate.sh's tests mode, as the tests writer and the pack run it. The lint command of
 #    code.yaml runs after the static check (A1): a test file the linter refuses fails the mode on
 #    the lint line, though the static check passes. The output ends with one line per gate (A2).
+#    `--only` narrows the reference and the red checks to the named test files.
 LP = copy_pack(f"{FAKE_ROOT}/pack-tests-mode")  # the forms' own gates stood in: their form is not this case
 write(f"{LP}/.shared/gates/requirements.py", 'print("requirements: stand-in, pass")\n')
 write(f"{LP}/.shared/gates/architecture.py", 'print("architecture: stand-in, pass")\n')
@@ -657,6 +672,44 @@ g(d, "commit", "-qam", "tests: round 2, lint clean")
 r = vtests(d)
 ok("validate.sh tests: the same tests, lint clean, pass the mode") if r.rc == 0 and "lint: clean" in r.out \
     else fail(f"validate.sh tests, lint clean: rc {r.rc}: {r.out}")
+# The narrow run for the tests writer: `--only` with one of two changed test files runs the reference
+# and the red checks on that file's tests alone; the forms, the static check and the lint run whole,
+# so a static fault in the other file still fails it. The pack's own run (no --only) judges both.
+A_T, B_T = "the list shows the item @R1.a", "the list is sorted @R1.a"
+g(d, "rm", "-q", "tests/home.spec.js")
+write(f"{d}/tests/a.spec.js", SPEC_LINES.replace("step 0", A_T))
+write(f"{d}/tests/b.spec.js", SPEC_LINES.replace("step 0", B_T).replace("await page.goto('/');", "await page.waitForTimeout(100);", 1))
+write(f"{d}/tests/case.json", json.dumps({"no_default": True, "tests": [
+    {"title": A_T, "file": "a.spec.js", "error": "Error: expect(locator).toBeVisible() failed\nExpected: visible"},
+    {"title": B_T, "file": "b.spec.js"}]}) + "\n")
+g(d, "add", "-A")
+g(d, "commit", "-qm", "tests: round 3, two files")
+ARGS_LOG = f"{os.environ.get('TMPDIR', '/tmp')}/runner-args.jsonl"
+if os.path.exists(ARGS_LOG):
+    os.remove(ARGS_LOG)
+r = vtests(d, "--only", "tests/a.spec.js")
+said = r.out.split("\n")
+block = said[said.index("== gates") + 1:-1] if "== gates" in said else []
+runs = [json.loads(l) for l in open(ARGS_LOG)] if os.path.exists(ARGS_LOG) else []
+red_runs = [a for a in runs if "--list" not in a and "--grep" not in a]
+if (r.rc == 1 and "FAIL  python3 tests.py static" in block and "pass  python3 tests.py red --only tests/a.spec.js" in block
+        and any("tests/b.spec.js:" in l and "waits a fixed time" in l for l in said) and f"'{B_T}'" not in r.out
+        and red_runs and all(a[-1:] == ["tests/a.spec.js"] for a in red_runs)):
+    ok("validate.sh tests --only tests/a.spec.js: the red check runs and judges that file's tests alone; the static check, "
+       "still whole, fails the other file's fault")
+else:
+    fail(f"--only: rc {r.rc} | block {block} | red runs {red_runs}: {r.out}")
+r = vtests(d)
+if r.rc == 1 and f"red: '{B_T}' passes before the code" in r.out and "FAIL  python3 tests.py static" in r.out:
+    ok("validate.sh tests without --only (the pack's run): both files' tests are judged")
+else:
+    fail(f"the whole run: rc {r.rc}: {r.out}")
+r = vtests(d, "--only", "tests/none.spec.js")
+r2 = run(["bash", f"{LP}/.shared/gates/validate.sh", "all", "--only", "tests/a.spec.js"], cwd=d, merge=True)
+if r.rc == 2 and "--only names tests/none.spec.js, which is no test file" in r.out and r2.rc == 2 and "--only is for the tests mode only" in r2.out:
+    ok("validate.sh --only: a file that is not there, or another mode, is refused before any gate runs")
+else:
+    fail(f"--only refused: rc {r.rc} {r.out} | rc {r2.rc} {r2.out}")
 
 if left() == "empty" and records() == 0:
     ok("at the end: nothing of any check is left, no record")

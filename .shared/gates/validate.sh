@@ -13,6 +13,13 @@
 #                                            the source's examples passing on the
 #                                            reference, and every new or changed test
 #                                            failing on a check
+#   <pack>/.shared/gates/validate.sh tests --only tests/<file>...
+#                                            the same, but the reference and the red
+#                                            checks judge the tests of the named files
+#                                            alone (the forms, the static check and the
+#                                            lint still run whole): the tests writer's
+#                                            shorter run while it works; the pack's own
+#                                            run never passes --only
 #   <pack>/.shared/gates/validate.sh all [--allow <path>]...
 #                                            the full validation: the requirements, the
 #                                            architecture (its form, app.yaml's form, then
@@ -69,8 +76,13 @@ cd "$(git rev-parse --show-toplevel)" || exit 2
 mode=all
 mode_given=""
 allow=()
+only=()
+only_given=""
 while [ $# -gt 0 ]; do
   case "$1" in
+    --only) only_given=1; shift
+            while [ $# -gt 0 ] && [ "${1#--}" = "$1" ] && [ "${1#tests/}" != "$1" ]; do only+=("$1"); shift; done
+            [ "${#only[@]}" -gt 0 ] || { echo "validate.sh: --only needs one or more test files (tests/<file>)"; exit 2; } ;;
     --base) [ $# -ge 2 ] && [ -n "$2" ] || { echo "validate.sh: --base needs a ref"; exit 2; }
             export BASE="$2"; shift 2 ;;
     --allow) [ $# -ge 2 ] && [ -n "$2" ] || { echo "validate.sh: --allow needs a path"; exit 2; }
@@ -78,7 +90,7 @@ while [ $# -gt 0 ]; do
     lint|requirements|tests|all|foundation)
       [ -z "$mode_given" ] || { echo "validate.sh: one mode only"; exit 2; }
       mode="$1"; mode_given=1; shift ;;
-    *) sed -n '2,63p' "$G/validate.sh"; exit 2 ;;
+    *) sed -n '2,70p' "$G/validate.sh"; exit 2 ;;
   esac
 done
 if [ -z "$mode_given" ]; then
@@ -89,6 +101,12 @@ if [ -z "$mode_given" ]; then
 fi
 if [ "${#allow[@]}" -gt 0 ] && [ "$mode" != foundation ] && [ "$mode" != all ]; then
   echo "validate.sh: --allow is for the foundation and the full validation only"; exit 2
+fi
+if [ -n "$only_given" ]; then
+  [ "$mode" = tests ] || { echo "validate.sh: --only is for the tests mode only"; exit 2; }
+  for f in "${only[@]}"; do
+    [ -f "$f" ] && [ ! -L "$f" ] || { echo "validate.sh: --only names $f, which is no test file of this checkout"; exit 2; }
+  done
 fi
 fail=0
 gates=()
@@ -121,7 +139,9 @@ case "$mode" in
   tests) run python3 "$G/requirements.py"; run python3 "$G/architecture.py" --form-only
          run python3 "$G/tests.py" static
          linter
-         run python3 "$G/tests.py" reference; run python3 "$G/tests.py" red ;;
+         if [ -n "$only_given" ]; then
+           run python3 "$G/tests.py" reference --only "${only[@]}"; run python3 "$G/tests.py" red --only "${only[@]}"
+         else run python3 "$G/tests.py" reference; run python3 "$G/tests.py" red; fi ;;
   all) run python3 "$G/frozen.py" check --allow ${allow[@]+"${allow[@]}"}
        run python3 "$G/requirements.py"; run python3 "$G/architecture.py"; run python3 "$G/launch.py" form --kind coding
        run alint check -c .alint.yml

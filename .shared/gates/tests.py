@@ -31,6 +31,10 @@ in BASE_URL; it stops everything after.
                       reference, the source the work copies: run before any code,
                       so a test asking for what the source does not do is caught
                       before anyone builds it;
+  tests.py red|reference --only tests/<file>...
+                      the same, of the tests of the named files alone (validate.sh
+                      tests --only: the tests writer's shorter run while it works);
+                      the pack's own gates never pass --only;
   tests.py final      every test passes, each feature within its own time budget;
                       and the pack's standard checks hold on every page the tests
                       opened: no text is cut off by its own box (clipped.js), in the
@@ -61,7 +65,8 @@ of the tests, the app's `reset` (docs/architecture/app.yaml) puts its data back;
 is given the copy under test (serve.App.test_values), so each test can set up the data it
 needs in that copy (tests-format.md).
 
-Usage: tests.py static [--foundation]|red|reference|final|history   (run from the repository root)
+Usage: tests.py static [--foundation]|red [--only <file>...]|reference [--only <file>...]|final|history
+(run from the repository root)
 Prints what fails, one line each, and exits 1 when anything does.
 """
 import contextlib
@@ -455,9 +460,10 @@ WHY = {"harness": "on the harness (the runner, the browser or the app's reach), 
        "code": "on its own code, not a check"}
 
 
-def red(problems, only, label="red", root="."):
+def red(problems, only, label="red", root=".", files=()):
     """The tests titled in `only` (file, title) fail, each on a check: against the working app
-    (a foundation's), or a blank page while an older product's app is not there yet."""
+    (a foundation's), or a blank page while an older product's app is not there yet. With
+    `files`, the runner runs those test files alone."""
     unwell = None
     try:
         with app_or_blank(root) as (url, blank, app):
@@ -466,7 +472,7 @@ def red(problems, only, label="red", root="."):
             if unwell:
                 unwell = f"before the tests: {unwell}"
             else:
-                rep, _ = playwright([], cwd=root, base_url=url, app=app)
+                rep, _ = playwright([*files], cwd=root, base_url=url, app=app)
                 unwell = app.health(since=before) if app is not None else None
     except AppFailure as e:
         problems.append(f"{label}: the app failed at its {e.phase}, so no test is judged red on it: {e.why}"); return
@@ -503,8 +509,16 @@ def reference_line(t, ids):
             f"so it asks for what the source does not do: {said}")
 
 
-def reference(problems):
-    """The tests of every example marked on_reference pass on the reference."""
+def of_files(test_file, files):
+    """Whether a test's file (as the runner reports it: from the tests' own folder, or from the
+    repository root) is one of `files` (paths from the repository root, `tests/<file>`)."""
+    f = test_file.replace(os.sep, "/")
+    return any(p == f or p == f"tests/{f}" or (p.startswith("tests/") and p.endswith(f"/{f}")) for p in files)
+
+
+def reference(problems, files=()):
+    """The tests of every example marked on_reference pass on the reference. With `files`, only
+    the tests of those files are run and judged."""
     examples, _ = requirements()
     ids = {x for x, e in examples.items() if e["on_reference"]}
     if not ids:
@@ -515,15 +529,18 @@ def reference(problems):
     try:
         with serve.App(ref) as r:
             r.reset()
-            rep, _ = playwright(["--grep", grep_for(ids)], base_url=r.url)
+            rep, _ = playwright(["--grep", grep_for(ids), *files], base_url=r.url)
     except (RuntimeError, FileNotFoundError) as e:
         problems.append(f"reference: the reference does not start: {e}"); return
-    tests = tests_of(rep)
+    tests = [t for t in tests_of(rep) if not files or of_files(t["file"], files)]
     if rep.get("errors"):
         problems.append("reference: the run did not finish cleanly: " + errors(rep))
     ran = set().union(*(t["tags"] for t in tests)) if tests else set()
-    for x in sorted(ids - ran):
-        problems.append(f"reference: no test of {x} ran on the reference")
+    if files:
+        print(f"reference: the tests of {', '.join(files)} alone (--only): an example whose tests are elsewhere is not judged")
+    else:
+        for x in sorted(ids - ran):
+            problems.append(f"reference: no test of {x} ran on the reference")
     for t in tests:
         if t["status"] != "expected":
             problems.append(reference_line(t, ids))
@@ -911,6 +928,20 @@ class NoStep(Exception):
     pass
 
 
+def only_files():
+    """The files after `--only` (red and reference): test files of this checkout, `tests/<file>`."""
+    extra = sys.argv[2:]
+    if not extra:
+        return []
+    if extra[0] != "--only" or len(extra) < 2:
+        raise NoStep(" ".join(sys.argv[1:]))
+    files = [os.path.normpath(f).replace(os.sep, "/") for f in extra[1:]]
+    for f in files:
+        if not f.startswith("tests/") or ".." in f.split("/") or not os.path.isfile(f) or os.path.islink(f):
+            raise Discovery(f"--only names {f}, which is no test file of this checkout (tests/<file>)")
+    return files
+
+
 def run_step(step, problems):
     if step == "static":
         extra = sys.argv[2:]
@@ -918,19 +949,20 @@ def run_step(step, problems):
             raise NoStep(" ".join([step, *extra]))
         static(problems, foundation=extra == ["--foundation"])
     elif step == "red":
+        files = only_files()
         trees = []
         try:
             at_0, _ = bodies(checkout(base(), trees))
         finally:
             drop(trees)
         at, _ = bodies(ROOT)
-        changed = {t for t, h in at.items() if at_0.get(t) != h}
+        changed = {t for t, h in at.items() if at_0.get(t) != h and (not files or of_files(t[0], files))}
         if changed:
-            red(problems, changed)
+            red(problems, changed, files=files)
         else:
-            print("red: no test is new or changed")
+            print("red: no test is new or changed" + (f" in {', '.join(files)}" if files else ""))
     elif step == "reference":
-        reference(problems)
+        reference(problems, only_files())
     elif step == "final":
         final(problems)
     elif step == "history":
