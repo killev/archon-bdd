@@ -68,7 +68,9 @@ def compact(v):
 # interview's own work before the loop, not committed (the lenses' catalogue; in the feature
 # interview also the draft and the owner's log, restored from the ticket by the parent run).
 A = {"key": "architecture", "inputs": INPUTS, "log": LOG, "cat": CAT, "base": BASE, "own_file": "docs/architecture/data.yaml",
-     "work": {"docs/architecture/interview/lens-questions.yaml": "- id: L1\n"}}
+     "work": {"docs/architecture/interview/lens-questions.yaml": "- id: L1\n",
+              # outside the write-set and not committed, as a sprint's checkout holds many such files
+              "docs/requirements/product.brief.md": "The brief, as the product's interview left it.\n"}}
 FLOG = "docs/requirements/home.owner.md"
 FCAT = "docs/requirements/home.questions.yaml"
 FREQ = "docs/requirements/home.yaml"
@@ -83,7 +85,7 @@ F = {"key": "feature", "log": FLOG, "cat": FCAT, "own_file": FREQ,
      "base": {"docs/requirements/product.brief.md": "The brief.\n", "docs/requirements/plan/rules.md": "Every page loads fast.\n",
               "docs/requirements/home.brief.md": "The brief.\n\n## This feature\n\nthe home page\n",
               "docs/requirements/home.parts.md": "# Parts\n\n- the slider\n"},
-     "work": {FREQ: FREQ0, FCAT: FCAT0, FLOG: FLOG0}}
+     "work": {FREQ: FREQ0, FCAT: FCAT0, FLOG: FLOG0, "docs/requirements/home.brief.md": "The brief, restored from the ticket.\n"}}
 
 
 def new_repo(name, pl=None):
@@ -421,6 +423,19 @@ iv, its = run_case("e17", writer=selfc)
 check(done(its) and its[0]["after"]["changed"] == ["docs/architecture/data.yaml"],
       "E17: a self-made commit inside the write-set is the turn's change; done")
 
+
+def selfc_all_a(pk, pr):
+    r = good(pk, pr)
+    git("add", "-A", cwd=".")
+    git("commit", "-qm", "writer's own commit", cwd=".")
+    return r
+
+
+iv, its = run_case("e17-all", writer=selfc_all_a)
+check(done(its) and its[0]["after"]["changed"] == ["docs/architecture/data.yaml"],
+      "E17, Fable's S4 F1: a self-made commit of everything: a file not committed when the turn began, outside the write-set, "
+      "is unchanged in content and is no change; done", str(its[0].get("after") or its[-1].get("stop")))
+
 # E19: an unseal entry the gate refuses: the next turn reads the refusal and removes it.
 iv, its = run_case("e19", writer=by_turn({
     1: lambda pk, pr: (write("docs/architecture/interview/unseal.yaml", "- {path: ops/reset.sh, decision: A30, why: x}\n"), good(pk, pr))[1],
@@ -680,6 +695,19 @@ def selfc_f(pk, pr):
 iv, its = fcase("f-e17", writer=selfc_f)
 check(done(its) and its[0]["after"]["changed"] == [FREQ], "E17:F: a self-made commit inside the write-set is the turn's change; done")
 
+
+def selfc_all_f(pk, pr):
+    r = good_f(pk, pr)
+    git("add", "-A", cwd=".")
+    git("commit", "-qm", "writer's own commit", cwd=".")
+    return r
+
+
+iv, its = fcase("f-e17-all", writer=selfc_all_f)
+check(done(its) and its[0]["after"]["changed"] == [FREQ],
+      "E17:F, Fable's S4 F1: a self-made commit of everything (the brief, the log and the catalogue, none committed when the turn "
+      "began) changes nothing but the feature's file; done", str(its[0].get("after") or its[-1].get("stop")))
+
 # E18, E43: the log and the catalogue are put back as the run's copies hold them (no HEAD has them).
 def e43(pk, pr):
     with open(FLOG, "a") as f:
@@ -844,7 +872,7 @@ SPL = {"key": "source", "log": FLOG, "cat": FCAT, "own_file": FREQ,
               "docs/architecture/app.yaml": "version: 1\nreference:\n  cwd: reference\n  start: [python3, -m, http.server]\n  ready: /\n",
               "reference/index.html": "<h1>Software that lasts</h1>\n<div class=\"slider\">three slides, six seconds each, on hover too</div>\n",
               "reference/about.html": "<h1>Our team</h1>\n"},
-     "work": {FREQ: SREQ0, FCAT: FCAT0, FLOG: SLOG0, SPARTS: SPARTS0}}
+     "work": {FREQ: SREQ0, FCAT: FCAT0, FLOG: SLOG0, SPARTS: SPARTS0, "docs/requirements/home.brief.md": "The brief, restored from the ticket.\n"}}
 
 
 def marked():
@@ -1082,10 +1110,58 @@ def selfc_all(pk, pr):
 
 
 iv, its = scase("s-e17-all", writer=by_turn({1: selfc_all}, same_s))
-check(done(its) and FREQ in its[1]["after"]["changed"] and SPARTS in its[1]["after"]["changed"]
+check(done(its) and its[1]["after"]["changed"] == [FREQ]
       and "check requirements 2]" in iv.file(SPARTS) and iv.file(FLOG) == SLOG0,
       "E17:S, plan 2.3: a self-made commit of everything, the parts the look wrote included, puts no protected input "
       "outside the write-set: its content is the copy's, and the correction goes on", str(its[-1].get("stop")))
+
+# Fable's S4 F1: a protected input with no copy (the catalogue was absent when the loop began) that a
+# correction creates and commits: put back as the turn's start had it (absent), and named.
+repo = new_repo("s-nocat", SPL)
+os.remove(f"{repo}/{FCAT}")
+
+
+def cat_commit(pk, pr):
+    r = then_to("R4.d", "Software that lasts")(pk, pr)
+    write(FCAT, "- id: Q9\n")
+    git("add", "-A", cwd=".")
+    git("commit", "-qm", "writer's own commit", cwd=".")
+    return r
+
+
+iv, its = scase("s-nocat", repo=repo, writer=by_turn({1: cat_commit}, same_s))
+check(done(its) and its[1]["after"]["put_back"] == [FCAT] and not os.path.exists(f"{iv.repo}/{FCAT}") and its[1]["after"]["changed"] == [FREQ],
+      "Fable's S4 F1: a protected input the correction created and committed is put back as the turn's start had it: removed, and named",
+      str(its[1].get("after") if len(its) > 1 else its[-1].get("stop")))
+
+# Fable's S4 F2: a mark is never lost by silence. Correction 1 unmarks R13.a with a quote one word off
+# (refused); correction 2 names nothing: the gate's `marks` line fails, and at the bound the run stops.
+UNGROUNDED = ("unmarked: R13.a lost `on_reference` and no ground is recorded for it. Name it under `unmarked` with `by` and "
+              "`quote` (the words of an answer or a rule, copied exactly), or put `on_reference: true` back.")
+iv, its = scase("s-f2", writer=by_turn({1: unmark("R13.a", "the slider stops while the pointer is over it"), 2: same_s}, same_s),
+                reviewer=looks({1: ["R13.a"], 2: [], 3: []}))
+st = stopped(its)
+check(its[2].get("gate", {}).get("verdict") == "fail" and "== marks: FAIL: unmarked: R13.a lost" in its[2]["gate"]["output"]
+      and UNGROUNDED in its[2]["gate"]["output"]
+      and "== look.py unmarked: pass" in its[2]["gate"]["output"] and st and st[0] == "decide" and "after 2 corrections" in st[1],
+      "Fable's S4 F2: a correction that names nothing after a refused unmarking fails the marks line; at the bound the run stops",
+      str(its[-1].get("gate", {}).get("output", ""))[:500])
+iv, its = scase("s-f2-silent", writer=by_turn({1: lambda pk, pr: {**unmark("R13.a", "")(pk, pr), "unmarked": []},
+                                               2: unmark("R13.a", Q4[4:])}, same_s),
+                reviewer=looks({1: ["R13.a"], 2: [], 3: []}))
+check(its[1]["gate"]["verdict"] == "fail" and "== marks: FAIL: unmarked: R13.a lost" in its[1]["gate"]["output"]
+      and UNGROUNDED in its[1]["gate"]["output"] and UNGROUNDED in its[2]["pick"]["prompt"]
+      and done(its) and its[2]["gate"]["verdict"] == "pass",
+      "Fable's S4 F2: a correction that removes a mark and names nothing fails the marks line; the next one grounds it", its[1]["gate"]["output"][:400])
+
+# Fable's S4 F3: the loop ends on the look's verdicts of marked examples only, as look.py record counts
+# them: an id the look names that is not marked starts no correction.
+iv, its = scase("s-f3", reviewer=lambda n, pr: {"examples": page_look(n, pr, differs=[])["examples"]
+                                                 + [{"id": "R99.z", "verdict": "differs", "seen": "x", "at": "1280x800 /"},
+                                                    {"id": "R4.d", "verdict": "differs", "seen": "y", "at": "1280x800 /"}]})
+check(done(its) and kinds(its) == ["none1"] and counts(iv)["differs"] == 0,
+      "Fable's S4 F3: a look naming an unmarked id, or a marked one twice, differing ends done with no correction (the first verdict counts)",
+      str(kinds(its)))
 
 # E29w:S: the iteration dies after the correction's writer: the resume writes it again.
 iv, its = scase("s-e29w", writer=by_turn({1: then_to("R4.d", "Software that lasts")}, same_s), most=1)

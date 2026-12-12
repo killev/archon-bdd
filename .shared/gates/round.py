@@ -239,10 +239,16 @@ def differs(then):
     """Every path whose state now is not its state in `then`: a path missing from one side is as
     that side's HEAD; the commits since `then`'s HEAD count too (a writer that committed)."""
     now = tree()
-    out = {p for p in set(then["paths"]) | set(now["paths"]) if then["paths"].get(p) != now["paths"].get(p)}
+    names = set(then["paths"]) | set(now["paths"])
     if now["head"] != then["head"]:
-        out |= set(git("diff", "--name-only", then["head"], now["head"]).split())
-    return sorted(p for p in out if not p.startswith(".archon/"))
+        names |= {p for p in git("diff", "--name-only", "-z", then["head"], now["head"]).split("\0") if p}
+
+    def at(side, p):  # the path's state on that side: as recorded, else as that side's HEAD has it
+        if p in side["paths"]:
+            return side["paths"][p]
+        r = subprocess.run(["git", "show", f"{side['head']}:{p}"], capture_output=True)
+        return hashlib.sha256(r.stdout).hexdigest() if r.returncode == 0 else "-"
+    return sorted(p for p in names if not p.startswith(".archon/") and at(then, p) != at(now, p))
 
 
 def match(path, pats):
@@ -294,14 +300,14 @@ def markers():
     return load(state_dir() / "turns.json", [])
 
 
-def put_back(path, copy):
-    """A protected input as the run's copy has it, else as HEAD has it, else absent. True when it
-    had to be put back."""
+def put_back(path, copy, head="HEAD"):
+    """A protected input as the run's copy has it, else as `head` (the turn's start: a writer's own
+    commit is not the state to keep) has it, else absent. True when it had to be put back."""
     src = artifacts() / copy if copy else None
     if src is not None and src.is_file():
         want = src.read_bytes()
     else:
-        p = subprocess.run(["git", "show", f"HEAD:{path}"], capture_output=True)
+        p = subprocess.run(["git", "show", f"{head}:{path}"], capture_output=True)
         want = p.stdout if p.returncode == 0 else None
     have = Path(path).read_bytes() if os.path.isfile(path) else None
     if have == want:
@@ -348,6 +354,25 @@ def render(name, values):
 def common_values():
     return {"subject": inp("subject"), "context": inp("context"), "kind": inp("kind"), "number": inp("number"),
             "feature": inp("feature"), "pack": str(PACK), "reference": inp("reference"), "artifacts": str(artifacts())}
+
+
+def marked_ids(f):
+    """(the ids marked on_reference, every example id) of docs/requirements/<f>.yaml, each once in
+    the file's order; (None, None) when the file does not parse."""
+    import yaml
+    try:
+        doc = yaml.safe_load(open(f"docs/requirements/{f}.yaml")) or {}
+    except (OSError, yaml.YAMLError):
+        return None, None
+    marked, every = [], []
+    for r in (doc.get("rules") or []) if isinstance(doc, dict) else []:
+        for e in (r.get("examples") or []) if isinstance(r, dict) else []:
+            if not isinstance(e, dict) or str(e.get("id", "")) in every:
+                continue
+            every.append(str(e.get("id", "")))
+            if e.get("on_reference") is True:
+                marked.append(str(e.get("id", "")))
+    return marked, every
 
 
 def keep_copies(pl, refresh=False):
@@ -483,6 +508,10 @@ def pick():
         # (text 29: "When this is a second attempt, the checks refused the first").
         given["gate"] = c["gate_output"] if c["verdict"] == "fail" else ""
         keep_copies(pl)
+        if not (st / "marked.json").is_file():
+            # The examples marked on_reference before any correction: one that loses its mark must
+            # have its ground recorded (table_source, "marks").
+            save(st / "marked.json", sorted(marked_ids(inp("feature"))[0] or []))
     prompt = ""
     if writer != "none":
         prompt = render(f"{pl['texts']}.{writer}.md", {**common_values(), **given})
@@ -521,7 +550,7 @@ def after():
     kept = {f: v for f, v in reply.items() if f in used}
     save(st / "reply.json", kept)
 
-    back = [p for p, copy in pl["protected"] if put_back(p, copy)]
+    back = [p for p, copy in pl["protected"] if put_back(p, copy, turn["head"])]
     for p in back:
         print(f"round after: {p} is not the writer's; put back", file=sys.stderr)
     changed = differs(load(st / "start.json", tree()))
@@ -587,7 +616,27 @@ def table_source(turn):
     py = [sys.executable, "-B"]
     return [("requirements.py", py + [str(G / "requirements.py"), req]),
             ("feasibility.py", py + [str(G / "feasibility.py"), req]),
-            ("look.py unmarked", py + [str(G / "look.py"), "unmarked", f, str(state_dir() / "reply.json")])]
+            ("look.py unmarked", py + [str(G / "look.py"), "unmarked", f, str(state_dir() / "reply.json")]),
+            ("marks", lambda: marks_grounded(f))]
+
+
+def marks_grounded(f):
+    """Every example marked on_reference when the loop began that is still in the file and no longer
+    marked has its ground in the parts (`- <id>: unmarked,`, which look.py unmarked writes when the
+    quote holds): a mark is never lost by silence, also when a later correction names nothing. A file
+    that does not parse passes here; requirements.py says so."""
+    now, every = marked_ids(f)
+    if now is None:
+        return True, "the requirements do not parse: requirements.py says why"
+    parts = Path(f"docs/requirements/{f}.parts.md")
+    lines = parts.read_text().splitlines() if parts.is_file() else []
+    lost = [i for i in load(state_dir() / "marked.json", []) if i in every and i not in now
+            and not any(l.startswith(f"- {i}: unmarked,") for l in lines)]
+    if not lost:
+        return True, "every example that lost on_reference has its ground in the parts"
+    return False, "\n".join(f"unmarked: {i} lost `on_reference` and no ground is recorded for it. Name it under `unmarked` "
+                            "with `by` and `quote` (the words of an answer or a rule, copied exactly), or put "
+                            "`on_reference: true` back." for i in lost)
 
 
 TABLES = {"architecture": table_architecture, "requirements": table_requirements, "source": table_source}
@@ -716,7 +765,14 @@ def look_record(pl, c, raw, review):
     if p.returncode or not isinstance(counts, dict):
         stop("decide", "look.py record: " + (p.stdout + p.stderr).strip()[-600:])
     keep_copies(pl, refresh=True)
-    verdicts = {str(e.get("id", "")): str(e.get("verdict", "")) for e in review["examples"] if isinstance(e, dict)}
+    # As look.py record takes them: the examples marked on_reference in the file as it is now, each
+    # once, its first verdict; an id the look names that is not marked starts no correction.
+    marked = set(marked_ids(inp("feature"))[0] or [])
+    verdicts = {}
+    for e in review["examples"]:
+        i, v = (str(e.get("id", "")), str(e.get("verdict", ""))) if isinstance(e, dict) else ("", "")
+        if i in marked and i not in verdicts and v in ("holds", "differs", "not_seen"):
+            verdicts[i] = v
     return {"counts": counts, "verdicts": verdicts, "differs": sorted(i for i, v in verdicts.items() if v == "differs")}
 
 
