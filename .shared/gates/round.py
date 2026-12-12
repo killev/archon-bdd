@@ -1,0 +1,557 @@
+#!/usr/bin/env python3
+"""The shared round's steps: `bdd-round/bdd-round.yaml` runs one per node. One iteration of a
+place's loop is one writer turn; this script chooses it, holds it to its write-set and its gates,
+records it, and decides what comes next.
+
+    round.py pick | after | gate | commit | decide
+
+The place's parameters arrive as INPUTS_* (the block's `with:`); the outputs of the nodes this step
+reads as environment variables the block sets from `$node.output` (a skipped node's is empty):
+PREV_ASK and PREV_DECIDE (pick: the wait's answer and the decision of the last iteration, as Archon
+recorded them), THIS_WRITE and THIS_APPLY (after: the
+writers' replies), THIS_REVIEW, THIS_REVIEW_SOURCE and THIS_REVIEW_TESTS (decide). Each step prints
+its typed result on stdout, one JSON document; a technical stop prints `round <step>: STOP: <why>`
+on stderr and exits 1, so the node and the run fail with the reason.
+
+What survives the iterations is read from state, never from the iteration's number: the answer
+logs, git, and the place's folder in the run's artifacts, `$ARTIFACTS_DIR/round/<place>/`:
+
+  carry.json   what the next author turn needs from the last one: the gate's result, the review,
+               the count of author turns and of each kind, the quiet rounds, what was asked
+  turn.json    the turn pick chose: its kind, its numbers, the answer, what its prompt was given
+  turns.json   the marker of every turn this run recorded (`turn: <run> <kind><k>`): a turn found
+               there is not written again when the iteration runs again after a stop
+  base.json    the checkout as the pack last left it (every path that differs from HEAD, with its
+               hash): pick stops when the checkout differs from it outside the place's own files
+  start.json   the checkout when the turn began: after compares the writer's work with it
+  gate.json, gate.txt, reply.json   this turn's gate result (whole), and the writer's reply as kept
+
+The places (PLACES) switched to the round so far: the architecture interview (rc.23 S2). A place's
+row names its writers' texts (bdd-round/texts/<place>.<what>.md), its log and the inputs a writer
+may not change (put back, as rc.22 did); its gate table is in TABLES and its policy in POLICIES.
+"""
+import fnmatch
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+G = Path(__file__).resolve().parent
+PACK = Path(os.environ.get("PACK_DIR") or G.parent.parent)
+TEXTS = PACK / "bdd-round" / "texts"
+
+
+def inp(name, default=""):
+    return os.environ.get("INPUTS_" + name.upper(), default)
+
+
+PLACE = inp("place")
+# The interviews' logs and their run copies: the copy is made before any agent runs (the host's
+# `baseline`), the log is written from it by the workflow only, and the nodes after the loop
+# compare the two ($ARTIFACTS_DIR/owner.md, as rc.22).
+PLACES = {
+    "architecture": {
+        "log": "docs/architecture/architecture.owner.md",
+        "log_copy": "owner.md",
+        "log_header": "# The architect's answers\n\nWord for word, as given, written by the workflow and never by an agent.\n",
+        # protected inputs: (path, the run's copy under $ARTIFACTS_DIR or None): put back after the writer
+        "protected": [("docs/architecture/architecture.owner.md", "owner.md"),
+                      ("docs/architecture/interview/questions.yaml", "questions.yaml")],
+        "lint_left": True,  # a lint configuration file is the gate's to refuse, with what to do
+        "texts": "architecture",
+        "writer": {"author": "write"},
+        "used": {"author": ["questions", "ask"]},
+        "last_review": "last-review.json",
+        "commits": False,
+    },
+}
+REPLY_FIELDS = ["replies", "unchecked", "blocked", "upward", "rewritten", "unmarked", "questions", "ask", "summary"]
+GATE_BUDGET = 20000
+
+
+def place():
+    if PLACE not in PLACES:
+        stop("place", f"{PLACE!r} is not a place of the round (the places so far: {', '.join(PLACES)})")
+    return PLACES[PLACE]
+
+
+def artifacts():
+    a = os.environ.get("ARTIFACTS_DIR", "")
+    if not a:
+        stop("state", "ARTIFACTS_DIR is not set: the round keeps its state in the run's artifacts")
+    return Path(a)
+
+
+def state_dir():
+    d = artifacts() / "round" / PLACE
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def run_id():
+    try:
+        return json.loads(os.environ["ARCHON_NODE_EXECUTION"])["runId"]
+    except (KeyError, ValueError, TypeError):
+        stop("state", "ARCHON_NODE_EXECUTION names no run: a turn's marker needs the run's id")
+
+
+def stop(step, why):
+    """A technical stop: the node fails, and the run with it, naming why."""
+    print(f"round {step}: STOP: {why}", file=sys.stderr)
+    sys.exit(1)
+
+
+def git(*a, check=True):
+    p = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", *a], capture_output=True, text=True)
+    if check and p.returncode:
+        stop("git", f"git {' '.join(a)}: {p.stderr.strip()}")
+    return p.stdout
+
+
+def jenv(name):
+    """A node's output passed in the environment: parsed JSON, or None when the node was skipped."""
+    v = os.environ.get(name, "")
+    if not v.strip():
+        return None
+    try:
+        return json.loads(v)
+    except ValueError:
+        return v
+
+
+def load(path, default):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def save(path, data):
+    tmp = f"{path}.tmp"
+    with open(tmp, "w") as f:
+        json.dump(data, f, indent=1, ensure_ascii=False)
+    os.replace(tmp, path)
+
+
+def compact(value):
+    """A value as Archon puts a node's output field into a text: JSON with no spaces."""
+    return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
+
+
+# ---------------------------------------------------------------------------------------------
+# The checkout as a set of paths that differ from HEAD.
+
+def tree():
+    """{"head": HEAD, "paths": {path: sha256 | "-" (deleted)}} for every path that differs from
+    HEAD: staged, changed in the tree or untracked (outside .archon/)."""
+    out = git("status", "--porcelain=v1", "-z", "--untracked-files=all").split("\0")
+    paths, i = set(), 0
+    while i < len(out):
+        line = out[i]
+        i += 1
+        if len(line) <= 3:
+            continue
+        paths.add(line[3:])
+        if line[0] in "RC" and i < len(out):
+            paths.add(out[i])
+            i += 1
+    state = {}
+    for p in sorted(paths):
+        if p.startswith(".archon/"):
+            continue
+        if os.path.islink(p):
+            state[p] = "link:" + os.readlink(p)
+        elif os.path.isfile(p):
+            with open(p, "rb") as f:
+                state[p] = hashlib.sha256(f.read()).hexdigest()
+        else:
+            state[p] = "-"
+    return {"head": git("rev-parse", "HEAD").strip(), "paths": state}
+
+
+def differs(then):
+    """Every path whose state now is not its state in `then`: a path missing from one side is as
+    that side's HEAD; the commits since `then`'s HEAD count too (a writer that committed)."""
+    now = tree()
+    out = {p for p in set(then["paths"]) | set(now["paths"]) if then["paths"].get(p) != now["paths"].get(p)}
+    if now["head"] != then["head"]:
+        out |= set(git("diff", "--name-only", then["head"], now["head"]).split())
+    return sorted(p for p in out if not p.startswith(".archon/"))
+
+
+def match(path, pats):
+    for p in pats:
+        if p.endswith("/") and path.startswith(p):
+            return True
+        if path == p or fnmatch.fnmatch(path, p):
+            return True
+    return False
+
+
+def own():
+    return [g for g in inp("own").split() if g]
+
+
+def lint_config():
+    """The lint configuration files `docs/architecture/code.yaml` names (its `lint.config`), at
+    HEAD and in the tree: the architecture gate says what to do with one written in an interview."""
+    import yaml
+    out = set()
+    for text in (git("show", "HEAD:docs/architecture/code.yaml", check=False),
+                 open("docs/architecture/code.yaml").read() if os.path.isfile("docs/architecture/code.yaml") else ""):
+        try:
+            doc = yaml.safe_load(text or "") or {}
+        except yaml.YAMLError:
+            continue
+        cfg = (doc.get("lint") or {}).get("config") if isinstance(doc, dict) and isinstance(doc.get("lint"), dict) else None
+        if isinstance(cfg, str):
+            cfg = [cfg]
+        out |= {str(c) for c in cfg or []}
+    return out
+
+
+# ---------------------------------------------------------------------------------------------
+# State that survives the iterations (rule 3 of the plan's 2.3).
+
+CARRY0 = {"author_n": 0, "kinds": {}, "review": "", "verdict": "", "gate_output": "", "quiet": 0,
+          "asked": False, "questions": "", "asks": [], "answers": 0, "decided": "", "before": None}
+
+
+def carry():
+    c = dict(CARRY0)
+    c.update(load(state_dir() / "carry.json", {}))
+    return c
+
+
+def markers():
+    return load(state_dir() / "turns.json", [])
+
+
+def put_back(path, copy):
+    """A protected input as the run's copy has it, else as HEAD has it, else absent. True when it
+    had to be put back."""
+    src = artifacts() / copy if copy else None
+    if src is not None and src.is_file():
+        want = src.read_bytes()
+    else:
+        p = subprocess.run(["git", "show", f"HEAD:{path}"], capture_output=True)
+        want = p.stdout if p.returncode == 0 else None
+    have = Path(path).read_bytes() if os.path.isfile(path) else None
+    if have == want:
+        return False
+    if want is None:
+        os.remove(path)
+    else:
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        Path(path).write_bytes(want)
+    return True
+
+
+def record_answer(pl, key, questions, answer):
+    """The answer, word for word, into the run's copy of the log and from there into the log,
+    once by its key (rc.22's `record`): the log is the workflow's and never an agent's."""
+    copy = artifacts() / pl["log_copy"]
+    body = copy.read_text() if copy.is_file() else pl["log_header"]
+    mark = f"<!-- answer {key} -->"
+    if mark not in body:
+        n = max([int(x) for x in re.findall(r"^## Round (\d+)\s*$", body, re.M)] or [0]) + 1
+        body += f"\n## Round {n}\n\n{mark}\n\n### Asked\n\n{questions}\n\n### Answered\n\n{answer}\n"
+        copy.write_text(body)
+        print(f"round pick: the answer recorded as round {n} of {pl['log']}", file=sys.stderr)
+    else:
+        print(f"round pick: the answer {key} was recorded already", file=sys.stderr)
+    Path(pl["log"]).parent.mkdir(parents=True, exist_ok=True)
+    Path(pl["log"]).write_text(body)
+
+
+# ---------------------------------------------------------------------------------------------
+# The texts: bdd-round/texts/<place>.<what>.md, each placeholder {{name}} filled in one pass.
+
+def render(name, values):
+    path = TEXTS / name
+    if not path.is_file():
+        stop("render", f"no text {path.relative_to(PACK)}")
+    text = path.read_text()
+    missing = sorted({m for m in re.findall(r"\{\{(\w+)\}\}", text) if m not in values})
+    if missing:
+        stop("render", f"{name}: no value for {', '.join('{{' + m + '}}' for m in missing)}")
+    return re.sub(r"\{\{(\w+)\}\}", lambda m: str(values[m.group(1)]), text)
+
+
+def common_values():
+    return {"subject": inp("subject"), "context": inp("context"), "kind": inp("kind"), "number": inp("number"),
+            "pack": str(PACK)}
+
+
+# ---------------------------------------------------------------------------------------------
+
+def pick():
+    pl = place()
+    st = state_dir()
+    c = carry()
+    # An iteration that runs again after its decision was kept (the run died between decide and the
+    # engine's record of it) is that turn again, not the next: the carry goes back to before it.
+    last = jenv("PREV_DECIDE")
+    last_turn = last.get("turn", "") if isinstance(last, dict) else ""
+    if c["decided"] and c["decided"] != last_turn and c.get("before") is not None:
+        print(f"round pick: {c['decided']} was decided, and the engine has no record of it: deciding it again",
+              file=sys.stderr)
+        c = {**CARRY0, **c["before"]}
+        save(st / "carry.json", c)
+    prev = os.environ.get("PREV_ASK", "")
+    ask = jenv("PREV_ASK")
+    answer = ask.get("text", "") if isinstance(ask, dict) else ""
+
+    # The log as the workflow wrote it: an agent's change, or a log the workflow did not write,
+    # is undone before anything reads it (rc.22's `record`).
+    log, copy = pl["log"], artifacts() / pl["log_copy"]
+    if copy.is_file():
+        if not os.path.isfile(log) or Path(log).read_bytes() != copy.read_bytes():
+            print(f"round pick: {log} was changed by someone else than the workflow; putting it back", file=sys.stderr)
+            Path(log).parent.mkdir(parents=True, exist_ok=True)
+            Path(log).write_bytes(copy.read_bytes())
+    elif os.path.isfile(log):
+        print(f"round pick: a log appeared at {log} that the workflow did not write; removing it", file=sys.stderr)
+        os.remove(log)
+
+    # The checkout as the pack left it: a path that differs from what the pack last recorded,
+    # outside the place's own files, is not this turn's to take (a path the last turn stopped on
+    # is still there, or the checkout changed between the iterations).
+    base = load(st / "base.json", None)
+    if base is not None:
+        protected = {p for p, _ in pl["protected"]}
+        stray = [p for p in differs(base) if not match(p, own()) and p not in protected]
+        if stray:
+            stop("pick", f"the checkout differs from what the pack recorded at {', '.join(stray)}: put "
+                         "these paths back as the pack left them, then resume (the pack's fault before the "
+                         "writer, or a path the last turn stopped on, still there)")
+
+    key, logged = "", False
+    if prev.strip():
+        if not answer.strip():
+            stop("pick", "an empty answer: nothing to record or apply")
+        key = hashlib.sha1(f"{run_id()}\n{c['answers']}\n{c['questions']}\n{answer}".encode()).hexdigest()[:12]
+        record_answer(pl, key, c["questions"], answer)
+        logged = True
+
+    kind = "author"
+    k = c["kinds"].get(kind, 0) + 1
+    n = c["author_n"] + 1
+    marker = f"turn: {run_id()} {kind}{k}"
+    resumed = marker in markers()
+    writer = "none" if resumed else pl["writer"][kind]
+    given = {"gate": c["gate_output"], "review": c["review"]}
+    prompt = ""
+    if writer != "none":
+        prompt = render(f"{pl['texts']}.{writer}.md", {**common_values(), **given})
+    start = tree()
+    save(st / "start.json", start)
+    save(st / "base.json", start)
+    turn = {"kind": kind, "writer": writer, "n": n, "k": k, "key": key, "marker": marker, "resumed": resumed,
+            "answer": answer, "questions": c["questions"] if key else "", "head": start["head"], "given": given}
+    save(st / "turn.json", turn)
+    if resumed:
+        print(f"round pick: {kind}{k} was recorded before the stop: not written again", file=sys.stderr)
+    print(json.dumps({"kind": kind, "writer": writer, "n": n, "k": k, "key": key, "logged": logged,
+                      "logs": log if logged else "", "prompt": prompt}, ensure_ascii=False))
+
+
+def after():
+    pl = place()
+    st = state_dir()
+    turn = load(st / "turn.json", None)
+    if turn is None:
+        stop("after", "no turn.json: pick did not run in this iteration")
+    raw = os.environ.get("THIS_WRITE", "").strip() or os.environ.get("THIS_APPLY", "").strip()
+    reply = jenv("THIS_WRITE") or jenv("THIS_APPLY") or {}
+    if turn["resumed"]:  # its reply was kept when it was written
+        print(json.dumps({"ok": True, "changed": [], "put_back": [], "note": "resumed: the turn was recorded before the stop"}))
+        return
+    if turn["writer"] != "none" and not isinstance(reply, dict):
+        stop("after", f"the writer's reply is not the reply form: {raw[:300]}")
+    reply = {f: reply.get(f) for f in REPLY_FIELDS if f in reply}
+    # A field this place and kind do not use, filled: left out of what is kept, named in the note.
+    used = set(pl["used"].get(turn["kind"], []))
+    extra = sorted(f for f, v in reply.items() if f not in used and v not in (None, "", [], False))
+    kept = {f: v for f, v in reply.items() if f in used}
+    save(st / "reply.json", kept)
+
+    back = [p for p, copy in pl["protected"] if put_back(p, copy)]
+    for p in back:
+        print(f"round after: {p} is not the writer's; put back", file=sys.stderr)
+    changed = differs(load(st / "start.json", tree()))
+    left = lint_config() if pl["lint_left"] else set()
+    outside = [p for p in changed if not match(p, own()) and p not in left]
+    if outside:
+        stop("after", f"the {turn['kind']} writer changed paths outside its write-set: {', '.join(outside)}; nothing "
+                      "of the turn is recorded. Put them back as they were (git), then resume")
+    note = f"the reply filled fields this turn does not use, left out: {', '.join(extra)}" if extra else ""
+    print(json.dumps({"ok": True, "changed": changed, "put_back": back, "note": note}, ensure_ascii=False))
+
+
+# ---------------------------------------------------------------------------------------------
+# The gate tables, by place: (name, command). Each runs in the checkout; exit 0 passes.
+
+def table_architecture():
+    kind = inp("kind")
+    py = [sys.executable, "-B"]
+    t = [("architecture.py --interview", py + [str(G / "architecture.py"), "--interview"]),
+         (f"launch.py form --kind {kind}", py + [str(G / "launch.py"), "form", "--kind", kind])]
+    if kind == "coding":
+        t.append(("order.py unsealed", py + [str(G / "order.py"), "unsealed"]))
+    return t
+
+
+TABLES = {"architecture": table_architecture}
+
+
+def gate():
+    pl = place()
+    st = state_dir()
+    turn = load(st / "turn.json", None)
+    if turn is None:
+        stop("gate", "no turn.json: pick did not run in this iteration")
+    table = TABLES[inp("gate") or PLACE]()
+    results = []
+    for name, cmd in table:
+        try:
+            p = subprocess.run(cmd, capture_output=True, text=True)
+        except OSError as e:
+            stop("gate", f"{name} cannot run: {e}")
+        results.append((name, p.returncode == 0, (p.stdout + p.stderr).strip()))
+    verdict = "pass" if all(ok for _, ok, _ in results) else "fail"
+    whole = "\n\n".join(f"== {n}: {'pass' if ok else 'FAIL'}\n{o}" for n, ok, o in results)
+    (st / "gate.txt").write_text(whole + "\n")
+    if verdict == "pass":
+        output = "pass"
+    else:
+        # Rule 5: every gate's own line first, then what the failing ones printed, within the budget.
+        heads = "\n".join(f"== {n}: pass" if ok else f"== {n}: FAIL: {(o.splitlines() or [''])[-1][:200]}"
+                          for n, ok, o in results)
+        tails = "\n\n".join(f"== {n}\n{o}" for n, ok, o in results if not ok)
+        room = max(GATE_BUDGET - len(heads) - 2, 0)
+        output = heads + "\n\n" + (tails if len(tails) <= room else "[cut: the whole is gate.txt]\n" + tails[-room:])
+    save(st / "gate.json", {"verdict": verdict, "output": output, "gates": [[n, ok] for n, ok, _ in results]})
+    record = "checkpoint" if not pl["commits"] else ""
+    print(json.dumps({"verdict": verdict, "output": output, "save": bool(record), "record": record, "paths": ""},
+                     ensure_ascii=False))
+
+
+def commit():
+    pl = place()
+    st = state_dir()
+    turn = load(st / "turn.json", None)
+    if turn is None:
+        stop("commit", "no turn.json: pick did not run in this iteration")
+    g = load(st / "gate.json", {"output": ""})
+    head = git("rev-parse", "HEAD").strip()
+    if pl["commits"]:
+        stop("commit", f"{PLACE}: a place that commits is not switched to the round yet")
+    # An interview records its turn in the run's artifacts, not in git (rc.22 commits nothing here).
+    mk = markers()
+    if turn["marker"] not in mk:
+        save(st / "turns.json", mk + [turn["marker"]])
+    save(st / "base.json", tree())
+    review, prompt = "none", ""
+    if turn["kind"] == "author" and inp("review") == "checker":
+        p = subprocess.run([sys.executable, "-B", str(G / "order.py"), "ids"], capture_output=True, text=True)
+        if p.returncode:
+            stop("commit", "order.py ids: " + (p.stdout + p.stderr).strip()[-600:])
+        try:
+            decisions = json.loads(p.stdout)["decisions"]
+        except (ValueError, KeyError, TypeError):
+            stop("commit", "order.py ids printed no decisions: " + p.stdout[-300:])
+        review = "checker"
+        prompt = render(f"{pl['texts']}.review.md", {**common_values(), "decisions": compact(decisions),
+                                                     "gate": g["output"], "review": carry()["review"]})
+    print(json.dumps({"head": head, "committed": False, "review": review, "review_prompt": prompt, "subject": ""},
+                     ensure_ascii=False))
+
+
+# ---------------------------------------------------------------------------------------------
+# The policies: what a turn's result decides. Each returns (done, the questions, note) and
+# updates the carry it is given.
+
+def policy_interview(pl, c, turn, verdict, reply, review):
+    """rc.22's interviews (their `tally` and `until_bash`): asked at once; done with nothing to ask,
+    a passing check and no finding, or, nothing to ask and the check passing, after three rounds
+    that asked nothing; a check still failing after five such rounds ends the loop (the node
+    after the loop fails the run). A finding for anyone but the writer is the place's person's."""
+    findings = (review or {}).get("findings") or [] if isinstance(review, dict) else []
+    wrote = (reply.get("questions") or "").strip() if reply.get("ask") is True else ""
+    parts = [wrote] if wrote else []
+    whom = inp("whom") or "owner"
+    theirs = [f for f in findings if isinstance(f, dict) and f.get("fix_by") != "writer"]
+    if theirs:
+        parts.append(f"From the review, for the {whom} (answer `F1: <your answer>`):\n"
+                     + "\n".join(f"**F{i}** {f.get('where', '')}: {f.get('what', '')}" for i, f in enumerate(theirs, 1)))
+    ask = bool(parts)
+    c["quiet"] = c["quiet"] + (0 if ask else 1)
+    if ask:
+        done = False
+    elif verdict == "pass":
+        done = not findings or c["quiet"] >= 3
+    else:
+        done = c["quiet"] >= 5
+    note = "the check still fails after five rounds that asked nothing" if done and verdict != "pass" else ""
+    return done, "\n\n".join(parts), note
+
+
+POLICIES = {"interview": policy_interview}
+
+
+def decide():
+    pl = place()
+    st = state_dir()
+    turn = load(st / "turn.json", None)
+    if turn is None:
+        stop("decide", "no turn.json: pick did not run in this iteration")
+    c = carry()
+    if c.get("decided") == turn["marker"] and c.get("before") is not None:
+        c = {**CARRY0, **c["before"]}  # this turn was decided before a stop: decide it again from before
+    before = {k: v for k, v in c.items() if k not in ("before",)}
+    g = load(st / "gate.json", {"verdict": "", "output": ""})
+    reply = load(st / "reply.json", {})
+    raw = {"checker": os.environ.get("THIS_REVIEW", ""), "source": os.environ.get("THIS_REVIEW_SOURCE", ""),
+           "tests": os.environ.get("THIS_REVIEW_TESTS", "")}.get(inp("review"), "").strip()
+    review = jenv({"checker": "THIS_REVIEW", "source": "THIS_REVIEW_SOURCE", "tests": "THIS_REVIEW_TESTS"}.get(inp("review"), "THIS_REVIEW"))
+    kind, n = turn["kind"], turn["n"]
+    policy = POLICIES.get(inp("policy"))
+    if policy is None:
+        stop("decide", f"no policy {inp('policy')!r}")
+    c["kinds"] = {**c["kinds"], kind: c["kinds"].get(kind, 0) + 1}
+    if kind == "author":
+        c["author_n"] = n
+        c["verdict"], c["gate_output"] = g["verdict"], g["output"]
+        if raw:
+            c["review"] = raw
+            if pl.get("last_review"):
+                (artifacts() / pl["last_review"]).write_text(raw)
+    done, questions, note = policy(pl, c, turn, g["verdict"], reply, review)
+    out = {"done": done, "ask": bool(questions), "questions": "", "asks": "[]", "whom": "", "n": n, "kind": kind,
+           "verdict": c["verdict"], "review": c["review"], "conflicts": "[]", "asked": bool(questions), "note": note,
+           "turn": turn["marker"]}
+    if questions:
+        whom = inp("whom") or "owner"
+        asks = [{"role": whom, "ids": [], "question": questions}]
+        c.update({"questions": questions, "asks": asks, "answers": c["answers"] + 1, "asked": True})
+        out.update({"questions": render(f"{pl['texts']}.ask.md", {"questions": questions}), "asks": compact(asks),
+                    "whom": whom})
+    else:
+        c["asked"] = False
+    c["decided"], c["before"] = turn["marker"], before
+    save(st / "carry.json", c)
+    print(json.dumps(out, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    steps = {"pick": pick, "after": after, "gate": gate, "commit": commit, "decide": decide}
+    if len(sys.argv) != 2 or sys.argv[1] not in steps:
+        print(__doc__, file=sys.stderr)
+        sys.exit(2)
+    steps[sys.argv[1]]()
