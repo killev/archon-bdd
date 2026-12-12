@@ -71,12 +71,19 @@ Architectures written before these six lenses may hold other areas (`operations.
 
 ```yaml
 lint:
-  config: [<the linter's configuration file>]   # frozen with the quality files
-  command: "<runs the linter>"      # exits 0 when clean; run from the repository root
-  install: "<installs it>"          # optional: what the command needs installed first
+  config: [<every file that configures the linter or the formatter, their ignore files among them>]   # named here, written by the foundation, sealed with it
+  command: "<runs the linter and the formatter's check>"   # exits 0 when clean; run from the repository root
+  install: "<installs them>"        # optional: what the command needs installed first
 ```
 
-The package knows no language: it runs `lint.command` and freezes `lint.config`.
+The package knows no language: it runs `lint.command` and seals `lint.config`. The architecture
+names these paths and writes none of the files; what they must hold is a decision (standard
+C1). The foundation's delivery writes them with the code they check and runs the command until
+it passes; its reviewer holds them to the decisions; the foundation's seal freezes them with
+the files `app.yaml` names, and a feature sprint changes one only as "A sealed file a sprint's
+data needs changed" says. Every setting of the linter and the formatter is in a file named
+here. `lint.command` calls the linter and the formatter themselves, with their flags written
+out, not a script the package file defines: that file is not sealed.
 
 ### `tests.yaml`: the environment and the budget
 
@@ -90,7 +97,13 @@ costs:                              # estimated seconds per example, by kind (st
   interaction: 3
   layout-sweep: 8
   write: 10
+state:                          # what a test's setup writes directly (standards T1); absent: nothing
+  - { table: counter, columns: [value] }
+  - { table: changes, columns: [id, direction, value, created_at] }
 ```
+
+`state` is no decision and takes no id. It is there when a decision has the tests write a store
+directly, and names every table and column that setup writes.
 
 `feasibility.py` holds every feature to these: its examples × their cost within its
 budget, and no example that needs another environment (a key, a secret, another start)
@@ -115,26 +128,24 @@ app:
   start: [bash, ops/start.sh]    # brings every service up DETACHED and exits 0
                                  # (docker compose -p "$NAME" -f "$COMPOSE_FILE" -f "$BDD_COMPOSE_OVERRIDE" up -d)
   stop: [bash, ops/stop.sh]      # required: the only teardown (containers, networks, volumes)
-  reset: [bash, ops/reset.sh]    # puts the data back as the tests expect it
+  reset: [bash, ops/reset.sh]    # puts the data back to the seeded state
   dirty: [bash, ops/dirty.sh]    # changes the data, so the reset has something to undo
   fingerprint: [bash, ops/fingerprint.sh]   # prints one line that changes when the data does
   ready: { path: /__bdd/ready, timeout_seconds: 180 }   # answers 2xx once everything is up
   revision: /__bdd/revision      # answers the 40-character commit the app was built from
   helpers: [ops/lib.py, web/Dockerfile]   # optional: other files the commands rely on (frozen with them)
   probes:                        # what the launch check asks; each answer must hold `contains`
-    - { path: /, status: 200, contains: "<a marker the framework's page holds>" }
+    - { path: /, status: 200, contains: "<a marker every page of the app holds>" }
     - { path: /admin, status: 200, contains: "<a marker of the admin>" }
     - { path: /__bdd/ready, status: 200, contains: '"database":"ok"', needs: [db] }
-deploy:                          # absent: the product has no deploy target
-  provider: vercel
-  project: <the wished project name>   # lower case, digits, . _ -
-  resources: [{ id: db, integration: neon, plan: <plan id or name>, region: <optional, e.g. fra1> }]
-  secret_names: [DATABASE_URL, APP_SECRET]   # names only; the values live with the provider
-  build: vercel                  # the build runs on the provider, never here
-  seed: { endpoint: /__bdd/seed }   # the deployment loads its test content itself
-  files: [vercel.json, app/__bdd/seed/route.ts, content/seed.json]   # the deploy files
-  probes:
-    - { path: /, status: 200, contains: "<a marker>" }
+deploy:                               # absent: the product has no deploy target
+  credentials: [<TOKEN_NAME>, <TEAM_NAME>]     # names only: variables the credential file holds
+  provision: [bash, ops/deploy/provision.sh]   # makes the test environment exist
+  deploy: [bash, ops/deploy/deploy.sh]         # deploys the files it is run in
+  promote: [bash, ops/deploy/promote.sh]       # points the permanent address at a deployment
+  seed: { endpoint: /__bdd/seed }              # optional: the deployment loads its test content itself
+  files: [<what the deployment needs beyond the app>]   # the deploy files
+  probes: [{ path: /, status: 200, contains: "<a marker>" }]
 reference:                       # optional, as in version 1
   url: https://example.com
 ```
@@ -168,25 +179,57 @@ reference:                       # optional, as in version 1
   started again.
 - **Reset.** `fingerprint`, `dirty`, the fingerprint differs, `reset`, the fingerprint is as
   before; `dirty` on one copy leaves another copy's fingerprint as it was.
-- **`deploy`.** Only what the architecture decides: the provider, the wished project name, the
-  resources and plans, the secrets' names, the seed endpoint, the probes, and `files`: the deploy
-  files, what the deployment needs beyond the app (the provider's configuration, the seed
-  endpoint's code and the content it loads). They are the only files a deploy repair may change;
-  the foundation writes them after its architecture and they are frozen at its seal. The seed
-  endpoint answers a POST carrying `Authorization: Bearer $BDD_SEED_KEY` (a provider secret the
-  pack sets) with JSON `{"loaded": <how many items>}`; the deployment answers `revision` with
-  `$BDD_REVISION`, which the pack gives its build. The deploy and the seed are safe to run twice for one commit: an
-  answer lost on the way is followed by the same call again. The provider's ids,
-  the team and the real address are not architecture: `docs/deploy.json` holds them, written
-  by the provision step, never by an agent. `launch.py form` refuses any other key.
+- **`deploy`.** How the product reaches its test environment, as three commands the foundation
+  writes and seals with the lifecycle scripts, each a script under `ops/`:
+
+  | Command | Given (besides the credential's variables and `$BDD_STATE_DIR`) | Must do | Last line of stdout |
+  |---|---|---|---|
+  | `provision` | `$BDD_SEED_KEY`, when `deploy.seed` is there | Make everything the deployment needs exist: created only when missing, found again by its id in the script's record (below), never by its name alone. Store `$BDD_SEED_KEY` as the deployment's variable of that name. The addresses answer anyone (no sign-in in front: the pack's checks send no credential). | the permanent address |
+  | `deploy` | `$BDD_REVISION` | Deploy the files of the current folder, built on the provider, as a deployment with an address of its own that answers `app.revision` with `$BDD_REVISION`. Leave the permanent address where it points. | that deployment's address |
+  | `promote` | `$BDD_DEPLOYMENT` (the address `deploy` printed) | Point the permanent address at that deployment. | the permanent address |
+
+  All three run through `run.py` like the lifecycle commands (a list of words, `bash -euo
+  pipefail`, the short environment), from the repository's root in a clean copy of the commit
+  being deployed (its tracked files only), never from the checkout. For all three:
+
+  - An address is `https://<host>[/<path>]`: no credential, query or fragment.
+  - Exit 0: done. Exit 2: nothing in the files can mend it (the credential refused, a quota, the
+    provider not answering). Any other exit: the files' fault; what it printed says why (a build
+    log's end).
+  - Safe to run again for the same commit. `provision` runs in every round.
+  - **Only its own resources (the hard rule).** The provider's account holds other people's
+    projects. A script creates, and afterwards updates, only the resources the product names as its
+    own. It deletes nothing, anywhere. It changes nothing it did not create.
+  - **How it knows its own:** `$BDD_STATE_DIR`, a folder the pack keeps for this product's deploy
+    scripts between runs, outside the repository. A script writes there the provider's id of each
+    thing at the moment it creates it (ids only, never a secret), and from then on touches only what
+    that record holds.
+  - **A name already taken.** When a resource of a name the product wants exists and the record does
+    not hold it, the script did not create it: it is not adopted, not changed and not deployed to.
+    The script says which name is taken and exits 2. The run stops; a person chooses.
+  - It reads the credential only from the named variables, and never prints it, writes it to a file
+    or passes it as an argument.
+  - It brings its own tools at exact versions (standard C5); nothing is installed on the machine
+    for it.
+
+  `credentials` names the variables the commands read the provider's credential
+  from; the pack sets them for the command alone, from a file no agent reads. `files` is what the
+  deployment needs beyond the app. The seed endpoint answers a POST carrying
+  `Authorization: Bearer $BDD_SEED_KEY` with JSON `{"loaded": <how many items>}`. The pack runs
+  the commands and then checks for itself: the revision at the address, the seed, the probes.
+  Where it is hosted, the resources and their plans are decisions (`system.yaml`), held by
+  review against the provision script. `launch.py form` refuses any other key.
 - **Frozen.** The files `app.yaml` names (the Compose file, each command's script and every
-  file it sources, the helpers) are frozen with the architecture (`frozen.py`), as are
-  `docs/foundation.json` and `docs/deploy.json` once there: a later change to one needs its
-  `requirements:` line in `tests/changes.md`, like a change to `docs/`.
+  file it sources, the deploy commands' scripts and what they source, the helpers, the deploy
+  files) are frozen with the architecture (`frozen.py`), as is `docs/pack/foundation.json`: a
+  later change to one needs its `requirements:` line in `tests/changes.md`, like a change to the
+  requirements or the architecture.
 - **A sealed file a sprint's data needs changed.** When a feature sprint adds data the seed must
   load or the reset must put back, the lifecycle scripts or the deploy files that do it must
-  change, and they are sealed. The architecture interview names each such file, once, in
-  `docs/architecture/interview/unseal.yaml`, with the decision that needs it:
+  change, and they are sealed. So is a lint configuration file (`lint.config`), when a decision
+  of the sprint changes what the linter or the formatter checks. The architecture interview
+  names each such file, once, in `docs/architecture/interview/unseal.yaml`, with the decision
+  that needs it:
   `- {path: ops/reset.sh, decision: A57, why: "the history table is emptied with the counts"}`.
   Only a sealed file (`frozen.py unsealed`) and a decision this sprint adds or changes may be
   named (`order.py unsealed` checks it). The sprint's order lists the file under `files` as
@@ -204,7 +247,7 @@ app:                       # the work being built
   cwd: app                 # its folder, from the repository root
   start: [bash, scripts/start.sh]  # serves on $PORT; $NAME is a name no other run uses
   ready: /                 # a path that answers 2xx once it is up
-  reset: [bash, scripts/reset.sh]  # optional: puts the data back as the tests expect it
+  reset: [bash, scripts/reset.sh]  # optional: puts the data back to the seeded state
   stop: [bash, scripts/stop.sh]    # optional: what the process group does not cover
 reference:                 # optional: the source the work copies, started the same way, or url:
   cwd: reference
@@ -227,12 +270,18 @@ Everything a writer needs from the gates is here; their source is not to be read
   image carrying that project's label (`com.docker.compose.project`), and only those. For a
   product with a foundation a failed start, reset or stop fails the test gates; there is no
   blank page. A coding sprint starts only on a working foundation: `launch.py base` checks
-  that the base it is pinned to holds `docs/foundation.json` and passes `launch.py local` in a
-  checkout of that commit apart from the sprint's. When a sprint's architecture adds a deploy
-  target, resource or secret name, `launch.py deploy-delta` says so (`provision`), and the
-  deterministic provision operation creates it before the snapshot deploys; no agent does. The launch check (`launch.py local`) runs two copies side by side (A and B) and checks
-  everything the list above says, the Tailscale address included, and that after each copy's
-  own `stop` nothing of it is left. Every command runs as the next item says.
+  that the base it is pinned to holds `docs/pack/foundation.json` and passes `launch.py local` in a
+  checkout of that commit apart from the sprint's. The launch check (`launch.py local`) runs two copies side by side (A and B) and checks
+  everything the list above says, and that after each copy's
+  own `stop` nothing of it is left. It builds from the files a commit would hold: nothing
+  ignored (installed modules, a runner's output) is in the build. With a `deploy` block, every
+  round's validation also rehearses: the pack runs `provision` and `deploy` on the round's files
+  and checks the deployment (in a foundation, `promote` too). No agent runs them. The pack refuses
+  the words `delete`, `remove`, `destroy`, `purge`, `prune` and `rm` in the deploy scripts and in
+  what they source, in any letter case, inside a longer word and in a comment too; the flags
+  `--rm` and `--remove-orphans` are not refused (`launch.py deploy-words`): they need no
+  cleanup, since they run in a copy the pack throws away. Every command runs as the next item
+  says.
 - **`app.yaml`.** A command is a list of words (`[bash, scripts/start.sh]`); an older plain
   string is accepted when it is a plain command line (words, quotes, `$PORT`, `$NAME`, `&&`
   between commands), and anything else (`;`, a pipe, a redirect, another variable, `$(…)`)
@@ -244,8 +293,15 @@ Everything a writer needs from the gates is here; their source is not to be read
   script runs as `bash -euo pipefail`: a variable it reads that is not set stops it, as does a
   failing command. The gates ask for `ready` every half second until it answers 2xx, for at most
   `app_start_seconds` of `<pack>/.shared/gates/settings.yaml` (180), and stop the whole process
-  group at the end. `reset` runs before every run of the tests. `lint.command` and
-  `lint.install` in `code.yaml` are read and run the same way.
+  group at the end. The gates run `reset` once before every run of the tests, so that a run does
+  not start from what the last one left. That run is the gates' own: no test relies on its
+  having happened, and each sets up its own state (`tests-format.md`, "Each test").
+  `tests/run.sh` is given the copy's values for that (`tests-format.md`, Layout).
+  `lint.command` and `lint.install` in
+  `code.yaml` are read and run the same way.
+- **`lint.config`.** In the interview, `architecture.py --interview` refuses a lint
+  configuration file written or changed there: the architecture names them and writes none.
+  From the foundation's first round on, the validation wants each of them on disk.
 - **`tests.yaml`.** `feasibility.py` adds up each feature's browser-checked examples at the
   cost of their `kind` (else `default`) and refuses a total over `budget.suite_seconds`.
   `test_seconds` is the timeout of one test. The pack's standard checks (`tests.py final`)

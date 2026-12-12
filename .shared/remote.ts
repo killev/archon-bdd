@@ -11,7 +11,8 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { forge, input } from 'archon:script';
+import { input } from 'archon:script';
+import { forge } from './forge.ts';
 import { type QualifiedPr, sameRepo } from './identity.ts';
 import { git, gitOrThrow } from './git.ts';
 

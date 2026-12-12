@@ -182,7 +182,7 @@ nodes:
               default: { type: [string, "null"] }
               standard: { type: [string, "null"] }
     prompt: |
-      You are the system lens of an architecture interview: the parts the work is made of, their boundaries and responsibilities, where each runs, the stores, and the outside services and embeds it talks to, with what happens when one is slow or gone. Where it runs includes both deployments `docs/architecture/app.yaml` (version 2) describes: on this computer, the Docker services the gates start (`app.services`), and, when the brief names a hosting target, the deploy target (`deploy`: provider, wished project name, the resources it needs, the names of its secrets). How each deployment is started, checked and reset is the pack's standard (`architecture-standards.md`, deployment): never ask it.
+      You are the system lens of an architecture interview: the parts the work is made of, their boundaries and responsibilities, where each runs, the stores, and the outside services and embeds it talks to, with what happens when one is slow or gone. Where it runs includes both deployments `docs/architecture/app.yaml` (version 2) describes: on this computer, the Docker services the gates start (`app.services`), and, when the brief names a hosting target, the deploy target (where it is hosted and the resources it needs there, as decisions; `deploy` holds the commands that reach it). How each deployment is started, checked and reset is the pack's standard (`architecture-standards.md`, deployment): never ask it.
       Your standards: the C4 model (system context and containers), arc42 sections 3, 5 and 7 (context, building blocks, deployment), and a timeout with a defined fallback on every outside call.
       Read `docs/requirements/product.brief.md` and `docs/requirements/product.parts.md` for
       what the product is, the subject below for what this sprint decides, and what
@@ -259,7 +259,7 @@ nodes:
     model: ['@bdd-lens', large]
     output_format: *lens_output
     prompt: |
-      You are the tests lens of an architecture interview: how the gates start the work for the UI tests, as `docs/architecture/app.yaml` says it (a new product: version 2, its services in Docker): what is started (a production build or a development server), what stands in for each outside service and store, with what data, and which of its probes needs which service; and, when the work copies something that runs and a plain `reference: {url: <the original>}` (the pack's standard T8) is not enough (several hosts, an original that refuses the gates), what `reference` starts instead. The rest of the tests' environment (state between examples, sign-in, browsers, budgets, costs, what only a review checks) is the pack's standard: never ask it.
+      You are the tests lens of an architecture interview: how the gates start the work for the UI tests, as `docs/architecture/app.yaml` says it (a new product: version 2, its services in Docker): what is started (a production build or a development server), what stands in for each outside service and store, with what data, and which of its probes needs which service; and, when the work copies something that runs and a plain `reference: {url: <the original>}` (the pack's standard T8) is not enough (several hosts, an original that refuses the gates), what `reference` starts instead. The rest of the tests' environment (sign-in, browsers, budgets, costs, what only a review checks) is the pack's standard: never ask it. That every test sets up its own state is the standard too (T1) and is not asked. The way a test does it is yours to ask, in one question, when this sprint adds data a test can change and `docs/architecture/tests.yaml` names no way that reaches it. Its `default` is a way that keeps every clause of T1 for every state a `given` can name, "nothing yet" too: it reaches data that is only ever added to, is fast, restarts no service, is not there on the deployment and works on the base. The app's own actions are such a way only where they can make every such state from any state.
       Your standards: ISO/IEC/IEEE 29119 (test environment and test data), and `$PACK_DIR/.shared/docs/architecture-standards.md`.
       Read `docs/requirements/product.brief.md` and `docs/requirements/product.parts.md` for
       what the product is, the subject below for what this sprint decides, and what
@@ -336,7 +336,7 @@ nodes:
     model: ['@bdd-lens', large]
     output_format: *lens_output
     prompt: |
-      You are the security lens of an architecture interview: secrets and where they live (the deployment's by name only, in `deploy.secret_names` of `docs/architecture/app.yaml`; their values never in the repository or on this computer), who may do what (sign-in on this computer and on the deployment are separate contracts), input that could do harm, what is exposed to whom, and what outside code is trusted.
+      You are the security lens of an architecture interview: secrets and where they live (the deployment's by name only, in a decision; the provision script sets them; their values never in the repository or on this computer), who may do what (sign-in on this computer and on the deployment are separate contracts), input that could do harm, what is exposed to whom, and what outside code is trusted.
       Your standards: for a web product, OWASP ASVS level 1 and the OWASP Top 10; otherwise the security requirements of ISO/IEC 25010 (confidentiality, integrity, authenticity) and the platform's own security guidance.
       Read `docs/requirements/product.brief.md` and `docs/requirements/product.parts.md` for
       what the product is, the subject below for what this sprint decides, and what
@@ -621,6 +621,7 @@ nodes:
             number: $INPUTS.number
 
         - id: write
+          mcp: { path: /etc/bdd/mcp/context7.json, optional: true }
           depends_on: [record]
           output_format:
             type: object
@@ -660,13 +661,13 @@ nodes:
             $LOOP_PREV.review.output
 
             The bdd pack sits at $PACK_DIR in this run only: in any file you write, name a file of the pack as `bdd pack: .shared/<path>`, never by that path. Read only this checkout's `docs/`, the pack's `$PACK_DIR/.shared/docs/`, the files you write, and
-            files the brief or the architect names. Never read the source of
+            files the brief or the architect names (a context7 lookup apart). Never read the source of
             `$PACK_DIR/.shared/gates/`: run a gate and read what it prints, and
             `$PACK_DIR/.shared/docs/architecture-format.md` says what the gates do with each file and
             which alint rule kinds there are. Never install or run anything but the gates,
             `alint list` and `alint check` (no package managers, linters, browsers or
-            servers): what you configure is installed and run by the first sprint. Never
-            look elsewhere on this computer.
+            servers): what you decide and name is installed, configured and run by the
+            first sprint. Never look elsewhere on this computer.
 
             In this pass:
             1. Settle every question of this sprint with a decision in the area file its
@@ -729,39 +730,62 @@ nodes:
                `docs/architecture/interview/questions.yaml`: the workflow puts it back. Never
                change a decision of an earlier sprint unless the architect answered this
                sprint's question by changing it.
-            4. `code.yaml` names the language's linter (its `lint` block): write the
-               configuration files it names, at the paths it names; their ignores list the
-               files the pack writes (`docs/`, `.alint.yml`, `tests/changes.md`,
-               `tests/mutations.md`), as standard C1 says. `tests.yaml` holds the environment,
-               the budget and the costs. `docs/architecture/app.yaml` says how the gates
-               build, start, check, reset and stop the work, and the source it copies when
-               there is one. For a foundation (an app.yaml not written yet) write version 2 as
+            4. `code.yaml` names the language's linter (its `lint` block): the path of every
+               file that will configure the linter or the formatter, their ignore files among
+               them, and the command, which calls the linter and the formatter themselves with
+               their flags written out. Write none of those files, and change none that is
+               there: the foundation's delivery writes them with the code they check and runs
+               the command until it passes (in a feature sprint they are sealed: step 5). What
+               they must hold is your decision under standard C1, in words their writer and
+               their reviewer are held to: which linter and which formatter, which rule sets,
+               that a warning fails, what is excluded. `tests.yaml` holds the environment,
+               the budget and the costs, and, when a decision has the tests write a store
+               directly, `state`: every table that setup writes and each column it writes
+               there. Where the decisions leave a name open, name it by the framework's
+               convention (standard C2) and write it there only: that is a name, not a
+               decision. `docs/architecture/app.yaml` says how the gates build, start, check,
+               reset and stop the work, and the source it copies when there is one. For a foundation (an app.yaml not written yet) write version 2 as
                the format gives it: every service in Docker (`services`, the Compose file, the
                web service and its port in the container), every command a list of words
                naming a script under `ops/` (build, start, stop, reset, dirty, fingerprint: the
                foundation's delivery writes them), `ready`, `revision`, probes (each with the
                text the answer must hold, and `needs` for the service it proves), and `deploy`
-               when the brief names a hosting target (the wished project name, the resources,
-               the secrets' names; never an id, an address or a value). Keep an existing
+               when the brief names a hosting target (the three commands, each a script under
+               `ops/` the foundation's delivery writes, the credential's variable names, the
+               seed endpoint, the probes; never an id, an address or a value). Keep an existing
                app.yaml as it is unless the architect changes it.
             5. In a feature sprint, when a decision of this sprint adds data that a sealed file
                (the lifecycle scripts, the Compose file, the deploy files) must load or put
-               back, name that file once in `docs/architecture/interview/unseal.yaml` with the
+               back, or changes what the linter or the formatter checks (a lint configuration
+               file), name that file once in `docs/architecture/interview/unseal.yaml` with the
                decision and why, as the format says ("A sealed file a sprint's data needs
                changed"). The sprint's delivery then changes it; nobody is asked.
             6. Fix what the check reported, then every finding of the last review that is yours
                to fix. A finding marked for the architect is asked of the architect by the workflow,
                beside your questions, word for word: do not settle it yourself and do not ask it
                again; apply the architect's answer once it is in the log.
-            7. Run `python3 $PACK_DIR/.shared/gates/architecture.py` and
+            7. Run `python3 $PACK_DIR/.shared/gates/architecture.py --interview` and
                `python3 $PACK_DIR/.shared/gates/launch.py form --kind $subject.output.kind`
                until they report nothing but what waits for the architect's answers, or pass,
                at most five times; say what still fails if it does.
 
-            Do not commit. Reply with `questions`: the questions for the architect as
-            Markdown, one per line, `**Qn** <question> — <why it matters> — default:
-            <the question's default, or "none">`, and `ask: true`; or an empty
-            `questions` and `ask: false` when nothing is left to ask.
+            Do not stage, commit, stash or push: the pack does that after you. Delete a file
+            with plain `rm`. Reading git (`git diff`, `git status`, `git log`, `git show`) is
+            fine.
+
+            Before you fix a version, an adapter, a provider's resource or its kind, or rely on two of
+            them working together, check it in context7 (the `mcp__context7__*` tools): which versions
+            exist and fit each other, what kind of thing each resource is at its provider and how it is
+            created. Go by what the documentation says over what you remember. When those tools are not
+            in your tool list or a lookup fails, decide as before and say in your reply what you
+            assumed; a lookup is never a reason to stop or to ask the architect.
+            Your reply has no field for it: write what you assumed into the document itself, next
+            to the decision it shaped.
+
+            Reply with `questions`: the questions for the architect as Markdown, one per
+            line, `**Qn** <question> — <why it matters> — default: <the question's default, or
+            "none">`, and `ask: true`; or an empty `questions` and `ask: false` when nothing is
+            left to ask.
 
         # The catalogue is the lenses': a question the writer would drop goes to
         # no-decision.yaml, never out of the catalogue, so a change to it is put back
@@ -789,7 +813,7 @@ nodes:
             gates="$PACK_DIR/.shared/gates"
             if [ -f "$ARTIFACTS_DIR/owner.md" ]; then cp "$ARTIFACTS_DIR/owner.md" "$f"; else rm -f "$f"; fi
             out=""; ok=1
-            if ! a=$(python3 "$gates/architecture.py" 2>&1); then out="$a"; ok=0; fi
+            if ! a=$(python3 "$gates/architecture.py" --interview 2>&1); then out="$a"; ok=0; fi
             if ! l=$(python3 "$gates/launch.py" form --kind "$kind" 2>&1); then out="${out}${out:+$'\n'}${l}"; ok=0; fi
             if [ "$kind" = coding ] && ! u=$(python3 -B "$gates/order.py" unsealed 2>&1); then out="${out}${out:+$'\n'}${u}"; ok=0; fi
             if [ "$ok" = 1 ]; then echo pass; else printf '%s\n' "$out"; fi
@@ -885,9 +909,11 @@ nodes:
                the work could be held to is a finding.
             6. **The gates can start the work** from `app.yaml` as written (its services,
                probes and their `needs`, its deploy target match the decisions and the brief),
-               and `tests.yaml` fits the brief. In a feature sprint, a decision of yours that
-               adds data a sealed file must load or put back names that file in
-               `interview/unseal.yaml`.
+               and `tests.yaml` fits the brief; when a decision of yours has the tests write a
+               store directly, its `state` names every table and column this sprint's
+               decisions give that store. In a feature sprint, a decision of yours that
+               adds data a sealed file must load or put back, or that changes what the linter
+               or the formatter checks, names that file in `interview/unseal.yaml`.
             7. **What you cannot check here, you write down and pass on.** A provider's
                setting, a device, the running app: put it in `notes`, with who can check it and
                when. It is never a finding and never a question.
@@ -977,7 +1003,7 @@ nodes:
       set -euo pipefail
       kind=$subject.output.kind
       gates="$PACK_DIR/.shared/gates"
-      python3 "$gates/architecture.py" >&2
+      python3 "$gates/architecture.py" --interview >&2
       python3 "$gates/launch.py" form --kind "$kind" >&2
       if [ "$kind" = coding ]; then python3 -B "$gates/order.py" unsealed >&2; fi
       mkdir -p docs/architecture/interview
@@ -1008,7 +1034,7 @@ nodes:
       set -euo pipefail
       f="docs/architecture/architecture.owner.md"
       kind=$subject.output.kind
-      python3 "$PACK_DIR/.shared/gates/architecture.py" >&2
+      python3 "$PACK_DIR/.shared/gates/architecture.py" --interview >&2
       python3 "$PACK_DIR/.shared/gates/launch.py" form --kind "$kind" >&2
       if [ -f "$ARTIFACTS_DIR/owner.md" ]; then cmp "$f" "$ARTIFACTS_DIR/owner.md" >&2; else [ ! -f "$f" ]; fi
       python3 - <<'PY' >&3

@@ -3,8 +3,9 @@ description: |
   The UI tests of one feature sprint, before any code: rounds of write -> check -> review -> ask,
   until every browser-checked example of the sprint's features has a test that fails first on the
   working foundation, the gates pass and the review of the other provider has no finding open.
-  Then the tests are committed and pushed. Included by bdd-sprint-ship after the order is
-  committed and frozen and the draft pull request is open, before bdd-deliver.
+  Each round's tests are committed and pushed; the delivery starts from the last round's.
+  Included by bdd-sprint-ship after the order is committed and frozen and the draft pull request
+  is open, before bdd-deliver.
 
   A round after the owner's answer starts with the amendment, the same steps and scripts as
   bdd-deliver's (C6, plan R7): record the answer word for word in the owner's log -> apply it to
@@ -121,10 +122,11 @@ nodes:
             answer decides may already be in the files; then it is not applied twice.
 
             Change only `docs/requirements/<feature>.yaml` of the features the answer is about.
-            Never touch the answer logs, `docs/order.yaml`, `docs/frozen.json`, `tests/` or any
+            Never touch the answer logs, `docs/order.yaml`, `docs/pack/frozen.json`, `tests/` or any
             other file (a script after you refuses the change otherwise and the run stops). Do not
-            commit. Reply with `summary`: what you changed, by file and id, or that the answer
-            changes no text.
+            stage, commit, stash or push: the pack does that after you. Delete a file with plain
+            `rm`. Reading git (`git diff`, `git status`, `git log`, `git show`) is fine. Reply with
+            `summary`: what you changed, by file and id, or that the answer changes no text.
 
         # 3. Checked by script: only the order's files and the logs; the requirements' form; the
         #    frozen record written again. The tests in progress are the writer's: left as they are.
@@ -187,12 +189,30 @@ nodes:
             # shellcheck disable=SC2086 # the paths are words: the order's files, with no space
             python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" commit \
               -m "clarification: the owner's answer on the tests, applied to the sprint order" \
-              -m "bdd-amendment: $key" -- $paths
+              -m "bdd-tests-amendment: $key" -- $paths
 
         # --- The tests.
-        - id: write
+
+        # The writer's contract, before (contract.py): nothing differs from HEAD outside tests/.
+        # The pack committed the last round's tests (commit_round) and the answer (commit); a
+        # round resumed after an interrupted writer finds that writer's work under tests/.
+        - id: before_write
           depends_on: [start, commit]
           trigger_rule: none_failed_min_one_success
+          display: { label: "Check the checkout before the writer" }
+          bash: |
+            exec 3>&1 1>&2
+            set -euo pipefail
+            python3 "$PACK_DIR/.shared/gates/contract.py" before --own tests >&3
+          output_format:
+            type: object
+            properties:
+              head: { type: string }
+            required: [head]
+
+        - id: write
+          mcp: { path: /etc/bdd/mcp/context7.json, optional: true }
+          depends_on: [before_write]
           display: { label: "Write the tests" }
           output_format:
             type: object
@@ -212,19 +232,23 @@ nodes:
             Write the UI tests of this sprint's features ($INPUTS.features): one or more for every
             browser-checked example of their `docs/requirements/<feature>.yaml`, and nothing else.
             The tests format (bdd pack: `.shared/docs/tests-format.md`, at $PACK_DIR in this run
-            only) is the contract; read it first. When `tests/` does not exist yet, set it up as it
-            says.
+            only) is the contract; read it first. `tests/` is there from the foundation, with its
+            setup: keep it, and add what these tests need. When the foundation's placeholder test
+            (the one that names no example) is still there, remove it: the format's "The
+            foundation's test" says why. Only on an older product with no `tests/` do you set the
+            folder up, as the format says.
 
             The product's foundation is built and works: the gates start the real app (every
-            service of docs/architecture/app.yaml, its data reset), and every new or changed test
+            service of docs/architecture/app.yaml, its data as seeded when the run starts; each
+            test still sets up its own state, as the format says), and every new or changed test
             must fail first on that working foundation, on a check: an assertion of what its
             example's `then` says, not a page that does not load, a connection refused, a server
             error or the test's own error. A test that passes there asks for nothing the sprint
             builds; one that fails for any other reason proves nothing.
 
-            Read only this checkout's `docs/`, the pack's `.shared/docs/` and `tests/`. Never read
-            the source of the pack's `.shared/gates/`: run `bash $PACK_DIR/.shared/gates/validate.sh
-            tests` and read what it prints. Change nothing outside `tests/`, and work only in this
+            Read only this checkout's `docs/`, the pack's `.shared/docs/` and `tests/` (a context7
+            lookup apart). Never read the source of the pack's `.shared/gates/`: run
+            `bash $PACK_DIR/.shared/gates/validate.sh tests` and read what it prints. Change nothing outside `tests/`, and work only in this
             checkout: never build or start the app, or anything standing in for it.
 
             On a later round, what the gates said of the last round:
@@ -246,13 +270,53 @@ nodes:
             decline the finding, saying why, when the test already checks what the example's `then`
             says and asks for nothing more. Change nothing that no finding, answer or gate names.
             An example a test cannot check as written is never bent to fit: name it in your
-            summary. Do not commit. Reply with `replies`, one per open finding of kind `test`: its
-            `id`, `done` (fixed or declined) and `why`; and `summary`: what you wrote or changed.
+            summary. Do not stage, commit, stash or push: the pack does that after you. Delete a
+            file with plain `rm`. Reading git (`git diff`, `git status`, `git log`, `git show`) is
+            fine.
+
+            Before you rely on how a call, a flag, a configuration key or a default of a library, a
+            framework, a CLI or a provider behaves, check it in context7 (the `mcp__context7__*` tools)
+            for the version this repository pins, whatever you write it into, a script under `ops/`
+            included. When those tools are not in your tool list or a lookup fails, go on and say in
+            your reply what you assumed; a lookup is never a reason to stop or to ask a person.
+
+            Reply with `replies`, one per open finding of kind `test`: its `id`, `done`
+            (fixed or declined) and `why`; and `summary`: what you wrote or changed.
+
+        # The writer's contract, after (contract.py): nothing changed outside tests/, and the
+        # writer did its work: a change under tests/ (since the last round's commit, so a round
+        # resumed after its commit_round still counts its writer's work), a round after an answer,
+        # every finding of the last review declined with a reason after passing gates, or a
+        # sprint with no browser-checked example. A failure stops the run.
+        - id: after_write
+          depends_on: [start, before_write, write]
+          display: { label: "Check the writer's work" }
+          bash: |
+            exec 3>&1 1>&2
+            set -euo pipefail
+            n=$start.output.round
+            base=$INPUTS.base
+            prev=$LOOP_PREV.commit_round.output.head
+            asked=$LOOP_PREV.round.output.ask
+            verdict=$LOOP_PREV.validate.output.verdict
+            r=$LOOP_PREV.review.output
+            w=$write.output
+            printf '%s' "$r" > "$ARTIFACTS_DIR/tests-contract-review.json"
+            printf '%s' "$w" > "$ARTIFACTS_DIR/tests-contract-replies.json"
+            python3 "$PACK_DIR/.shared/gates/contract.py" after --own tests --round "$n" --since "${prev:-$base}" \
+              --asked "${asked:-false}" --verdict "${verdict:-}" --features "$INPUTS.features" \
+              --review "$ARTIFACTS_DIR/tests-contract-review.json" \
+              --replies "$ARTIFACTS_DIR/tests-contract-replies.json" >&3
+          output_format:
+            type: object
+            properties:
+              ok: { type: boolean }
+            required: [ok]
 
         # The tests' gates: their form, the source's examples on the reference, each new or changed
         # test failing first on the working foundation.
         - id: validate
-          depends_on: [write]
+          depends_on: [after_write]
           display: { label: "Check the tests" }
           bash: |
             exec 3>&1 1>&2
@@ -270,44 +334,54 @@ nodes:
               output: { type: string }
             required: [verdict, output]
 
-        # tests/ and the requirements as the review reads them this round, kept per round, with a
-        # manifest (each path, whether it may run, where a link points); the review of a later
-        # round gets what changed since the last. A round run again after a crash replaces its own
-        # copy and never the one before.
-        - id: snapshot_round
-          depends_on: [validate]
-          display: { label: "Keep the round's tests" }
+        # The round's tests committed and pushed, whatever the gates said (rc.19): the next round,
+        # and its amendment, start from a checkout equal to HEAD. Only tests/ is committed (the
+        # contract after the writer holds the rest). A round run again with nothing new commits
+        # nothing and pushes what a crash left unpushed. The review's note names the range since
+        # the last round's commit; the amendment's commit lies inside it.
+        - id: commit_round
+          depends_on: [start, validate]
+          display: { label: "Commit the round's tests" }
           bash: |
+            exec 3>&1 1>&2
             set -euo pipefail
+            repo=$INPUTS.repo
+            features=$INPUTS.features
             n=$start.output.round
-            snap="$ARTIFACTS_DIR/tests-round-$n"; prev="$ARTIFACTS_DIR/tests-round-$((n - 1))"
-            safe() { python3 $PACK_DIR/.shared/gates/safe.py "$@"; }
-            tmp="$snap.partial"; safe remove "$tmp"; mkdir -p "$tmp"
-            git ls-files -co --exclude-standard -- tests 'docs/requirements/*.yaml' ':!tests/node_modules' ':!tests/test-results' ':!tests/playwright-report' |
-              while IFS= read -r f; do
-                if [ -L "$f" ]; then
-                  printf 'link %s -> %s\n' "$f" "$(readlink "$f")" >> "$tmp/MANIFEST"
-                elif [ -f "$f" ]; then
-                  mkdir -p "$tmp/$(dirname "$f")"; cp "$f" "$tmp/$f"
-                  if [ -x "$f" ]; then m=exec; else m=file; fi
-                  printf '%s %s\n' "$m" "$f" >> "$tmp/MANIFEST"
-                fi
-              done
-            touch "$tmp/MANIFEST"
-            # The old snapshot stays until the new one is in place.
-            if [ -e "$snap" ]; then mv "$snap" "$snap.old"; fi
-            mv "$tmp" "$snap"
-            safe remove "$snap.old" --root "$ARTIFACTS_DIR"
-            if [ -d "$prev" ]; then
-              rc=0; (cd "$ARTIFACTS_DIR" && diff -ruN "tests-round-$((n - 1))" "tests-round-$n") > "$snap.diff" || rc=$?
-              [ "$rc" -le 1 ] || { echo "the comparison of the rounds' tests failed ($rc)" >&2; exit 1; }
-              echo "Round $n. What changed in tests/ and in the requirements since your last review (MANIFEST lists every path): $snap.diff"
-            else
-              echo "Round 1: review every test."
+            verdict=$validate.output.verdict
+            prev=$LOOP_PREV.commit_round.output.head
+            # What the test runner leaves behind is never committed, whatever the repository ignores.
+            if [ -d tests ]; then
+              [ -f tests/.gitignore ] || printf 'node_modules/\ntest-results/\nplaywright-report/\n' > tests/.gitignore
             fi
+            before="$(git rev-parse HEAD)"
+            if [ -z "$(git status --porcelain -- tests)" ]; then
+              echo "nothing to commit under tests/"
+              python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" push
+            else
+              python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" commit -m "tests: round $n" \
+                -m "$features; the gates: $verdict" -- tests
+            fi
+            head="$(git rev-parse HEAD)"
+            if [ -z "$prev" ]; then
+              note="Round 1: review every test."
+            elif git diff --quiet "$prev" "$head" -- tests 'docs/requirements/*.yaml'; then
+              note="Round $n. Nothing changed in tests/ or in the requirements since your last review."
+            else
+              note="Round $n. What changed in tests/ and in the requirements since your last review: \`git diff $prev $head -- tests 'docs/requirements/*.yaml'\`. Both are commits of this checkout."
+            fi
+            python3 -I -c 'import json, sys; print(json.dumps({"head": sys.argv[1], "committed": sys.argv[1] != sys.argv[2], "note": sys.argv[3]}))' \
+              "$head" "$before" "$note" >&3
+          output_format:
+            type: object
+            properties:
+              head: { type: string }
+              committed: { type: boolean }
+              note: { type: string }
+            required: [head, committed, note]
 
         - id: review
-          depends_on: [snapshot_round]
+          depends_on: [commit_round]
           model: ['@review-tests', medium]
           mutates_checkout: false
           display: { label: "Review the tests" }
@@ -343,7 +417,7 @@ nodes:
 
             $validate.output.output
 
-            $snapshot_round.output
+            $commit_round.output.note
 
             On a later round, your findings of the last round:
 
@@ -358,12 +432,13 @@ nodes:
 
             Report only what is open now. A finding the writer fixed is gone. One the writer
             declined is gone unless you show, for question 1, how a page that breaks the example
-            in a way a user would notice passes the test, or, for question 2, how a page that keeps
-            every example fails it. One the owner answered goes as the answer says. A finding still
-            open keeps its id; a new one takes the next free `T<n>`. On a later round, raise a new
-            finding only on what changed since your last completed review (when the last round
-            says `reviewed: false`, review everything), in the tests or in the examples (an answer
-            of the owner may change an example).
+            in a way a user would notice passes the test, for question 2, how a page that keeps
+            every example fails it, or, for question 4, the order, the earlier test or the
+            neighbour that makes it fail. One the owner answered goes as the answer says. A finding
+            still open keeps its id; a new one takes the next free `T<n>`. On a later round, raise
+            a new finding only on what changed since your last completed review (when the last
+            round says `reviewed: false`, review everything), in the tests or in the examples (an
+            answer of the owner may change an example).
 
             Answer only these, each finding naming in `example_id` the example it is about
             (`R3.a`), quoting in `example` the `then` it rests on and in `test` the line of the
@@ -375,6 +450,12 @@ nodes:
                every example could fail it?
             3. Does a test meet the page in a way the tests format does not allow and the gates did
                not catch?
+            4. Can a test depend on another test, on their order or on what a run left behind? Read
+               every test with the list "Signs that a test depends on another" of the tests format
+               beside you, and look for each sign; do not wait for one to show itself. Each place
+               you find is one finding: `test` holds the file and line, `what` says which sign it
+               is and names the order, the earlier test or the neighbour that makes the test fail
+               or pass wrongly.
             These are of kind `test`. An example no test can check as written (it states nothing a
             check could hold, a test cannot set up its `given` or take its `when`, or, for an
             example marked `on_reference` whose test checks exactly what its `then` says, the
@@ -386,8 +467,8 @@ nodes:
             the page `tests.py static` refuses, failing first, the time budgets); whether a
             cleverly broken page could still pass (the mutation step tries realistic mistakes in
             the real code once it is written); a check sturdier than needed that asks for nothing
-            more; wording, structure or helpers; anything no user would notice. No findings is a
-            valid result.
+            more; wording, structure or helpers, unless they are what question 4 asks about;
+            anything no user would notice. No findings is a valid result.
 
         # The round's ending: done (the gates pass, no finding open), another round, or the
         # owner asked. A finding of kind `example` goes to the owner at once; from the third
@@ -435,7 +516,8 @@ nodes:
 
               $round.output.questions
 
-  # The tests committed and pushed: the tests before any code.
+  # The tests before any code: each round committed and pushed its own (commit_round); this step
+  # checks that nothing is left and that the remote holds the last round's commit.
   - id: commit_tests
     depends_on: [rounds]
     display: { label: "Commit the tests" }
@@ -443,33 +525,26 @@ nodes:
       exec 3>&1 1>&2
       set -euo pipefail
       repo=$INPUTS.repo
-      features=$INPUTS.features
-      # Only a done round commits the tests, as bdd-deliver's report delivers only a delivered one
-      # (E3): a loop that ended any other way (a dry run's one iteration, a resume past the bound)
-      # must not leave its tests committed (exec smoke 7: a red round's tests were committed).
+      base=$INPUTS.base
+      # Only a done round hands its tests to the delivery, as bdd-deliver's report delivers only a
+      # delivered one (E3): a loop that ended any other way (a dry run's one iteration, a resume
+      # past the bound) fails here. Its rounds' commits stay on its own branch, read by nothing.
       done=$rounds.output.done
       if [ "$done" != "true" ]; then
-        echo "bdd-tests: the rounds ended without a done round (done: ${done:-none}); nothing is committed" >&2
+        echo "bdd-tests: the rounds ended without a done round (done: ${done:-none}); nothing goes to the delivery" >&2
         exit 1
       fi
-      # What the test runner leaves behind is never committed, whatever the repository ignores.
-      # A sprint whose every promise is held by review may have no tests/ at all.
-      if [ -d tests ]; then
-        [ -f tests/.gitignore ] || printf 'node_modules/\ntest-results/\nplaywright-report/\n' > tests/.gitignore
-      fi
-      # Only the amendment changes docs/; anything else there is a fault, not a test.
-      if [ -n "$(git status --porcelain -- docs)" ]; then
-        echo "docs/ changed outside an amendment: $(git status --porcelain -- docs | tr '\n' ' ')" >&2
+      # The last round's commit_round left the checkout equal to HEAD.
+      left="$(git status --porcelain -- . ':!.archon')"
+      if [ -n "$left" ]; then
+        echo "bdd-tests: the checkout differs from the last round's commit: $(printf '%s' "$left" | tr '\n' ' ')" >&2
         exit 1
       fi
-      [ ! -d tests ] || git -c core.hooksPath=/dev/null add -A -- tests
-      if git diff --cached --quiet; then
-        python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" push >&2
+      python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" push
+      if git diff --quiet "$base" HEAD -- tests; then
         summary="nothing new under tests/: every promise of this sprint is checked by review"
       else
-        python3 "$PACK_DIR/.shared/gates/publish.py" --repo "$repo" commit --staged \
-          -m "tests: $features" -m "The UI tests of the sprint's examples, failing first." >&2
-        summary="the UI tests of the sprint's examples committed and pushed"
+        summary="the UI tests of the sprint's examples committed and pushed, round by round"
       fi
       head="$(git rev-parse HEAD)"
       python3 -I -c 'import json, sys; print(json.dumps({"outcome": "committed", "head": sys.argv[1], "summary": sys.argv[2]}))' "$head" "$summary" >&3

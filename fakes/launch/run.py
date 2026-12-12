@@ -1,6 +1,6 @@
 """The launch check (launch.py) and the version 2 app (serve.App), inside fakes/run's wall, against
-stand-ins for Docker and Tailscale (fakes/lib/docker-shim.py, tailscale-shim.py): the products are
-folders in $FAKE_ROOT, their "containers" processes the shim starts, its world a JSON file."""
+a stand-in for Docker (fakes/lib/docker-shim.py): the products are folders in $FAKE_ROOT, their
+"containers" processes the shim starts, its world a JSON file."""
 import json
 import os
 import re
@@ -15,9 +15,8 @@ sys.path.insert(0, os.path.join(os.environ["FAKES"], "lib"))
 from fake import *  # noqa: E402,F403
 
 DS = f"{FAKE_ROOT}/docker-state.json"
-TS = f"{FAKE_ROOT}/tailscale-state.json"
 REC = f"{FAKE_ROOT}/projects"
-for name, shim, state in (("docker", "docker-shim.py", DS), ("tailscale", "tailscale-shim.py", TS)):
+for name, shim, state in (("docker", "docker-shim.py", DS),):
     write(f"{FAKE_ROOT}/bin/{name}", f'''#!/usr/bin/python3
 import os, sys
 os.execv("/usr/bin/python3", ["/usr/bin/python3", {os.path.join(FAKES, "lib", shim)!r}, "--state", {state!r}, *sys.argv[1:]])
@@ -56,15 +55,6 @@ def alive(pid):
     except Exception:
         return False
 
-
-def ts_left():
-    st = jload(TS)
-    fg = [f["port"] for f in (st.get("foreground") or {}).values() if alive(f.get("pid"))]
-    return f"{' '.join(sorted(st['mappings']) + sorted(fg)) or 'none'} {'reset' if st.get('reset_called') else ''}"
-
-
-# A foreign mapping that is no run's: it must survive every check.
-must(["tailscale", "serve", "--bg", "--yes", "--http=39999", "http://127.0.0.1:1"])
 
 APP = '''version: 2
 app:
@@ -132,12 +122,12 @@ r = launch(d)
 missing = "".join(f" [{w}]" for w in (
     "ok   form: app.yaml version 2, complete", "ok   A: start, detached", "ok   A: revision",
     "ok   A: probe /", "ok   A: probe /admin", "ok   A: probe /__bdd/ready needs db",
-    "ok   A: reset (fingerprint", "ok   B: dirty on B leaves A as it was", "ok   A: through this machine's Tailscale address",
+    "ok   A: reset (fingerprint", "ok   B: dirty on B leaves A as it was",
     "ok   B: stopped by its stop", "ok   A: stopped by its stop", "launch local: pass") if w not in r.out)
-if not missing and r.rc == 0 and left() == "empty" and records() == 0 and ts_left() == "39999 ":
-    ok("a good product: every step passes; no container, network, volume or image left; records released; only the foreign Tailscale mapping left")
+if not missing and r.rc == 0 and left() == "empty" and records() == 0 and "Tailscale" not in r.out:
+    ok("a good product: every step passes, none through Tailscale; no container, network, volume or image left; records released")
 else:
-    fail(f"the good product: exit {r.rc}, missing{missing}, left {left()}, records {records()}, tailscale {ts_left()}: {r.out}")
+    fail(f"the good product: exit {r.rc}, missing{missing}, left {left()}, records {records()}: {r.out}")
 images_built = sum(1 for c in calls() if c[:2] == ["image", "rm"])
 if images_built >= 2:
     ok(f"the images built for A and B were removed by their label ({images_built} image rm)")
@@ -169,10 +159,10 @@ def expect_fail(name, stepw, what):
     lines = r_.out.split("\n")
     at_step = [l for l in lines if f"FAIL {stepw}" in l]
     if (r_.rc == 1 and any(what in l for l in at_step) and f"launch local: FAIL at {stepw}" in lines[-1]
-            and left() == "empty" and records() == 0 and ts_left() == "39999 "):
+            and left() == "empty" and records() == 0):
         ok(f"{name}: fails at '{stepw}' ({what}), and nothing is left")
     else:
-        fail(f"{name}: exit {r_.rc}, left {left()}, records {records()}, tailscale {ts_left()}: {r_.out}")
+        fail(f"{name}: exit {r_.rc}, left {left()}, records {records()}: {r_.out}")
 
 
 d = mk("bogus")
@@ -228,6 +218,88 @@ d = mk("oldimage")
 write(f"{d}/ops/build.sh", "#!/usr/bin/env bash\ntrue\n")
 expect_fail("an image not built from this tree (no build: the revision built in is not the commit)", "A: revision", "not the commit")
 
+# 12b. The copies are built from the files a commit would hold, never from the checkout as it is.
+#      An ignored file the build needs (installed modules, say) is not there: FAIL at A: build. A
+#      new file that is not ignored is there. Neither HEAD nor the checkout's index moves.
+d = mk("ignoredneed")
+write(f"{d}/.gitignore", "vendor/\n")
+must(["git", "add", ".gitignore"], cwd=d)
+must(["git", "commit", "-qm", "vendor is ignored"], cwd=d)
+write(f"{d}/vendor/needed", "installed here only\n")
+write(f"{d}/ops/build.sh", f"#!/usr/bin/env bash\ntest -f vendor/needed || {{ echo 'vendor/needed: no such file' >&2; exit 2; }}\n{COMPOSE_CMD} build\n")
+must(["git", "commit", "-qam", "the build needs vendor/"], cwd=d)
+expect_fail("a build that needs an ignored file (it works only in this checkout)", "A: build", "vendor/needed: no such file")
+d = mk("newfile")
+head0 = must(["git", "rev-parse", "HEAD"], cwd=d).strip()
+write(f"{d}/ops/build.sh", f"#!/usr/bin/env bash\ntest -f src/new.txt || {{ echo 'src/new.txt: no such file' >&2; exit 2; }}\n{COMPOSE_CMD} build\n")
+write(f"{d}/src/new.txt", "new, not yet committed, not ignored\n")
+r = launch(d)
+st = must(["git", "status", "--porcelain"], cwd=d)
+if (r.rc == 0 and "ok   the tree as a commit would hold it, copied apart" in r.out
+        and must(["git", "rev-parse", "HEAD"], cwd=d).strip() == head0
+        and " M ops/build.sh" in st and "?? src/" in st and left() == "empty" and records() == 0):
+    ok("a new file that is not ignored, and a changed one, are built; HEAD and the checkout's index do not move")
+else:
+    fail(f"new file: exit {r.rc}, status {st!r}, left {left()}: {r.out}")
+
+# 12b'. The user's own ignore file (core.excludesFile) decides what a commit holds too: a file it
+#       ignores is not in the build either.
+d = mk("globalignore")
+write(f"{FAKE_ROOT}/global-ignore", "vendor2/\n")
+must(["git", "config", "--global", "core.excludesFile", f"{FAKE_ROOT}/global-ignore"])
+write(f"{d}/vendor2/needed", "installed here only\n")
+write(f"{d}/ops/build.sh", f"#!/usr/bin/env bash\ntest -f vendor2/needed || {{ echo 'vendor2/needed: no such file' >&2; exit 2; }}\n{COMPOSE_CMD} build\n")
+must(["git", "commit", "-qam", "the build needs vendor2/"], cwd=d)
+expect_fail("a build that needs a file the user's own ignore file ignores", "A: build", "vendor2/needed: no such file")
+must(["git", "config", "--global", "--unset", "core.excludesFile"])
+
+# 12c. A failed build keeps the end of its output whole enough for the writer: the cause that
+#      sits 5000 characters before the end is in the failure.
+d = mk("longbuild")
+write(f"{d}/ops/build.sh", "#!/usr/bin/env bash\necho 'error TS2307: the cause, far up' >&2\n"
+      "for i in $(seq 1 100); do echo \"$(printf 'x%.0s' $(seq 1 49))\" >&2; done\nexit 2\n")
+must(["git", "commit", "-qam", "a long build failure"], cwd=d)
+r = launch(d)
+if (r.rc == 1 and "FAIL A: build" in r.out and "error TS2307: the cause, far up" in r.out
+        and "launch local: FAIL at A: build" in r.out and left() == "empty" and records() == 0):
+    ok("a failed build whose cause is 5000 characters before its end: the cause is in the failure, nothing left")
+else:
+    fail(f"long build failure: exit {r.rc}, left {left()}: {r.out[:600]}")
+
+# 12d. --no-placeholder (a feature sprint's full validation): after A's probes, the home address
+#      must not show the foundation's placeholder ("Coming soon", letter case ignored). The home
+#      probe's marker is on the page either way. Without the word the same app passes.
+d = mk("placeholder")
+jset(d, 'c["services"]["web"]["x-fake"]["greeting"] = "Coming SOON"')
+r = launch(d, "--no-placeholder")
+lines = r.out.split("\n")
+if (r.rc == 1 and "ok   A: probe /" in r.out
+        and any("FAIL A: the home page is not the placeholder" in l and "the home address still shows the foundation's "
+                "placeholder (\"Coming soon\"): a feature sprint puts a page of the product's own there (the task text, "
+                "\"Fixed by the pack\")" in l for l in lines)
+        and "launch local: FAIL at A: the home page is not the placeholder" in lines[-1]
+        and left() == "empty" and records() == 0):
+    ok("--no-placeholder: a home page that still says \"Coming soon\" fails at its own step after the probes; nothing left")
+else:
+    fail(f"placeholder with --no-placeholder: exit {r.rc}, left {left()}: {r.out}")
+r = launch(d)
+if r.rc == 0 and "launch local: pass" in r.out and "the home page is not the placeholder" not in r.out and left() == "empty":
+    ok("without --no-placeholder (the foundation, the base check) the placeholder passes: no such step")
+else:
+    fail(f"placeholder without the word: exit {r.rc}, left {left()}: {r.out}")
+jset(d, 'c["services"]["web"]["x-fake"]["greeting"] = "the product\'s own page"')
+r = launch(d, "--no-placeholder")
+if r.rc == 0 and "ok   A: the home page is not the placeholder" in r.out and "launch local: pass" in r.out and left() == "empty":
+    ok("--no-placeholder: a home page of the product's own passes the step")
+else:
+    fail(f"own page with --no-placeholder: exit {r.rc}, left {left()}: {r.out}")
+jset(d, 'c["services"]["web"]["x-fake"]["greeting"] = "Coming <b>soon</b>"')
+r = launch(d, "--no-placeholder")
+if r.rc == 1 and "FAIL A: the home page is not the placeholder" in r.out and left() == "empty":
+    ok("--no-placeholder: the words split by markup (Coming <b>soon</b>) still fail the step")
+else:
+    fail(f"placeholder in markup: exit {r.rc}, left {left()}: {r.out}")
+
 # 13. A version 1 app.yaml: the launch check and the foundation's form refuse it.
 d = mk("v1")
 write(f"{d}/docs/architecture/app.yaml", 'app:\n  start: "python3 -m http.server $PORT"\n  ready: /\n')
@@ -242,7 +314,7 @@ else:
 
 # 14. A cancel (SIGTERM) after the first container started: the check stops, cleans up, leaves nothing.
 d = mk("cancel")
-write(f"{d}/ops/start.sh", f"#!/usr/bin/env bash\necho $$ > start.pid\n{COMPOSE_CMD} up -d\nsleep 30\n")
+write(f"{d}/ops/start.sh", f"#!/usr/bin/env bash\necho $$ > {d}/start.pid\n{COMPOSE_CMD} up -d\nsleep 30\n")
 
 
 def started_container():
@@ -300,10 +372,10 @@ else:
     fail(f"the janitor after a kill: before {before} ({nrec} records), exit {r.rc}, left {left()}, records {records()}: {r.out.rstrip()}")
 
 # 16. The janitor and process identity: a record whose process number was reused (same number,
-#     another start time) is reclaimed; one whose owner lives is left; a copy no record names
-#     (bdd-live-*) is never touched.
+#     another start time) is reclaimed; one whose owner lives is left; a project no record names
+#     (an operator's own copy of a product, counter-local) is never touched.
 d = mk("janitor")
-for project in ("bdd-gate-00000000aa", "bdd-gate-00000000bb", "bdd-gate-00000000cc", "bdd-live-owner-repo-12345678"):
+for project in ("bdd-gate-00000000aa", "bdd-gate-00000000bb", "bdd-gate-00000000cc", "counter-local"):
     must(["docker", "compose", "-p", project, "-f", "compose.yaml", "up", "-d"], cwd=d)
 os.makedirs(REC, exist_ok=True)
 must(["python3", "-", REC, str(os.getpid()), G], input='''import json, os, sys
@@ -324,38 +396,34 @@ def containers_of(project):
     return sum(1 for c in jload(DS)["containers"].values() if c["labels"]["com.docker.compose.project"] == project)
 
 
-live, bb = containers_of("bdd-live-owner-repo-12345678"), containers_of("bdd-gate-00000000bb")
+own, bb = containers_of("counter-local"), containers_of("bdd-gate-00000000bb")
 aa, cc = containers_of("bdd-gate-00000000aa"), containers_of("bdd-gate-00000000cc")
 if (r.rc == 1 and aa == 0 and not os.path.isfile(f"{REC}/bdd-gate-00000000aa.json") and bb == 2 and os.path.isfile(f"{REC}/bdd-gate-00000000bb.json")
-        and live == 2 and cc == 2 and os.path.isfile(f"{REC}/bdd-gate-00000000cc.json")
+        and own == 2 and cc == 2 and os.path.isfile(f"{REC}/bdd-gate-00000000cc.json")
         and "bdd-gate-00000000cc: recorded on another Docker daemon" in r.out):
-    ok("the janitor: a reused process number is a gone owner (reclaimed); a living owner's project, a record of another daemon and an unrecorded bdd-live copy are untouched")
+    ok("the janitor: a reused process number is a gone owner (reclaimed); a living owner's project, a record of another daemon and a project no record names (an operator's copy) are untouched")
 else:
-    fail(f"the janitor: exit {r.rc}, aa {aa}, bb {bb}, live {live}: {r.out.rstrip()}")
+    fail(f"the janitor: exit {r.rc}, aa {aa}, bb {bb}, own {own}: {r.out.rstrip()}")
 for f in ("bdd-gate-00000000bb.json", "bdd-gate-00000000cc.json"):
     try:
         os.remove(f"{REC}/{f}")
     except FileNotFoundError:
         pass
-must(["docker", "compose", "-p", "bdd-live-owner-repo-12345678", "-f", "compose.yaml", "down", "-v"], cwd=d)
+must(["docker", "compose", "-p", "counter-local", "-f", "compose.yaml", "down", "-v"], cwd=d)
 run(["python3", "-c", 'import sys; sys.path.insert(0, sys.argv[1]); import projects; d = projects.Docker(); '
      'print(d.purge("bdd-gate-00000000bb"), d.purge("bdd-gate-00000000cc")); d.close()', G])
 
-# 17. A Tailscale mapping on the port the check would use: never taken over, never reset.
-ok("the foreign Tailscale mapping is still there; no reset was ever asked") if ts_left() == "39999 " else fail(f"tailscale: {ts_left()}")
-
-# 18. launch.py remote: the deployment answers the commit and its probes, at the recorded address.
+# 17. launch.py remote: the deployment answers the commit and its probes, at the address given.
 d = mk("remote")
 sha = must(["git", "rev-parse", "HEAD"], cwd=d).strip()
 with open(f"{d}/docs/architecture/app.yaml", "a") as fh:
     fh.write('''deploy:
-  provider: vercel
-  project: fake-product
-  resources: [{id: db, integration: neon, plan: free}]
-  secret_names: [DATABASE_URL]
-  build: vercel
+  credentials: [HOST_TOKEN]
+  provision: [bash, ops/deploy/provision.sh]
+  deploy: [bash, ops/deploy/deploy.sh]
+  promote: [bash, ops/deploy/promote.sh]
   seed: {endpoint: /__bdd/seed}
-  files: [vercel.json]
+  files: [host.json]
   probes:
     - {path: /, status: 200, contains: remote-marker}
 ''')
@@ -373,7 +441,7 @@ for _ in range(50):
         break
     except OSError:
         time.sleep(0.1)
-write(f"{d}/docs/deploy.json", f'{{"url": "http://127.0.0.1:{port}"}}\n')
+URL = f"http://127.0.0.1:{port}"
 
 
 def remote(*args):
@@ -382,22 +450,62 @@ def remote(*args):
     return r_
 
 
-r = remote(sha)
-r2 = remote("0" * 39 + "7")
+r = remote(sha, "--url", URL)
+r2 = remote("0" * 39 + "7", "--url", URL)
 write(f"{d}/site/index.html", "<html>gone</html>\n")
-r3 = remote(sha)
+r3 = remote(sha, "--url", URL)
 r4 = remote(sha, "--url", "http://user:pw@example.com")
+r5 = remote(sha)
 hp.terminate()
 hp.wait()
 if (r.rc == 0 and "launch remote: pass" in r.out and r2.rc == 1 and "FAIL revision" in r2.out
-        and r3.rc == 1 and "FAIL probe /" in r3.out and r4.rc == 1 and "not an https address" in r4.out):
-    ok("launch remote: the right commit and probes pass; another commit, a failed probe and an address with credentials fail")
+        and r3.rc == 1 and "FAIL probe /" in r3.out and r4.rc == 1 and "not an https address" in r4.out
+        and r5.rc == 2 and "--url" in r5.out):
+    ok("launch remote: the right commit and probes pass; another commit, a failed probe and an address with credentials "
+       "fail; no address given is refused (no docs/pack/deploy.json is read)")
 else:
-    fail(f"launch remote: {r.rc}/{r2.rc}/{r3.rc}/{r4.rc}: {r.out} | {r2.out} | {r3.out} | {r4.out}")
+    fail(f"launch remote: {r.rc}/{r2.rc}/{r3.rc}/{r4.rc}/{r5.rc}: {r.out} | {r2.out} | {r3.out} | {r4.out} | {r5.out}")
 
-# 19. validate.sh foundation, end to end: the architecture commit, then the implementation; the
-#     frozen set recorded with the ops files allowed, then sealed. And the same tree with a
-#     feature file fails the foundation's history.
+# 18. validate.sh foundation, end to end: the architecture commit, then the implementation (with
+#     the placeholder page and tests/ whole: a stand-in runner with its one test, which names no
+#     example, and a stand-in of the runner's package for the standard checks, installed and
+#     ignored); the frozen set recorded with the ops files allowed, then sealed. And the same
+#     tree with a feature file fails the foundation's history.
+PLACEHOLDER_RUNNER = r'''import json, os, sys, urllib.request
+base, out = os.environ["BASE_URL"], os.environ["PLAYWRIGHT_JSON_OUTPUT_FILE"]
+res, status = [], "expected"
+if "--list" not in sys.argv:
+    err = None
+    try:
+        body = urllib.request.urlopen(base + "/", timeout=5).read().decode()
+        if "Coming soon" not in body:
+            err = "Error: expect(locator).toBeVisible() failed\nLocator: getByText('Coming soon')"
+        # What page-report.js does in a browser: the page's address, through the gates' proxy.
+        urllib.request.urlopen(urllib.request.Request(base + "/__bdd/page", method="POST", data=json.dumps(
+            {"url": "/", "size": [1280, 720], "cut": []}).encode()), timeout=5).read()
+    except OSError as e:
+        err = f"Error: page.goto: net::ERR_CONNECTION_REFUSED at {base}/ ({e})"
+    res, status = [{"duration": 10, "errors": [{"message": err}] if err else []}], "unexpected" if err else "expected"
+json.dump({"suites": [{"title": "home.spec.js", "file": "home.spec.js", "suites": [], "specs": [
+    {"title": "the home page shows Coming soon", "file": "home.spec.js", "line": 3, "tags": [],
+     "tests": [{"status": status, "results": res}]}]}], "errors": []}, open(out, "w"))
+sys.exit(0 if status == "expected" else 1)
+'''
+# The runner's package as standard.mjs loads it (tests/node_modules): each page answers, nothing is cut.
+PLAYWRIGHT_STANDIN = '''const tab = () => {
+  let at = '';
+  return {
+    goto: async (u) => { at = u; const r = await fetch(u); return { ok: () => r.ok }; },
+    url: () => at,
+    waitForTimeout: async () => {},
+    evaluate: async () => [],
+    close: async () => {},
+  };
+};
+exports.chromium = {
+  launch: async () => ({ newContext: async () => ({ newPage: async () => tab(), close: async () => {} }), close: async () => {} }),
+};
+'''
 if shutil.which("alint"):
     d = f"{FAKE_ROOT}/p/foundation"
     os.makedirs(d)
@@ -426,13 +534,23 @@ rules:
     root_only: true
 ''')
     write(f"{d}/.lintrc", "rules: none\n")
-    write(f"{d}/docs/foundation.json", '{"version": 1}\n')
+    write(f"{d}/docs/pack/foundation.json", '{"version": 1}\n')
     must(["python3", f"{G}/frozen.py", "record", "--allow", "ops/", "--allow", "compose.yaml"], cwd=d)
     must(["git", "add", "-A"], cwd=d)
     must(["git", "commit", "-qm", "architecture"], cwd=d)
     shutil.copytree(f"{src}/ops", f"{d}/ops")
     shutil.copy(f"{src}/compose.yaml", f"{d}/")
+    jset(d, 'c["services"]["web"]["x-fake"]["greeting"] = "Coming soon"')
     write(f"{d}/ops/lint.sh", "#!/usr/bin/env bash\necho linted\n")
+    write(f"{d}/.gitignore", "tests/node_modules/\ntests/test-results/\n")
+    write(f"{d}/tests/run.sh", '#!/usr/bin/env bash\npython3 "$(dirname "${BASH_SOURCE[0]}")/report.py" "$@"\n')
+    write(f"{d}/tests/report.py", PLACEHOLDER_RUNNER)
+    write(f"{d}/tests/package.json", '{"private": true, "devDependencies": {"@playwright/test": "0.0.0-fake"}}\n')
+    write(f"{d}/tests/home.spec.js", "import { test, expect } from '@playwright/test';\n\n"
+          "test('the home page shows Coming soon', async ({ page }) => {\n  await page.goto('/');\n"
+          "  await expect(page.getByText('Coming soon')).toBeVisible();\n});\n")
+    write(f"{d}/tests/node_modules/@playwright/test/package.json", '{"name": "@playwright/test", "main": "index.js"}\n')
+    write(f"{d}/tests/node_modules/@playwright/test/index.js", PLAYWRIGHT_STANDIN)
     must(["git", "add", "-A"], cwd=d)
     must(["git", "commit", "-qm", "implementation"], cwd=d)
 
@@ -446,9 +564,14 @@ rules:
     must(["git", "add", "-A"], cwd=d)
     must(["git", "commit", "-qm", "seal"], cwd=d)
     r2 = validate("foundation", "--base", base)
-    if (r.rc == 0 and "launch local: pass" in r.out and "foundation history: the architecture at" in r.out
+    order = [r.out.find(w) for w in ("linted", "tests.py static --foundation", "tests static: pass",
+                                      "tests.py final", "suite: 1 tests", "standard: 1 pages",
+                                      "foundation history: the architecture at", "launch local: pass")]
+    if (r.rc == 0 and -1 not in order and order == sorted(order)
             and "allowed path(s) differ" in r.out and r2.rc == 0 and "== all gates pass" in r2.out):
-        ok("validate.sh foundation: architecture, form, alint, lint, history, launch check, frozen set (ops allowed before the seal, sealed after)")
+        ok("validate.sh foundation: architecture, form, alint, lint, the tests' form with the placeholder's one test "
+           "(static --foundation), that test passing on the started app with the standard checks (final), history, "
+           "launch check, frozen set (ops allowed before the seal, sealed after)")
     else:
         fail(f"validate.sh foundation: {r.rc}/{r2.rc}: {r.out}\n---\n{r2.out}")
     write(f"{d}/docs/requirements/search.yaml", "rules: []\n")

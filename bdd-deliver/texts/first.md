@@ -12,12 +12,11 @@ The task:
 
 How this delivery works:
 
-- The pack runs the full validation of the order's `done` after you, at your last commit, and a
-  reviewer then reads the task text, the order, your change and that validation's output. Your
-  part is the code and the focused checks on what you changed.
-- Commit through `python3 {{pack}}/.shared/gates/publish.py --repo {{repo}} commit -m "<what
-  changed>" -- <the paths you changed>`: it commits and pushes at once. Never amend, rebase or
-  reset a commit.
+- The pack commits your work after you and runs the full validation of the order's `done` at
+  that commit; a reviewer then reads the task text, the order, your change and that validation's
+  output. Your part is the code and the focused checks on what you changed.
+- Do not stage, commit, stash or push: the pack does that after you. Delete a file with plain
+  `rm`. Reading git (`git diff`, `git status`, `git log`, `git show`) is fine.
 - What the task says is not part of it is not built. A decision or a rule that is not this
   sprint's (the task text's "not due" or "not this sprint's") is not built and is not a reason to
   stop.

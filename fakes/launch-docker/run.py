@@ -3,13 +3,9 @@
 
 Runs in the bdd Archon container, on its own Docker daemon. It touches only Docker projects it
 creates (bdd-launch-*, bdd-gate-*, recorded in $FAKE_ROOT) and checks that nothing of its own is
-left. Tailscale: the real one when it runs here (its whole serve configuration must be the same
-before and after), else the check runs without it. Needs the image python:3.9-slim on the daemon;
-this fake pulls nothing.
+left. Needs the image python:3.9-slim on the daemon; this fake pulls nothing.
 """
-import json
 import os
-import shutil
 import subprocess
 import sys
 
@@ -181,20 +177,6 @@ def python(args, cwd):
     return p.returncode, p.stdout + p.stderr
 
 
-def tailscale_running():
-    if not shutil.which("tailscale"):
-        return False
-    p = subprocess.run(["tailscale", "status", "--json"], capture_output=True, text=True)
-    try:
-        return p.returncode == 0 and json.loads(p.stdout).get("BackendState") == "Running"
-    except ValueError:
-        return False
-
-
-def serve_status():
-    return subprocess.run(["tailscale", "serve", "status", "--json"], capture_output=True, text=True).stdout
-
-
 def main():
     gitconfig = os.path.join(ROOT, "gitconfig")
     write(gitconfig, "[user]\n\tname = fake\n\temail = fake@example.invalid\n[init]\n\tdefaultBranch = main\n")
@@ -214,23 +196,18 @@ def main():
         STALE.update(ours_set(d))
         if STALE:
             print(f"     note: left on the daemon by another run before this one, not touched: {' '.join(sorted(STALE))}")
-        use_ts = tailscale_running()
-        ts_before = serve_status() if use_ts else None
-        ts_flag = [] if use_ts else ["--no-tailscale"]
-
         product = os.path.join(ROOT, "product")
         make_product(product)
 
         # 1. The whole launch check, real Docker.
-        rc, out = python([os.path.join(G, "launch.py"), "local", *ts_flag], product)
+        rc, out = python([os.path.join(G, "launch.py"), "local"], product)
         left = ours(d)
         if rc == 0 and "launch local: pass" in out and left == "none":
-            ok("launch.py local on a two-service product with real Docker: every step passes, nothing of it "
-               f"left ({'with Tailscale' if use_ts else '--no-tailscale'})")
+            ok("launch.py local on a two-service product with real Docker: every step passes, nothing of it left")
         else:
             fail(f"launch local (real Docker): exit {rc}, ours: {left}: {out}")
         for line in out.splitlines():
-            if any(w in line for w in ("Tailscale", "stopped", "services", "needs")):
+            if any(w in line for w in ("stopped", "services", "needs")):
                 print(f"     {line}")
 
         # 2. serve.App with version 2, as the test gates start it.
@@ -243,7 +220,7 @@ def main():
 
         # 3. An unclean stop (its volume left): the check fails at the stop, and removes it by label.
         write(os.path.join(product, "ops/stop.sh"), f"#!/usr/bin/env bash\n{COMPOSE_CALL} down --timeout 5\n")
-        rc, out = python([os.path.join(G, "launch.py"), "local", "--no-tailscale"], product)
+        rc, out = python([os.path.join(G, "launch.py"), "local"], product)
         left = ours(d)
         last = out.rstrip().splitlines()[-1] if out.strip() else ""
         if (rc == 1 and "launch local: FAIL at B: stopped" in last and "the stop left {'volume'" in out
@@ -252,12 +229,30 @@ def main():
         else:
             fail(f"unclean stop (real): exit {rc}, ours: {left}: {out}")
 
-        if use_ts:
-            ts_after = serve_status()
-            if ts_before == ts_after:
-                ok("the machine's tailscale serve configuration is as it was")
-            else:
-                fail(f"tailscale serve changed: {ts_before} -> {ts_after}")
+        # 4. The image is built from the files a commit would hold: a file the Dockerfile copies
+        #    that is ignored (installed here only) is not in the build context, so the build fails
+        #    at A: build with Docker's own message; once it is a new file that is not ignored, the
+        #    check passes without a commit.
+        subprocess.run(["git", "checkout", "-q", "--", "ops/stop.sh"], cwd=product, check=True)
+        write(os.path.join(product, ".gitignore"), "web/extra.txt\n")
+        write(os.path.join(product, "web/Dockerfile"), DOCKERFILE + "COPY extra.txt /extra.txt\n")
+        subprocess.run(["git", "commit", "-qam", "the image copies extra.txt"], cwd=product, check=True)
+        subprocess.run(["git", "add", ".gitignore"], cwd=product, check=True)
+        subprocess.run(["git", "commit", "-qm", "extra.txt is ignored"], cwd=product, check=True)
+        write(os.path.join(product, "web/extra.txt"), "here only\n")
+        rc, out = python([os.path.join(G, "launch.py"), "local"], product)
+        left = ours(d)
+        if rc == 1 and "FAIL A: build" in out and "extra.txt" in out and "launch local: FAIL at A: build" in out and left == "none":
+            ok("a Dockerfile that copies an ignored file: the build context is the commit's files, so it fails at A: build")
+        else:
+            fail(f"ignored file in the image (real): exit {rc}, ours: {left}: {out[-1500:]}")
+        write(os.path.join(product, ".gitignore"), "")
+        rc, out = python([os.path.join(G, "launch.py"), "local"], product)
+        left = ours(d)
+        if rc == 0 and "launch local: pass" in out and left == "none":
+            ok("the same file, new and not ignored: in the build, the check passes without a commit")
+        else:
+            fail(f"new file in the image (real): exit {rc}, ours: {left}: {out[-1500:]}")
     finally:
         d.close()
 

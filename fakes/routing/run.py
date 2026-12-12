@@ -72,11 +72,16 @@ print(f"ok   {why}: {path} {feats}" if ok else f"FAIL {why}: {got}")
 
 M0 = branch("none")
 expect_choice("no foundation on the default branch: the foundation, with no feature", M0, "foundation", "[]")
-expect_choice("a legacy docs/frozen.json is no foundation", branch("legacy", "docs/frozen.json"), "foundation", "[]")
-M1 = branch("delivered", "docs/foundation.json")
+expect_choice("a docs/pack/frozen.json alone is no foundation", branch("legacy", "docs/pack/frozen.json"), "foundation", "[]")
+r = choose(branch("rc17", "docs/foundation.json", "docs/frozen.json"))
+if r.rc == 1 and r.out == "this product's records are where rc.17 kept them; move them to docs/pack/ (CHANGELOG, rc.18)":
+    ok("a default branch with rc.17's docs/foundation.json and no docs/pack/: refused, no sprint chosen")
+else:
+    fail(f"rc.17's records: {r.rc} {r.out}")
+M1 = branch("delivered", "docs/pack/foundation.json")
 expect_choice("a delivered foundation: a coding sprint of up to three ready features", M1, "slice", '["home","cases","contact"]')
-expect_choice("the foundation and home delivered: the rest", branch("home", "docs/foundation.json", "docs/requirements/home.yaml"), "slice", '["cases","contact"]')
-expect_choice("nothing left: complete", branch("done", "docs/foundation.json", "docs/requirements/home.yaml", "docs/requirements/cases.yaml",
+expect_choice("the foundation and home delivered: the rest", branch("home", "docs/pack/foundation.json", "docs/requirements/home.yaml"), "slice", '["cases","contact"]')
+expect_choice("nothing left: complete", branch("done", "docs/pack/foundation.json", "docs/requirements/home.yaml", "docs/requirements/cases.yaml",
                                                  "docs/requirements/contact.yaml"), "complete", "[]")
 expect_choice("nothing left and no foundation: complete, no foundation is filed",
               branch("done-legacy", "docs/requirements/home.yaml", "docs/requirements/cases.yaml", "docs/requirements/contact.yaml"), "complete", "[]")

@@ -1,6 +1,6 @@
-"""Coding sprints on the real foundation (plan step 8), inside fakes/run's wall, against the stand-ins
-for Docker and Tailscale (fakes/lib/docker-shim.py, tailscale-shim.py): the products are folders in
-$FAKE_ROOT, their "containers" processes the shim starts, its world a JSON file.
+"""Coding sprints on the real foundation (plan step 8), inside fakes/run's wall, against the stand-in
+for Docker (fakes/lib/docker-shim.py): the products are folders in $FAKE_ROOT, their "containers"
+processes the shim starts, its world a JSON file.
 
   - a product with services never meets a blank page: a missing start, a failed start, a bad seed
     (reset) and a failed stop each fail the red check, by name; an older product without its app
@@ -8,12 +8,10 @@ $FAKE_ROOT, their "containers" processes the shim starts, its world a JSON file.
   - the red check tells a check from the rest: a test failing on the harness, a server error, a
     runner that reports an error or exits otherwise, an app not well after the tests;
   - a broken base with a working branch fails the foundation check (launch.py base, and
-    bdd-sprint-ship's base_check node as Archon runs it); a base without docs/foundation.json
+    bdd-sprint-ship's base_check node as Archon runs it); a base without docs/pack/foundation.json
     fails it; a working base passes it, in a checkout apart that is removed after;
   - a stale image is never tested: an image not built from this tree fails the start; a changed
-    tree gets a key of its own, which the app it builds answers;
-  - launch.py deploy-delta asks for provisioning when the architecture adds a resource or a secret
-    name.
+    tree gets a key of its own, which the app it builds answers.
 """
 import json
 import os
@@ -24,9 +22,8 @@ sys.path.insert(0, os.path.join(os.environ["FAKES"], "lib"))
 from fake import *  # noqa: E402,F403
 
 DS = f"{FAKE_ROOT}/docker-state.json"
-TS = f"{FAKE_ROOT}/tailscale-state.json"
 REC = f"{FAKE_ROOT}/projects"
-for name, shim, state in (("docker", "docker-shim.py", DS), ("tailscale", "tailscale-shim.py", TS)):
+for name, shim, state in (("docker", "docker-shim.py", DS),):
     write(f"{FAKE_ROOT}/bin/{name}", f'''#!/usr/bin/python3
 import os, sys
 os.execv("/usr/bin/python3", ["/usr/bin/python3", {os.path.join(FAKES, "lib", shim)!r}, "--state", {state!r}, *sys.argv[1:]])
@@ -83,27 +80,46 @@ COMPOSE = '''{"services": {
  "volumes": {"data": {}}}
 '''
 COMPOSE_CMD = 'docker compose -p "$NAME" -f compose.yaml -f "$BDD_COMPOSE_OVERRIDE"'
-REPORT = r'''import json, os, sys, urllib.request
+REPORT = r'''import json, os, subprocess, sys, urllib.request
 base, out = os.environ["BASE_URL"], os.environ["PLAYWRIGHT_JSON_OUTPUT_FILE"]
 here = os.path.dirname(os.path.abspath(__file__))
 case = json.load(open(os.path.join(here, "case.json"))) if os.path.isfile(os.path.join(here, "case.json")) else {}
+def reset():
+    """This fake's own arrange step before each test (one way a test may set up its data): the
+    app's reset of the copy under test, from app.cwd, with the environment the gates gave;
+    nothing when NAME is not set. Its failure is the test's."""
+    if "NAME" not in os.environ:
+        return None
+    if case.get("break_reset"):
+        open(os.path.join(here, "..", "ops", ".broken"), "w").close()
+    p = subprocess.run(["bash", "-euo", "pipefail", "ops/reset.sh"], cwd=os.path.dirname(here),
+                       capture_output=True, text=True)
+    return None if p.returncode == 0 else f"Error: Command failed: bash ops/reset.sh\n{p.stderr[-200:]}"
 def spec(title, error=None):
     res = [] if "--list" in sys.argv else [{"duration": 10, "errors": [{"message": error}] if error else []}]
     return {"title": title, "file": "home.spec.js", "line": 1 + len(title) % 7, "tags": [],
             "tests": [{"status": "unexpected" if error else "expected", "results": res}]}
+# As Playwright does: a run writes its output folder, by default under tests/ (test-results).
+outdir = next((a[len("--output="):] for a in sys.argv if a.startswith("--output=")), os.path.join(here, "test-results"))
+if "--list" not in sys.argv:
+    os.makedirs(outdir, exist_ok=True)
+    open(os.path.join(outdir, ".last-run.json"), "w").write('{"status": "done"}\n')
 specs = []
-if "--list" in sys.argv:
+if case.get("no_default"):
+    pass  # only the tests case.json lists (a foundation's placeholder test, say)
+elif "--list" in sys.argv:
     specs.append(spec("the home page shows the feature @R1.a"))
 else:
+    err = reset()
     try:
         body = urllib.request.urlopen(base + "/", timeout=5).read().decode()
-        err = None if "feature-built" in body else (
-            "Error: expect(locator).toContainText(expected)\nExpected substring: \"feature-built\"\nReceived string: " + json.dumps(body[:80]))
+        err = err or (None if "feature-built" in body else (
+            "Error: expect(locator).toContainText(expected)\nExpected substring: \"feature-built\"\nReceived string: " + json.dumps(body[:80])))
     except OSError as e:
-        err = f"Error: page.goto: net::ERR_CONNECTION_REFUSED at {base}/ ({e})"
+        err = err or f"Error: page.goto: net::ERR_CONNECTION_REFUSED at {base}/ ({e})"
     specs.append(spec("the home page shows the feature @R1.a", err))
 for t in case.get("tests", []):
-    specs.append(spec(t["title"], None if "--list" in sys.argv else t.get("error")))
+    specs.append(spec(t["title"], None if "--list" in sys.argv else (reset() or t.get("error"))))
 if case.get("break") and "--list" not in sys.argv:
     urllib.request.urlopen(base + "/__fake/break", timeout=5).read()
 json.dump({"suites": [{"title": "home.spec.js", "file": "home.spec.js", "specs": specs, "suites": []}],
@@ -119,19 +135,24 @@ def g(d, *args):
 
 
 def mk(name):
-    """A product with a foundation (app.yaml version 2, docs/foundation.json): web and db through
+    """A product with a foundation (app.yaml version 2, docs/pack/foundation.json): web and db through
     Compose; its UI test runner (tests/run.sh) checks that / holds "feature-built", and does what
     tests/case.json says besides (more tests failing with a given message, errors of the run, an
-    exit status, breaking the app's dependency before it reports)."""
+    exit status, breaking the app's dependency before it reports; with `no_default`, only those
+    tests)."""
     d = f"{FAKE_ROOT}/p/{name}"
     write(f"{d}/docs/architecture/app.yaml", APP)
     write(f"{d}/compose.yaml", COMPOSE)
     write(f"{d}/ops/build.sh", f"#!/usr/bin/env bash\n{COMPOSE_CMD} build\n")
     write(f"{d}/ops/start.sh", f"#!/usr/bin/env bash\n{COMPOSE_CMD} up -d\n")
     write(f"{d}/ops/stop.sh", f"#!/usr/bin/env bash\n{COMPOSE_CMD} down -v\n")
-    for c in ("reset", "dirty", "fingerprint"):
+    for c in ("dirty", "fingerprint"):
         write(f"{d}/ops/{c}.sh", f"#!/usr/bin/env bash\n{COMPOSE_CMD} exec -T db {c}\n")
-    write(f"{d}/docs/foundation.json", '{"version": 1}\n')
+    # The tests' own reset breaks it (case.json break_reset) by leaving ops/.broken: the gates'
+    # reset before passes, the one the test runs fails.
+    write(f"{d}/ops/reset.sh", f"#!/usr/bin/env bash\n[ ! -e ops/.broken ] || {{ echo 'reset: broken' >&2; exit 5; }}\n"
+                               f"{COMPOSE_CMD} exec -T db reset\n")
+    write(f"{d}/docs/pack/foundation.json", '{"version": 1}\n')
     write(f"{d}/docs/requirements/home.yaml", "rules:\n  - id: R1\n    examples:\n      - id: R1.a\n      - id: R1.b\n")
     write(f"{d}/tests/run.sh", '#!/usr/bin/env bash\npython3 "$(dirname "${BASH_SOURCE[0]}")/report.py" "$@"\n')
     write(f"{d}/tests/report.py", REPORT)
@@ -152,11 +173,19 @@ print("\\n".join(problems) if problems else "red: pass")
 ''').out.rstrip("\n")
 
 
-def resets():
+def reset_calls():
     try:
-        return sum(1 for c in jload(DS)["calls"] if c[:1] == ["compose"] and c[-3:] == ["-T", "db", "reset"])
+        return [c for c in jload(DS)["calls"] if c[:1] == ["compose"] and c[-3:] == ["-T", "db", "reset"]]
     except (OSError, ValueError, KeyError):
-        return 0
+        return []
+
+
+def resets():
+    return len(reset_calls())
+
+
+def project_of(call):
+    return call[call.index("-p") + 1] if "-p" in call[:-1] else None
 
 
 T1 = "the home page shows the feature @R1.a"
@@ -165,10 +194,27 @@ T1 = "the home page shows the feature @R1.a"
 d = mk("good")
 r0 = resets()
 out = red(d, T1)
-if out == "red: pass" and resets() > r0 and left() == "empty" and records() == 0:
-    ok("a working foundation: the new test fails on a check against the real app (web and db up, reset); nothing is left")
+two = reset_calls()[r0:]
+if (out == "red: pass" and len(two) == 2 and len({project_of(c) for c in two}) == 1
+        and str(project_of(two[0])).startswith("bdd-gate") and left() == "empty" and records() == 0):
+    ok("a working foundation: the new test fails on a check against the real app (web and db up, reset by the "
+       "gates and again by the test's own setup, on the gates' copy); nothing is left")
 else:
-    fail(f"red on the working foundation: {out}; left {left()}, records {records()}")
+    fail(f"red on the working foundation: {out}; resets {two}; left {left()}, records {records()}")
+st = must(["git", "status", "--porcelain", "--untracked-files=all"], cwd=d)
+if st == "" and not os.path.exists(f"{d}/tests/test-results"):
+    ok("the gates' runs write the runner's output outside the checkout: nothing new under tests/")
+else:
+    fail(f"the runner's output in the checkout: {st!r}")
+d = mk("badtestreset")
+write(f"{d}/tests/case.json", '{"break_reset": true}\n')
+g(d, "add", "-A")
+g(d, "commit", "-qm", "the test's own reset fails")
+out = red(d, T1)
+if f"'{T1}' fails on its own code" in out and "red: pass" not in out and left() == "empty":
+    ok("a test whose own reset fails fails on its own code: never judged red")
+else:
+    fail(f"the test's own reset fails: {out}; left {left()}")
 
 # 2. A product with services never meets a blank page: each failure of its app fails red, by name.
 d = mk("nostart")
@@ -206,22 +252,22 @@ g(d, "rm", "-q", "docs/architecture/app.yaml")
 g(d, "commit", "-qm", "app.yaml gone")
 out = red(d, T1)
 if "the app failed at its start, so no test is judged red on it: docs/architecture/app.yaml gives no app of version 2, and the product has a foundation" in out:
-    ok("a product with docs/foundation.json and no app in app.yaml: red fails (never a blank page)")
+    ok("a product with docs/pack/foundation.json and no app in app.yaml: red fails (never a blank page)")
 else:
     fail(f"foundation without app: {out}")
 d = mk("badapp")
 write(f"{d}/docs/architecture/app.yaml", 'version: 2\napp: "not a mapping"\n')
-g(d, "rm", "-q", "docs/foundation.json")
+g(d, "rm", "-q", "docs/pack/foundation.json")
 g(d, "commit", "-qam", "a broken app.yaml")
 out = red(d, T1)
 if "the app failed at its start, so no test is judged red on it: docs/architecture/app.yaml gives no app of version 2" in out:
-    ok("an app.yaml of version 2 whose app is no mapping (and no docs/foundation.json): red fails, never a blank page")
+    ok("an app.yaml of version 2 whose app is no mapping (and no docs/pack/foundation.json): red fails, never a blank page")
 else:
     fail(f"malformed v2: {out}")
 # An older product (app.yaml version 1) whose app folder is not there yet still meets the blank page.
 d = mk("legacy")
 write(f"{d}/docs/architecture/app.yaml", 'app:\n  cwd: app\n  start: "python3 -m http.server $PORT --bind 127.0.0.1"\n  ready: /\n')
-g(d, "rm", "-q", "docs/foundation.json")
+g(d, "rm", "-q", "docs/pack/foundation.json")
 g(d, "add", "-A")
 g(d, "commit", "-qm", "legacy")
 out = red(d, T1)
@@ -285,35 +331,34 @@ def launch(dd, *args):
     return r_
 
 
-r = launch(d, "local", "--no-tailscale")
-r2 = launch(d, "base", "--base", broken_base, "--no-tailscale", "--record", f"{FAKE_ROOT}/base.rec")
+r = launch(d, "local")
+r2 = launch(d, "base", "--base", broken_base, "--record", f"{FAKE_ROOT}/base.rec")
 if (r.rc == 0 and r2.rc == 1 and "base: launch local: FAIL at B: stopped by its stop" in r2.out
         and "launch base: FAIL: the base is not a working foundation" in r2.out and not os.path.exists(f"{FAKE_ROOT}/base.rec")
         and worktrees(d) == 1 and left() == "empty" and records() == 0):
     ok("a broken base with a working branch: the branch passes launch local, the foundation check on the base fails; its checkout and projects are gone")
 else:
     fail(f"broken base: {r.rc}/{r2.rc}, worktrees {worktrees(d)}, left {left()}: {r2.out}")
-r = launch(d, "base", "--base", good_base, "--no-tailscale", "--record", f"{FAKE_ROOT}/base.rec")
+r = launch(d, "base", "--base", good_base, "--record", f"{FAKE_ROOT}/base.rec")
 if (r.rc == 0 and f"launch base: pass ({good_base})" in r.out and read(f"{FAKE_ROOT}/base.rec", "").rstrip("\n") == good_base
         and f"base: ok   A: revision: {good_base[:12]}" in r.out and worktrees(d) == 1 and left() == "empty"):
     ok("a working base: the launch check passes on exactly that commit, the pinned base is recorded, the checkout removed")
 else:
     fail(f"good base: {r.rc}, worktrees {worktrees(d)}: {r.out}")
 d2 = mk("unfounded")
-g(d2, "rm", "-q", "docs/foundation.json")
+g(d2, "rm", "-q", "docs/pack/foundation.json")
 g(d2, "commit", "-qm", "no foundation record")
-r = launch(d2, "base", "--base", "HEAD", "--no-tailscale")
-if r.rc == 1 and "has no docs/foundation.json" in r.out and left() == "empty":
-    ok("a base without docs/foundation.json fails the foundation check before anything starts")
+r = launch(d2, "base", "--base", "HEAD")
+if r.rc == 1 and "has no docs/pack/foundation.json" in r.out and left() == "empty":
+    ok("a base without docs/pack/foundation.json fails the foundation check before anything starts")
 else:
     fail(f"unfounded base: {r.rc} {r.out}")
 
 # 4b. bdd-sprint-ship's base_check node, its body as Archon runs it ($PACK_DIR the pack,
-#     $ARTIFACTS_DIR the run's, $take.output.base the commit the sprint was cut from), and the
-#     provision step's script, in the sprint's checkout: cut from main (the commit the sprint is
-#     pinned to), the sprint's files written. Main broken and the working tree repaired: the tree
-#     passes launch local, the node fails (it checks the base apart). Main repaired: it passes,
-#     records the base, and the provision step reads it (nothing to provision).
+#     $ARTIFACTS_DIR the run's, $take.output.base the commit the sprint was cut from), in the
+#     sprint's checkout: cut from main (the commit the sprint is pinned to), the sprint's files
+#     written. Main broken and the working tree repaired: the tree passes launch local, the node
+#     fails (it checks the base apart). Main repaired: it passes and records the base.
 must(["python3", "-", f"{PACK}/bdd-sprint-ship/bdd-sprint-ship.yaml", "base_check", f"{FAKE_ROOT}/foundation_check.sh"], input='''import sys, yaml
 wf = yaml.safe_load(open(sys.argv[1]))
 body = next(n for n in wf["nodes"] if n.get("id") == sys.argv[2])["bash"]
@@ -324,15 +369,6 @@ open(sys.argv[3], "w").write(body.replace("$take.output.base", '"$(git rev-parse
 def base_check(dd, art):
     """The node's bash, as Archon runs it."""
     r_ = run(["bash", f"{FAKE_ROOT}/foundation_check.sh"], cwd=dd, merge=True, extra_env={"PACK_DIR": PACK, "ARTIFACTS_DIR": art})
-    r_.out = r_.out.rstrip("\n")
-    return r_
-
-
-def provision_request(dd, art):
-    """The provision step's script, as the ship runs it."""
-    main = run(["git", "rev-parse", "--verify", "main"], cwd=dd).out.strip()
-    r_ = run(["python3", f"{PACK}/.shared/deploy/ship_provision.py", "--kind", "coding", "--base", main, "--repo", "github.com/acme/shop"],
-             cwd=dd, merge=True, extra_env={"PACK_DIR": PACK, "ARTIFACTS_DIR": art})
     r_.out = r_.out.rstrip("\n")
     return r_
 
@@ -354,7 +390,7 @@ g(d, "commit", "-qm", "quality files")
 g(d, "checkout", "-q", "-b", "sprint2")
 g(d, "checkout", "-q", good_base, "--", "ops/stop.sh")
 g(d, "reset", "-q")
-r = launch(d, "local", "--no-tailscale")
+r = launch(d, "local")
 if r.rc == 0 and run(["git", "status", "--porcelain", "ops/stop.sh"], cwd=d).out.strip():
     ok("the sprint's working tree (its deltas, not committed) passes launch local")
 else:
@@ -374,13 +410,12 @@ art = f"{FAKE_ROOT}/art-good"
 write(f"{art}/base/docs/architecture/app.yaml", "version: 2\n")
 main_now = g(d, "rev-parse", "main").strip()
 r = base_check(d, art)
-r2 = provision_request(d, art)
 pinned = read(f"{art}/pinned-base", "").rstrip("\n")
-if (r.rc == 0 and pinned == main_now and "base: ok   A: through this machine's Tailscale address" in r.out
-        and r2.rc == 0 and '"provisioned": false' in r2.out and worktrees(d) == 1 and left() == "empty" and records() == 0):
-    ok("the base_check node on a working base: the launch check (with Tailscale) passes there, the base is recorded; the provision step reads it (nothing to provision)")
+if (r.rc == 0 and pinned == main_now and "base: launch local: pass" in r.out and "Tailscale" not in r.out
+        and worktrees(d) == 1 and left() == "empty" and records() == 0):
+    ok("the base_check node on a working base: the launch check passes there, nothing through Tailscale, the base is recorded")
 else:
-    fail(f"base_check node on a good base: {r.rc}/{r2.rc}, base {pinned} vs {main_now}: {r.out} | {r2.out}")
+    fail(f"base_check node on a good base: {r.rc}, base {pinned} vs {main_now}: {r.out}")
 os.remove(f"{d}/.lintrc")
 r = base_check(d, art)
 if r.rc != 0 and "the quality files are missing: .lintrc" in r.out and "pinned base" not in r.out:
@@ -430,52 +465,146 @@ os.remove(f"{d}/ops/lib.js")
 clean = run(["python3", "-c", 'import sys; sys.path.insert(0, sys.argv[1]); import serve; print(serve.tree_key("."))', G], cwd=d).out.rstrip("\n")
 ok("the tree exactly at its commit: the key is the commit") if clean == head else fail(f"clean key: {clean} != {head}")
 
-# 6. Provisioning asked for when the sprint's architecture adds a resource or a secret name.
-d = mk("deploy")
-with open(f"{d}/docs/architecture/app.yaml", "a") as fh:
-    fh.write('''deploy:
-  provider: vercel
-  project: fake-product
-  resources: [{id: db, integration: neon, plan: free}]
-  secret_names: [DATABASE_URL]
-  build: vercel
-  seed: {endpoint: /__bdd/seed}
-  probes:
-    - {path: /, status: 200, contains: remote-marker}
-''')
-g(d, "commit", "-qam", "deploy target")
-b = g(d, "rev-parse", "HEAD").strip()
+# 7. The foundation's one test, of its placeholder page (rc.17, F): it names no example. A
+#    foundation's static step accepts it; a feature sprint's refuses it, saying the first sprint's
+#    tests remove it; once the tests' commit removed it, static and the history pass with no line
+#    in tests/changes.md.
+PH = "the home page shows Coming soon"
+SPEC_LINES = "import { test, expect } from '@playwright/test';\n\n" + "".join(
+    f"test('step {i}', async ({{ page }}) => {{\n  await page.goto('/');\n}});\n" for i in range(4))
 
 
-def delta(base):
-    return run(["python3", f"{G}/launch.py", "deploy-delta", "--base", base], cwd=d).out.rstrip("\n")
+def static(dd, *args):
+    r_ = run(["python3", f"{G}/tests.py", "static", *args], cwd=dd, merge=True)
+    r_.out = r_.out.rstrip("\n")
+    return r_
 
 
-same = delta(b)
-must(["python3", "-", f"{d}/docs/architecture/app.yaml"], input='''import sys, yaml
-p = sys.argv[1]; doc = yaml.safe_load(open(p))
-doc["deploy"]["resources"].append({"id": "blob", "integration": "vercel-blob", "plan": "free"})
-doc["deploy"]["secret_names"].append("BLOB_READ_WRITE_TOKEN")
-yaml.safe_dump(doc, open(p, "w"), sort_keys=False)
-''')
-more = delta(b)
-if ('"provision": false' in same and '"provision": true' in more and '"added_resources": ["blob"]' in more
-        and '"added_secret_names": ["BLOB_READ_WRITE_TOKEN"]' in more):
-    ok("deploy-delta: nothing to provision on the same target; a new resource and a secret name ask for the provision operation")
+d = mk("placeholder")
+g(d, "rm", "-q", "docs/requirements/home.yaml")
+write(f"{d}/tests/case.json", json.dumps({"no_default": True, "tests": [{"title": PH}]}) + "\n")
+write(f"{d}/tests/home.spec.js", SPEC_LINES.replace("step 0", PH))
+g(d, "add", "-A")
+g(d, "commit", "-qm", "the foundation's placeholder test")
+r = static(d, "--foundation")
+ok("static --foundation: the placeholder's one test, which names no example, is accepted") if r.rc == 0 and "tests static: pass" in r.out \
+    else fail(f"static --foundation: rc {r.rc} {r.out}")
+r = static(d)
+if (r.rc == 1 and f"'{PH}' names no example (@R<n>.<x>); a foundation's placeholder test is removed by the first feature "
+        "sprint's tests (tests-format.md, \"The foundation's test\")" in r.out):
+    ok("plain static (a feature sprint) refuses a test with no example, and says the first sprint's tests remove the placeholder's")
 else:
-    fail(f"deploy-delta: {same} | {more}")
-g(d, "checkout", "-q", "--", "docs/architecture/app.yaml")
-must(["python3", "-", f"{d}/docs/architecture/app.yaml"], input='''import sys, yaml
-p = sys.argv[1]; doc = yaml.safe_load(open(p)); del doc["deploy"]["seed"]; yaml.safe_dump(doc, open(p, "w"), sort_keys=False)
-''')
-g(d, "commit", "-qam", "no seed yet")
-b2 = g(d, "rev-parse", "HEAD").strip()
-g(d, "checkout", "-q", "HEAD~1", "--", "docs/architecture/app.yaml")
-seeded = delta(b2)
-if '"provision": true' in seeded and '"added_secret_names": ["BDD_SEED_KEY"]' in seeded:
-    ok("deploy-delta: a seed endpoint added to the target asks for its key (BDD_SEED_KEY)")
+    fail(f"plain static on the placeholder test: rc {r.rc} {r.out}")
+write(f"{d}/tests/case.json", json.dumps({"no_default": True, "tests": [{"title": PH}, {"title": "a feature @R1.a"}]}) + "\n")
+r = static(d, "--foundation")
+if r.rc == 1 and "'a feature @R1.a' names R1.a, no such browser-checked example" in r.out and "names no example" not in r.out:
+    ok("static --foundation still refuses a test that names an example (a foundation has none)")
 else:
-    fail(f"deploy-delta seed: {seeded}")
+    fail(f"static --foundation with an example: rc {r.rc} {r.out}")
+g(d, "checkout", "-q", "--", "tests/case.json")
+founded = g(d, "rev-parse", "HEAD").strip()
+g(d, "checkout", "-q", "-b", "sprint")
+write(f"{d}/docs/requirements/home.yaml", "rules:\n  - id: R1\n    examples:\n      - id: R1.a\n")
+g(d, "add", "-A")
+g(d, "commit", "-qm", "requirements")
+g(d, "rm", "-q", "tests/case.json")
+write(f"{d}/tests/home.spec.js", SPEC_LINES.replace("step 0", T1))
+g(d, "add", "-A")
+g(d, "commit", "-qm", "tests: the feature's, the placeholder's removed")
+write(f"{d}/src/home.txt", "the feature\n")
+g(d, "add", "-A")
+g(d, "commit", "-qm", "code")
+SP = copy_pack(f"{FAKE_ROOT}/pack-history")  # the requirements' own gate stood in: their form is not this case
+write(f"{SP}/.shared/gates/requirements.py", 'print("requirements: stand-in, pass")\n')
+r = static(d)
+h = run(["python3", f"{SP}/.shared/gates/tests.py", "history"], cwd=d, merge=True, extra_env={"BASE": founded})
+if (r.rc == 0 and h.rc == 0 and "history: requirements and tests before code at" in h.out and "0 changed after it" in h.out
+        and not os.path.exists(f"{d}/tests/changes.md") and left() == "empty"):
+    ok("the first sprint's tests' commit removed the placeholder's test: static and the history pass, no tests/changes.md line")
+else:
+    fail(f"after the placeholder's test is removed: static rc {r.rc} {r.out} | history rc {h.rc} {h.out}")
+
+# 7b. The pack's own records after the code started (rc.18, A; S17-2's merge, run 44ecc896): the
+#     ship's seal commits the frozen record alone, and the history passes. An answer that changes
+#     no text (rc.18, B) commits its log, the order and the record: the history holds it to a
+#     `requirements:` line, which the amendment now writes.
+RECORD = "docs/pack/frozen.json"
+
+
+def history_at(dd):
+    return run(["python3", f"{SP}/.shared/gates/tests.py", "history"], cwd=dd, merge=True, extra_env={"BASE": founded})
+
+
+def commit_all(dd, msg):
+    g(dd, "add", "-A")
+    g(dd, "commit", "-qm", msg)
+    return g(dd, "rev-parse", "HEAD").strip(), g(dd, "diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD").split()
+
+
+rec = run(["python3", f"{G}/frozen.py", "record"], cwd=d, merge=True)
+seal, touched = commit_all(d, "seal")
+h = history_at(d)
+if rec.rc == 0 and touched == [RECORD] and h.rc == 0 and "history: requirements and tests before code at" in h.out:
+    ok(f"the seal's commit changes only {RECORD} after the code: the history passes")
+else:
+    fail(f"the seal's commit after the code: record rc {rec.rc} {rec.out} | touched {touched} | history rc {h.rc} {h.out}")
+
+g(d, "checkout", "-q", "-b", "answer", seal)
+write(f"{d}/docs/requirements/home.owner.md", "# The answers\n\n## Round 2\n\nQ1: none, keep it as it is.\n")
+write(f"{d}/docs/order.yaml", "order: 1\nrevision: 2\n")
+must(["python3", f"{G}/frozen.py", "record"], cwd=d)
+answer, touched = commit_all(d, "clarification")
+h = history_at(d)
+noted = h.rc == 1 and answer[:8] in h.out and "tests/changes.md has no 'requirements:' line" in h.out
+write(f"{d}/tests/changes.md", "requirements: the answer in round 2 of this delivery changed docs/requirements/home.owner.md\n")
+commit_all(d, "the answer's line")
+h2 = history_at(d)
+if noted and h2.rc == 0:
+    ok("an answer that changes no text (its log, the order, the record) needs its `requirements:` line, and passes with it")
+else:
+    fail(f"an answer that changes no text: touched {touched} | without the line rc {h.rc} {h.out} | with it rc {h2.rc} {h2.out}")
+
+# Not the whole of docs/: a requirement changed after the code still needs its line, and the
+# message names the commit and the path.
+g(d, "checkout", "-q", "-b", "late", seal)
+write(f"{d}/docs/requirements/home.yaml", "rules:\n  - id: R1\n    examples:\n      - id: R1.a\n# changed late\n")
+late, _ = commit_all(d, "a requirement changed after the code")
+h = history_at(d)
+named = h.rc == 1 and f"changed after the code started ({late[:8]}: docs/requirements/home.yaml)" in h.out
+write(f"{d}/tests/changes.md", "requirements: the owner's answer changed R1\n")
+commit_all(d, "its line")
+h2 = history_at(d)
+if named and h2.rc == 0:
+    ok("a requirement changed after the code fails the history, which names the commit and the path; with its line it passes")
+else:
+    fail(f"a requirement changed after the code: without the line rc {h.rc} {h.out} | with it rc {h2.rc} {h2.out}")
+
+# The pack's foundation record changed by hand after the code, the frozen record made again with it:
+# a named file of the frozen set, so the history holds it (step 1 of kind() before step 2).
+g(d, "checkout", "-q", "-b", "foundation-late", seal)
+write(f"{d}/docs/pack/foundation.json", '{"version": 2}\n')
+must(["python3", f"{G}/frozen.py", "record"], cwd=d)
+late, _ = commit_all(d, "the foundation's record and the frozen record")
+h = history_at(d)
+if h.rc == 1 and f"({late[:8]}: docs/pack/foundation.json)" in h.out:
+    ok("docs/pack/foundation.json changed after the code, with the record made again: the history fails, naming it alone")
+else:
+    fail(f"docs/pack/foundation.json changed after the code: history rc {h.rc} {h.out}")
+
+# The order unseals docs/pack/deploy.json (an order that lists it with `unseal`): the record of the
+# pack is still the frozen set's, so a late change to it and the record fails the history.
+g(d, "checkout", "-q", "-b", "deploy-late", seal)
+write(f"{d}/docs/pack/deploy.json", '{"url": "https://late.example"}\n')
+must(["python3", f"{G}/frozen.py", "record"], cwd=d)
+late, _ = commit_all(d, "the deployment record and the frozen record")
+write(f"{d}/docs/order.yaml", "order: 1\nfiles:\n  - {path: docs/pack/deploy.json, unseal: A7}\n")
+h = history_at(d)
+os.remove(f"{d}/docs/order.yaml")
+if h.rc == 1 and f"({late[:8]}: docs/pack/deploy.json)" in h.out:
+    ok("docs/pack/deploy.json changed after the code while the order lists it as unsealed: the history fails, naming it")
+else:
+    fail(f"an unsealed docs/pack/deploy.json changed after the code: history rc {h.rc} {h.out}")
+g(d, "checkout", "-q", "sprint")
 
 if left() == "empty" and records() == 0:
     ok("at the end: nothing of any check is left, no record")

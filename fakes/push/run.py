@@ -180,9 +180,12 @@ print(body.replace("$PACK_DIR", sys.argv[3]).replace("$take.output.title", "'Spr
 '''
 
 
-def node_bash(yaml_file, node, out):
-    """The node's bash, with $PACK_DIR and the claim's title, written to `out`."""
-    write(out, must(["python3", "-", yaml_file, node, PACK, f"{W}/remote.git"], input=NODE_BASH))
+def node_bash(yaml_file, node, out, extra=None):
+    """The node's bash, with $PACK_DIR and the claim's title (and `extra`'s references), written to `out`."""
+    body = must(["python3", "-", yaml_file, node, PACK, f"{W}/remote.git"], input=NODE_BASH)
+    for ref, value in sorted((extra or {}).items(), key=lambda kv: -len(kv[0])):
+        body = body.replace(ref, value)
+    write(out, body)
 
 
 def subject():
@@ -203,20 +206,39 @@ if r.rc == 0 and "nothing to commit" in r.out:
 else:
     fail(f"freeze again: exit {r.rc}: {r.out.rstrip()}")
 put("tests/a.spec.ts", "test\n")
-node_bash(f"{PACK}/bdd-tests/bdd-tests.yaml", "commit_tests", f"{W}/commit_tests.sh")
+# bdd-tests commits each round's tests (commit_round, rc.19); commit_tests after it commits nothing.
+ROUND = {"$start.output.round": "'1'", "$validate.output.verdict": "'pass'", "$LOOP_PREV.commit_round.output.head": "''",
+         "$INPUTS.base": "'" + g("rev-list", "--max-parents=0", "HEAD") + "'"}
+node_bash(f"{PACK}/bdd-tests/bdd-tests.yaml", "commit_round", f"{W}/commit_round.sh", ROUND)
+r = run(["bash", f"{W}/commit_round.sh"], cwd=CO, merge=True)
+if r.rc == 0 and there() == head() and subject() == "tests: round 1":
+    ok("commit_round commits and pushes the round's tests")
+else:
+    fail(f"commit_round: exit {r.rc}: {r.out.rstrip()}")
+held = head()
+node_bash(f"{PACK}/bdd-tests/bdd-tests.yaml", "commit_tests", f"{W}/commit_tests.sh", ROUND)
 r = run(["bash", f"{W}/commit_tests.sh"], cwd=CO, merge=True)
-if r.rc == 0 and there() == head() and subject().startswith("tests: Sprint fake"):
-    ok("commit_tests commits and pushes")
+if r.rc == 0 and head() == held and there() == head() and '"outcome": "committed"' in r.out:
+    ok("commit_tests after it commits nothing and passes")
 else:
     fail(f"commit_tests: exit {r.rc}: {r.out.rstrip()}")
-put("docs/e.txt", "e\n")
-g("add", "docs/e.txt")
-git("commit", "-q", "-m", "the implementer forgot to push", cwd=CO)
-node_bash(f"{PACK}/bdd-deliver/bdd-deliver.yaml", "published", f"{W}/published.sh")
-r = run(["bash", f"{W}/published.sh"], cwd=CO, merge=True)
-if r.rc == 0 and there() == head() and "left commits unpushed" in r.out:
-    ok("published finds the implementer's unpushed commit and pushes it")
+# bdd-deliver's commit_round (rc.19): the writer's files committed and pushed by the pack.
+put("src/e.txt", "e\n")
+node_bash(f"{PACK}/bdd-deliver/bdd-deliver.yaml", "commit_round", f"{W}/commit_round_code.sh",
+          {"$start.output.round": "'1'", "$implement.output.summary": "'built e'"})
+r = run(["bash", f"{W}/commit_round_code.sh"], cwd=CO, merge=True)
+if r.rc == 0 and there() == head() and subject() == "code: round 1":
+    ok("bdd-deliver's commit_round commits the writer's files and pushes them")
 else:
-    fail(f"published: exit {r.rc}: {r.out.rstrip()}")
+    fail(f"commit_round (deliver): exit {r.rc}: {r.out.rstrip()}")
+put("src/f.txt", "f\n")
+g("add", "src/f.txt")
+git("commit", "-q", "-m", "the implementer committed and did not push", cwd=CO)
+held = head()
+r = run(["bash", f"{W}/commit_round_code.sh"], cwd=CO, merge=True)
+if r.rc == 0 and head() == held and there() == head():
+    ok("and pushes a commit the writer made itself, committing nothing more")
+else:
+    fail(f"commit_round (deliver) after a writer's commit: exit {r.rc}: {r.out.rstrip()}")
 
 finish()

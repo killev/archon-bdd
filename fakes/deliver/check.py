@@ -18,11 +18,22 @@ What must hold (plan step 6, R2, R3, R6, R7, R9, E1):
 - the writer's file: absent reads as nothing; a wrong shape refuses; a moved head is a change;
 - the start of a round: its number from the last round; an amendment only after a question;
 - the writer's input: the first text on round 1, the second after, every placeholder filled;
+- the round's validation: a feature sprint with a deploy target rehearses after its gates pass,
+  as a foundation does (rc.17 L1): failing gates are a repair with no rehearsal, a failed deploy
+  script a repair with the whole of what it printed in the output file, its exit 2 a stop; with
+  no deploy target, validate.sh alone;
 - the workflow: at most 6 rounds and a failure when they run out; mutation only for a feature
-  sprint; the ask is the body's last step.
+  sprint; the ask is the body's last step;
+- the pack commits the writer's work (rc.19, commit_round's own bash): everything it left
+  (changed, new, deleted, staged or not) in one commit, pushed; run again, nothing; a writer that
+  committed by itself is pushed, nothing more is committed; `writer` reads the pack's commit as a
+  change; after the same leftover, the next round's amendment sees only the answer's paths, and a
+  round without an answer starts from a clean tree; a mutant a stopped run left is put back by
+  the round's restore before the writer, so commit_round never commits it.
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 
@@ -340,6 +351,40 @@ check(len(lines) == 1 and "docs/requirements/counter.yaml" in lines[0],
       "a feature sprint's amendment writes its `requirements:` line once, run twice (E1)", lines)
 git(repo, "checkout", "-q", "--", ".")
 subprocess.run(["git", "clean", "-qfd", "--", "tests"], cwd=repo, env=GITENV)
+# An answer that changes no text (rc.18, B): only its log changed, which the amendment commits with
+# the order; the history calls both requirements, so the line is written for it too.
+write(repo, "docs/requirements/counter.owner.md", "# The answers\n\n## Round 5\n\nQ1: none, keep it as it is.\n")
+gate(repo, "check", "--kind", "coding", "--round", "5")
+lines = [ln for ln in open(os.path.join(repo, "tests/changes.md")).read().splitlines()
+         if ln.startswith("requirements:")] if os.path.isfile(os.path.join(repo, "tests/changes.md")) else []
+check(lines == ["requirements: the answer in round 5 of this delivery changed docs/requirements/counter.owner.md"],
+      "an answer that changes only its log writes its `requirements:` line (the history calls the log requirements)", lines)
+os.remove(os.path.join(repo, "docs/requirements/counter.owner.md"))
+subprocess.run(["git", "clean", "-qfd", "--", "tests"], cwd=repo, env=GITENV)
+# The same `requirements:` line an earlier sprint committed (rc.18): the amendment adds it again, so
+# the history sees a line gained after the code started. In a clone, the rest of this file untouched.
+NOTE = "requirements: the answer in round 6 of this delivery changed docs/requirements/counter.owner.md"
+notes = os.path.join(ROOT, "repo-notes")
+subprocess.run(["git", "clone", "-q", repo, notes], check=True, env=GITENV, capture_output=True)
+noted_base = git(notes, "rev-parse", "HEAD")
+write(notes, "tests/changes.md", NOTE + "\n")
+git(notes, "add", "-A")
+git(notes, "commit", "-qm", "an earlier sprint's line")
+write(notes, "src/app.py", "print(1)\n")
+git(notes, "add", "-A")
+git(notes, "commit", "-qm", "code")
+write(notes, "docs/requirements/counter.owner.md", "# The answers\n\n## Round 6\n\nQ1: none, keep it as it is.\n")
+gate(notes, "check", "--kind", "coding", "--round", "6")
+count = open(os.path.join(notes, "tests/changes.md")).read().splitlines().count(NOTE)
+git(notes, "add", "-A")
+git(notes, "commit", "-qm", "clarification")
+HP = os.path.join(ROOT, "pack-history")
+shutil.copytree(PACK, HP, ignore=shutil.ignore_patterns(".git", ".archon", "fakes", "node_modules", "__pycache__"))
+open(os.path.join(HP, ".shared", "gates", "requirements.py"), "w").write('print("requirements: stand-in, pass")\n')
+h = subprocess.run([sys.executable, "-B", os.path.join(HP, ".shared", "gates", "tests.py"), "history"], cwd=notes,
+                   capture_output=True, text=True, env=dict(GITENV, BASE=noted_base), timeout=300)
+check(count == 2 and h.returncode == 0 and "history: requirements and tests before code at" in h.stdout,
+      "the line an earlier sprint committed is written again by this amendment, and the history passes", (count, h.stdout, h.stderr[-300:]))
 
 # ------------------------------------------------------------------ the amendment's save (fault 3)
 FH = os.path.join(ROOT, "forge")
@@ -395,8 +440,10 @@ check(rc == 0 and out["answered"] is True and out["unanswered"] == "F3" and "**F
 rc, out, err = script("brief", repo, A, round="1", kind="foundation", dir=D2, order="docs/order.yaml",
                       repo="github.com/acme/counter", report="", validation="", logged="[]")
 check(rc == 0 and "You deliver one task" in out["work"] and "{{" not in out["work"]
-      and open(os.path.join(PACK, ".shared/tasks/foundation.md")).read().strip() in out["work"],
-      "round 1: the first text, the task text word for word, every placeholder filled", (rc, err))
+      and open(os.path.join(PACK, ".shared/tasks/foundation.md")).read().strip() in out["work"]
+      and "/.shared/docs/architecture-format.md`, `" in out["work"] and "/.shared/docs/tests-format.md`" in out["work"],
+      "round 1: the first text, the task text word for word, every placeholder filled; a foundation's writer is "
+      "given the formats of app.yaml and of the tests", (rc, err))
 json.dump(["counter/R3"], open(os.path.join(A, "bdd-deliver", "reopened.json"), "w"))
 rc, out, err = script("brief", repo, A, round="2", kind="coding", dir=D2, order="docs/order.yaml",
                       repo="github.com/acme/counter", report="/a/report.md", validation="/a/validation.txt",
@@ -429,11 +476,65 @@ check(rc == 0 and res.get("verdict") == "stop", "a validation the order cannot n
 rc, res, text = deliver_check(dict(order, kind="coding", features=["counter"], done="all"))
 check(rc == 0 and res.get("verdict") == "repair" and "a gate fails" in text and res.get("head") == git(repo, "rev-parse", "HEAD"),
       "a failing full validation: repair, its output written for the writer and the reviewer, at this head", (rc, res, text[-300:]))
-write(repo, "docs/architecture/app.yaml", "version: 2\napp:\n  start: [bash, s.sh]\ndeploy:\n  provider: vercel\n  files: [vercel.json]\n")
+write(repo, "docs/architecture/app.yaml", "version: 2\napp:\n  start: [bash, s.sh]\ndeploy:\n  deploy: [bash, ops/deploy/deploy.sh]\n"
+      "  files: [host.json]\n")
 rc, res, text = deliver_check(order)
 check(rc == 0 and res.get("verdict") == "stop" and "needs" in res.get("reason", ""),
       "a foundation with a deploy target and no pull request: the rehearsal cannot run, a stop", (rc, res))
+
+# A feature sprint's round with a deploy target (rc.17 L1): the rehearsal follows its gates, as a
+# foundation's does. The real deliver_check, author_check and frozen.py; a stand-in validate.sh and
+# a stand-in rehearsal (snapshot.py), each logging how it was called.
+import shutil  # noqa: E402
+
+STAND = os.path.join(ROOT, "standin")
+shutil.copytree(os.path.join(PACK, ".shared"), os.path.join(STAND, ".shared"),
+                ignore=shutil.ignore_patterns("node_modules", "__pycache__"))
+SLOG, SEXIT, SREH = (os.path.join(ROOT, n) for n in ("standin.log", "standin.exit", "rehearse.json"))
+open(os.path.join(STAND, ".shared", "gates", "validate.sh"), "w").write(
+    f'#!/usr/bin/env bash\necho "validate.sh $*" >> {SLOG}\necho "== stand-in gates: $*"\nexit "$(cat {SEXIT})"\n')
+open(os.path.join(STAND, ".shared", "deploy", "snapshot.py"), "w").write(
+    f'import sys\nopen({SLOG!r}, "a").write("snapshot.py " + " ".join(sys.argv[1:]) + "\\n")\n'
+    f'print(open({SREH!r}).read())\n')
+feature = dict(order, kind="coding", features=["counter"], done="all",
+               files=order["files"] + [{"path": "ops/reset.sh", "sha256": "0" * 64, "unseal": "the sprint's data"}])
+
+
+def standin(gates, rehearsal, order_doc=feature):
+    open(SLOG, "w").close()
+    open(SEXIT, "w").write(f"{gates}\n")
+    open(SREH, "w").write(json.dumps(rehearsal))
+    write(repo, "docs/order.yaml", json.dumps(order_doc))
+    out = os.path.join(ROOT, "validation.txt")
+    p = subprocess.run([sys.executable, "-B", os.path.join(STAND, ".shared", "gates", "deliver_check.py"), "--order", "docs/order.yaml",
+                        "--out", out, "--base", base, "--repo", "github.com/acme/counter", "--pr", "7"],
+                       cwd=repo, capture_output=True, text=True, env=GITENV, timeout=600)
+    try:
+        return json.loads(p.stdout.strip().splitlines()[-1]), open(out).read(), open(SLOG).read().splitlines()
+    except (ValueError, IndexError, OSError):
+        return {}, p.stderr, []
+
+
+res, text, calls = standin(1, {"verdict": "pass"})
+check(res.get("verdict") == "repair" and calls == [f"validate.sh all --base {base} --allow ops/reset.sh"] and "== stand-in gates" in text,
+      "a feature sprint with a deploy target, its gates failing: repair, no rehearsal", (res, calls))
+log = "deploy.deploy exited 1\n" + "".join(f"build line {i:05d}\n" for i in range(700)) + "Error: Module not found: Can't resolve './x'"
+res, text, calls = standin(0, {"verdict": "repair", "class": "script", "reason": log})
+check(res.get("verdict") == "repair"
+      and calls[-1] == 'snapshot.py rehearse --repo github.com/acme/counter --pr 7 --mode all --unsealed ["ops/reset.sh"]'
+      and calls[0] == f"validate.sh all --base {base} --allow ops/reset.sh",
+      "its gates passing: the rehearsal on the test environment runs, of this pull request", (res, calls))
+check(log in text and "== rehearsal (rehearsal): repair script" in text and len(res.get("reason", "")) <= 1500,
+      "a failed deploy script: repair, all it printed in the round's output file, the JSON reason short",
+      (len(text), res.get("reason", "")[:100]))
+res, text, calls = standin(0, {"verdict": "stop", "class": "provider", "reason": "deploy.deploy exited 2: the credential refused (401)"})
+check(res.get("verdict") == "stop" and "401" in res.get("reason", ""), "a script's exit 2 in the rehearsal: stop, with the reason", res)
+res, text, calls = standin(0, {"verdict": "pass", "class": "", "reason": ""})
+check(res.get("verdict") == "pass" and len(calls) == 2, "the gates and the rehearsal passing: pass", (res, calls))
 os.remove(os.path.join(repo, "docs/architecture/app.yaml"))
+res, text, calls = standin(0, {"verdict": "stop", "class": "provider", "reason": "never read"})
+check(res.get("verdict") == "pass" and calls == [f"validate.sh all --base {base} --allow ops/reset.sh"],
+      "a feature sprint with no deploy target: validate.sh alone, no rehearsal", (res, calls))
 git(repo, "checkout", "-q", "--", ".")
 
 # ------------------------------------------------------------------ the workflow's shape
@@ -447,6 +548,139 @@ sinks = [i for i in body if i not in needed]
 check(sinks == ["ask"] and "wait" in body["ask"], "the ask is the body's only last step (asked last)", sinks)
 check("validate.output.verdict == 'pass'" in body["review_foundation"]["when"] and
       "validate.output.verdict == 'pass'" in body["review_sprint"]["when"], "no review of a red tree", "")
+
+# ------------------------------------------------------------------ the pack commits the writer's work (rc.19)
+# commit_round's own bash, taken from bdd-deliver.yaml, on a scratch product with a bare remote as
+# GitHub; a script stands for the writer. Archon single-quotes a node output it substitutes into bash.
+import shlex  # noqa: E402
+
+
+def deliver_node(node_id, cwd, values):
+    node = next(n for n in loop["nodes"] if n["id"] == node_id)
+    body = node["bash"].replace("$PACK_DIR", PACK)
+    for ref in sorted(values, key=len, reverse=True):
+        body = body.replace(ref, shlex.quote(values[ref]))
+    p = subprocess.run(["bash", "-c", body], cwd=cwd, capture_output=True, text=True, env=GITENV, timeout=120)
+    return p.returncode, p.stdout.strip(), p.stderr.strip()
+
+
+def product(name):
+    d = os.path.join(ROOT, "cr", name)
+    bare = d + ".git"
+    os.makedirs(d)
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", bare], check=True, env=GITENV)
+    git(d, "init", "-q")
+    write(d, "README.md", "product\n")
+    write(d, "ops/old.sh", "echo old\n")
+    write(d, "docs/requirements/counter.yaml", "feature: counter\nrules: []\n")
+    git(d, "add", "-A")
+    git(d, "commit", "-qm", "the foundation")
+    b = git(d, "rev-parse", "HEAD")
+    write(d, "docs/order.yaml", json.dumps({"order": 1, "revision": 1, "sprint": 2, "product": 1, "kind": "coding", "features": ["counter"],
+                                            "base": b, "done": "all", "review": [], "operator": [],
+                                            "files": [{"path": "docs/requirements/counter.yaml", "sha256": sha_of(d, "docs/requirements/counter.yaml")}]}))
+    git(d, "add", "-A")
+    git(d, "commit", "-qm", "requirements: the order, frozen")
+    git(d, "remote", "add", "origin", bare)
+    git(d, "switch", "-q", "-c", "sprint")
+    git(d, "push", "-q", "origin", "HEAD:refs/heads/sprint")
+    return d, bare
+
+
+def sha_of(d, rel):
+    import hashlib
+    return hashlib.sha256(open(os.path.join(d, rel), "rb").read()).hexdigest()
+
+
+def leftover(d):
+    """What a writer may leave: a change, a new file, a deletion, a staged new file."""
+    write(d, "README.md", "product, changed\n")
+    write(d, "src/a.py", "a = 1\n")
+    os.remove(os.path.join(d, "ops/old.sh"))
+    write(d, "src/b.py", "b = 2\n")
+    git(d, "add", "src/b.py")
+
+
+def pushed(d, bare):
+    there = subprocess.run(["git", "--git-dir", bare, "rev-parse", "refs/heads/sprint"], capture_output=True, text=True).stdout.strip()
+    return there == git(d, "rev-parse", "HEAD")
+
+
+CR = {"$start.output.round": "1", "$implement.output.summary": "built the counter; it's done"}
+d, bare = product("leftover")
+start_ = git(d, "rev-parse", "HEAD")
+leftover(d)
+count = int(git(d, "rev-list", "--count", "HEAD"))
+rc, out, err = deliver_node("commit_round", d, {**CR, "$INPUTS.repo": f"file:{bare}"})
+got = json.loads(out) if rc == 0 else {}
+files = sorted(git(d, "show", "--name-only", "--format=", "HEAD").split())
+check(rc == 0 and got.get("committed") is True and got.get("head") == git(d, "rev-parse", "HEAD")
+      and int(git(d, "rev-list", "--count", "HEAD")) == count + 1 and files == ["README.md", "ops/old.sh", "src/a.py", "src/b.py"]
+      and git(d, "log", "-1", "--format=%s%n%b").strip() == "code: round 1\nbuilt the counter; it's done"
+      and git(d, "status", "--porcelain", "--untracked-files=all") == "" and pushed(d, bare),
+      "commit_round commits everything the writer left (changed, new, deleted, staged or not) in one commit, and pushes it",
+      (rc, out, err[-300:], files))
+rc, out, err = deliver_node("commit_round", d, {**CR, "$INPUTS.repo": f"file:{bare}"})
+check(rc == 0 and json.loads(out).get("committed") is False and int(git(d, "rev-list", "--count", "HEAD")) == count + 1,
+      "commit_round run again commits nothing", (rc, out, err[-300:]))
+D3 = os.path.join(A, "w3")
+os.makedirs(D3)
+rc, out, err = script("writer", d, A, writer=os.path.join(D3, "writer.json"), dir=D3, before=json.dumps({"kind": "git", "commit": start_}))
+check(rc == 0 and out["changed"] is True, "writer, after commit_round: the pack committed, so the writer changed something", (rc, out, err))
+head_ = git(d, "rev-parse", "HEAD")
+rc, out, err = deliver_node("commit_round", d, {**CR, "$INPUTS.repo": f"file:{bare}"})
+rc2, out2, err2 = script("writer", d, A, writer=os.path.join(D3, "writer.json"), dir=D3, before=json.dumps({"kind": "git", "commit": head_}))
+check(rc == 0 and rc2 == 0 and out2["changed"] is False, "writer, after a commit_round with nothing to commit: nothing changed", (rc2, out2, err2))
+
+d, bare = product("self")
+write(d, "src/c.py", "c = 3\n")
+git(d, "add", "src/c.py")
+git(d, "commit", "-qm", "the writer committed by itself")
+count = git(d, "rev-list", "--count", "HEAD")
+rc, out, err = deliver_node("commit_round", d, {**CR, "$INPUTS.repo": f"file:{bare}"})
+check(rc == 0 and json.loads(out).get("committed") is False and git(d, "rev-list", "--count", "HEAD") == count and pushed(d, bare),
+      "a writer that committed by itself: commit_round commits nothing, and the remote holds HEAD", (rc, out, err[-300:]))
+
+# A run stopped by force while a mutant was in the code (5b): the mutant is in a tracked file and
+# the journal in the git folder. The round's restore puts the code back before the writer and
+# commit_round; without it, commit_round would commit and push the mutant.
+d, bare = product("mutant")
+held = git(d, "rev-parse", "HEAD")
+write(d, "ops/old.sh", "echo mutant\n")
+journal = os.path.join(d, git(d, "rev-parse", "--git-dir"), "bdd-mutation.json")
+json.dump({"paths": ["ops/old.sh"], "created": [], "dirty": []}, open(journal, "w"))
+ids = [n["id"] for n in loop["nodes"]]
+brief_deps = next(n for n in loop["nodes"] if n["id"] == "brief")["depends_on"]
+r0 = deliver_node("restore", d, {}) if "restore" in ids else (None, "", "no restore node")
+rc, out, err = deliver_node("commit_round", d, {**CR, "$INPUTS.repo": f"file:{bare}"})
+remote = subprocess.run(["git", "--git-dir", bare, "rev-parse", "refs/heads/sprint"], capture_output=True, text=True).stdout.strip()
+check(r0[0] == 0 and "restore" in brief_deps and open(os.path.join(d, "ops/old.sh")).read() == "echo old\n"
+      and not os.path.exists(journal) and rc == 0 and json.loads(out).get("committed") is False and git(d, "rev-parse", "HEAD") == held
+      and remote == held,
+      "a mutant a stopped run left: restore puts the code back before the writer, and commit_round commits nothing of it",
+      (r0, brief_deps, rc, out, err[-300:]))
+rc, out, err = deliver_node("restore", d, {}) if "restore" in ids else (None, "", "")
+check(rc == 0 and git(d, "status", "--porcelain", "--untracked-files=all") == "", "restore with no journal changes nothing", (rc, err))
+
+# The same leftover, with and without an answer: after commit_round the next round's amendment sees
+# only the answer's paths, and the round without an answer starts from the same clean tree.
+PROBE = "import sys; sys.path.insert(0, sys.argv[1]); import amend; print(' '.join(amend.answer_paths('deliver')))"
+for asked in (False, True):
+    d, bare = product(f"next-{asked}")
+    leftover(d)
+    rc, out, err = deliver_node("commit_round", d, {**CR, "$INPUTS.repo": f"file:{bare}"})
+    clean_after = git(d, "status", "--porcelain", "--untracked-files=all") == ""
+    if not asked:
+        check(rc == 0 and clean_after, "without an answer, the next round starts from a clean tree", (rc, err[-300:]))
+        continue
+    write(d, "docs/requirements/counter.yaml", "feature: counter\nrules: []\nnote: the answer\n")
+    write(d, "docs/requirements/counter.owner.md", "# The answers\n\n## Round 1\n\nQ1: say so.\n")
+    seen = subprocess.run([sys.executable, "-B", "-c", PROBE, GATES], cwd=d, capture_output=True, text=True, env=GITENV).stdout.split()
+    rc2, so, se = gate(d, "check", "--kind", "coding", "--round", "2")
+    check(rc == 0 and clean_after and seen == ["docs/requirements/counter.owner.md", "docs/requirements/counter.yaml"]
+          and "outside the order" not in se,
+          "with an answer, after the same leftover and commit_round, the amendment's check sees only the answer's paths",
+          (rc, seen, se[-300:]))
 
 print(f"== {fails} failed")
 sys.exit(1 if fails else 0)

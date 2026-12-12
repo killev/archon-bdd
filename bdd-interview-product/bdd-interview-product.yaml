@@ -107,6 +107,7 @@ nodes:
             number: $INPUTS.number
 
         - id: write
+          mcp: { path: /etc/bdd/mcp/context7.json, optional: true }
           depends_on: [record]
           when: "$record.output.approved != 'true'"
           output_format:
@@ -143,10 +144,11 @@ nodes:
             1. A feature is a vertical slice a user (a visitor, an editor, another system)
                can see working on its own: one or more parts of product.parts.md, never a
                layer or a technical task.
-            2. The first feature is the first page a visitor sees working, built on the
-               foundation: one complete page, deployed, with its edit-publish-render loop
-               and the frame every page shares; the content model and any import only as
-               far as that page needs. No more.
+            2. The first feature is the first page a visitor sees working, the one at the home
+               address (`/`), built on the foundation in place of its placeholder: one
+               complete page, deployed, with its edit-publish-render loop and the frame every
+               page shares; the content model and any import only as far as that page
+               needs. No more.
             3. Then what the brief says matters most, in its order, always after the
                features a feature really depends on. A preferred order is not a dependency:
                keep `depends_on` to what cannot work without the other.
@@ -186,9 +188,21 @@ nodes:
             and `docs/requirements/plan/rules.md`. Apply every change the owner asked for, word
             for word where they gave words: what the owner decided about the list is settled,
             and no review finding overrides it. Fix what the check reported, then every finding
-            of the last review marked for you. Do not commit. Reply with `table`: the list as a
-            Markdown table (id, title, scope, depends on, estimate) for the owner to approve,
-            then the rules as a short list.
+            of the last review marked for you. Do not stage, commit, stash or push: the pack
+            does that after you. Delete a file with plain `rm`. Reading git (`git diff`,
+            `git status`, `git log`, `git show`) is fine.
+
+            When the brief or the architecture names the platform the product is built on, check in
+            context7 (the `mcp__context7__*` tools) what that platform already does out of the box and
+            what it cannot do as asked. What it already does is configuration: say so, and do not write
+            it as new work to build. What conflicts with it you name, with what the documentation says,
+            in the place this prompt already gives you for what you found or for what the owner must
+            decide, before a rule is written on it. When those tools are not in your tool list or a
+            lookup fails, go on and say in your reply what you assumed; a lookup is never a reason to
+            stop, and it adds no question but the conflict itself.
+
+            Reply with `table`: the list as a Markdown table (id, title, scope, depends on,
+            estimate) for the owner to approve, then the rules as a short list.
 
         # The list's shape, by script (plan_shape.py, the same check bdd-split's facts makes):
         # ids, scopes, dependencies that exist and form no cycle, and the rules file; the owner's

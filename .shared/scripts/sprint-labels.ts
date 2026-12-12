@@ -17,7 +17,8 @@
  * comment delete, so the stale reason is overwritten, not left. The same node ends both ships.
  */
 
-import { emit, forge, input, outcomes, refuse, runId } from 'archon:script';
+import { emit, input, outcomes, refuse, runId } from 'archon:script';
+import { forge } from '../forge.ts';
 import { viewIssue } from '../issue.ts';
 import { upsertComment } from '../pr.ts';
 import { setLabels } from '../../.bdd/labels.ts';

@@ -7,16 +7,19 @@
 order's: the base rule (order.py take) showed the order's files are the same at both, and the
 history read from the ship's own base holds no one else's commit as this sprint's.
 
-- `done: foundation`: the foundation's acceptance (`validate.sh foundation --base <order base>`)
-  and, when the architecture names a deploy target, the rehearsal on the test environment through
-  the pack's provider operations (author_check.py, plan R5); the rehearsal needs --repo and --pr.
+- `done: foundation`: the foundation's acceptance (`validate.sh foundation --base <order base>`).
 - `done: all`: `validate.sh all --base <order base>`, each file the order lists as `unseal` allowed
   to differ from the frozen record (the ship seals it again after the delivery).
+- Either kind, when the architecture names a deploy target: only after those gates pass, the
+  rehearsal (author_check.py, plan R5, rc.17 L1): the pack runs the product's own deploy scripts
+  on the round's files and checks the deployment; the rehearsal needs --repo and --pr. Its reason
+  (the end of what a script printed, up to 12000 characters) goes whole into --out, after the
+  gates' output.
 
 Writes everything the validation printed to --out (the reviewer and the next writer read it) and
 prints one JSON document {verdict: pass|repair|stop, head, reason, output}: `repair` when the
-writer can fix it next round (a gate, a build, a seed, a probe), `stop` when no writer can (an
-outage, a refused credential, a validation that cannot run). It exits 0 for every verdict, and 2
+writer can fix it next round (a gate, a deploy script's failure, a revision, a seed, a probe),
+`stop` when no writer can (a missing credential, a script's exit 2, a validation that cannot run). It exits 0 for every verdict, and 2
 only on a wrong call.
 """
 import json
@@ -50,7 +53,9 @@ def main(argv):
     order = yaml.safe_load(open(opts["order"]))
     done, base = order.get("done"), opts.get("base") or order.get("base")
     head = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
-    if done == "foundation":
+    if done in ("foundation", "all"):
+        unsealed = [f["path"] for f in order.get("files") or [] if isinstance(f, dict) and "unseal" in f and f.get("path")]
+        allow = [a for p in unsealed for a in ("--allow", p)]
         targets = subprocess.run([sys.executable, "-B", os.path.join(GATES, "frozen.py"), "deploy-files"],
                                  capture_output=True, text=True)
         deploy = targets.returncode == 0 and targets.stdout.strip() not in ("", "[]")
@@ -60,7 +65,7 @@ def main(argv):
                                                     "the sprint's repository and pull request; none was given", "text": ""}
             else:
                 r = subprocess.run([sys.executable, "-B", os.path.join(DEPLOY, "author_check.py"), "--repo", opts["repo"],
-                                    "--pr", opts["pr"], "--base", base], capture_output=True, text=True)
+                                    "--pr", opts["pr"], "--base", base, "--mode", done, *allow], capture_output=True, text=True)
                 try:
                     doc = json.loads(r.stdout.strip().splitlines()[-1])
                 except (ValueError, IndexError):
@@ -69,17 +74,11 @@ def main(argv):
                        f"{doc.get('class', '')}\n{doc.get('reason', '')}\n{r.stderr[-2000:]}"
                 res = {"verdict": doc.get("verdict", "stop"), "reason": doc.get("reason", ""), "text": text}
         else:
-            r = subprocess.run(["bash", os.path.join(GATES, "validate.sh"), "foundation", "--base", base],
+            r = subprocess.run(["bash", os.path.join(GATES, "validate.sh"), done, "--base", base, *allow],
                                capture_output=True, text=True)
+            failing = "the foundation's validation fails" if done == "foundation" else "the validation fails"
             res = {"verdict": "pass" if r.returncode == 0 else "repair" if r.returncode == 1 else "stop",
-                   "reason": "" if r.returncode == 0 else "the foundation's validation fails", "text": r.stdout + r.stderr}
-    elif done == "all":
-        unsealed = [f["path"] for f in order.get("files") or [] if isinstance(f, dict) and "unseal" in f and f.get("path")]
-        allow = [a for p in unsealed for a in ("--allow", p)]
-        r = subprocess.run(["bash", os.path.join(GATES, "validate.sh"), "all", "--base", base, *allow],
-                           capture_output=True, text=True)
-        res = {"verdict": "pass" if r.returncode == 0 else "repair" if r.returncode == 1 else "stop",
-               "reason": "" if r.returncode == 0 else "the validation fails", "text": r.stdout + r.stderr}
+                   "reason": "" if r.returncode == 0 else failing, "text": r.stdout + r.stderr}
     else:
         res = {"verdict": "stop", "reason": f"the order's done is {done!r}, not foundation or all", "text": ""}
     with open(opts["out"], "w") as f:

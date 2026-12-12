@@ -12,13 +12,13 @@ the label bdd-requirements on an issue holding the brief
   → bdd-requirements                      ⊃ bdd-interview-product
   → bdd-split                             ends foundation | sprint | complete
      foundation → bdd-foundation-requirements ⊃ bdd-interview-architecture (subject: skeleton)
-                → bdd-foundation-ship         ⊃ bdd-deliver ⊃ archon-implement, archon-pr,
+                → bdd-foundation-ship         ⊃ bdd-deliver ⊃ bdd-implement, archon-pr,
                                                               bdd-review-foundation
                                               ⊃ bdd-snapshot
      sprint     → bdd-sprint-requirements     ⊃ bdd-interview-architecture (subject: additions)
                                               + bdd-interview-feature, one child per feature
                 → bdd-sprint-ship             ⊃ bdd-tests
-                                              ⊃ bdd-deliver ⊃ archon-implement, bdd-mutate,
+                                              ⊃ bdd-deliver ⊃ bdd-implement, bdd-mutate,
                                                               archon-pr, bdd-review-sprint
                                               ⊃ bdd-snapshot
   → each ship ending merged starts bdd-split again, on the product
@@ -35,22 +35,22 @@ the label bdd-requirements on an issue holding the brief
 | `bdd-sprint-requirements` | binding | `bdd-split` ending `sprint` | the architecture this sprint adds, then each feature's requirements; writes the sprint order into the sprint ticket | `ready` |
 | `bdd-interview-architecture` | include | both requirements workflows | the decisions of its subject (the skeleton, or this sprint's additions): write → check → review → ask the architect | (its files) |
 | `bdd-interview-feature` | child, one per feature | both requirements workflows (a foundation has no feature, so none starts) | one feature's requirements: write → check → review → ask the owner | (its files) |
-| `bdd-foundation-ship` | binding | `bdd-foundation-requirements` ending `ready` | takes the order, commits and freezes it, opens the draft pull request, provisions, delivers, seals the deploy files, snapshots, merges | `merged` |
-| `bdd-sprint-ship` | binding | `bdd-sprint-requirements` ending `ready` | takes the order, commits and freezes it, opens the draft pull request, checks the base, provisions, writes the tests, delivers, snapshots, merges | `merged` |
+| `bdd-foundation-ship` | binding | `bdd-foundation-requirements` ending `ready` | takes the order, commits and freezes it, opens the draft pull request, delivers (each round rehearses the deploy scripts it wrote), seals the lifecycle and deploy scripts, the deploy files and the lint configuration, snapshots, merges | `merged` |
+| `bdd-sprint-ship` | binding | `bdd-sprint-requirements` ending `ready` | takes the order, commits and freezes it, opens the draft pull request, checks the base, writes the tests, delivers, snapshots, merges | `merged` |
 | `bdd-tests` | include | `bdd-sprint-ship` | the UI tests before the code, each failing first: write → check → review → ask | `committed` |
 | `bdd-deliver` | include | both ships | rounds of implement → (mutate) → validate → pull request → review → ask, until the reviewer finds the sprint ready | `delivered` |
-| `archon-implement` | include | `bdd-deliver` | writes the code for the round, given the task text and the order (later rounds: the findings) | `green` |
-| `bdd-mutate` | include | `bdd-deliver`, feature sprints only, once | puts realistic mistakes into the code and strengthens the tests against those they let through | (its report) |
+| `bdd-implement` | include | `bdd-deliver` | writes the code for the round, given the task text and the order (later rounds: the findings) | `green` |
+| `bdd-mutate` | include, or by hand | `bdd-deliver`, feature sprints only, once | puts realistic mistakes into the code and strengthens the tests against those they let through | (its report) |
 | `archon-pr` | include | `bdd-deliver` | pushes the branch and updates its pull request | (the pull request) |
 | `bdd-review-foundation` | include | `bdd-deliver`, a foundation | the foundation reviewer: runs the skeleton, reports findings; a script computes the verdict | `correct`, `ask`, `ready` |
 | `bdd-review-sprint` | include | `bdd-deliver`, a feature sprint | the feature reviewer: uses the pages in a browser and reads the change; a script computes the verdict | `correct`, `ask`, `ready` |
-| `bdd-snapshot` | include | both ships, before the merge | the head kept running on this machine and deployed to the test environment, with the evidence the merge requires | (its report) |
+| `bdd-snapshot` | include | both ships, before the merge | the head deployed to the test environment by the product's own deploy scripts, checked, with the evidence the merge requires | (its report) |
 | `bdd-validate` | by hand | a person | runs the pack's gates on a checkout | |
 
-Entry points (`archon-plugin.json`): the eight workflows a binding, a child start or a person
+Entry points (`archon-plugin.json`): the nine workflows a binding, a child start or a person
 starts: `bdd-requirements`, `bdd-split`, `bdd-foundation-requirements`,
 `bdd-sprint-requirements`, `bdd-interview-feature`, `bdd-foundation-ship`, `bdd-sprint-ship`,
-`bdd-validate`. The bindings are in `.pack/pack.yaml`.
+`bdd-validate`, `bdd-mutate`. The bindings are in `.pack/pack.yaml`.
 
 ## What every sprint is given
 

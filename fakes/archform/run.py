@@ -1,5 +1,7 @@
 """The form of docs/architecture/app.yaml (versions 1 and 2, the deploy target), the frozen set's named
-files, the history's order and the foundation's history: model-free, inside the wall."""
+files, the history's order and the foundation's history, and tests.yaml's `state` (rc.19; with
+S18-1's tests.yaml replayed), and the lint configuration sealed with the foundation and refused in
+the interview (rc.22): model-free, inside the wall."""
 import json
 import os
 import re
@@ -31,15 +33,23 @@ app:
     - {path: /, status: 200, contains: "<meta name=\\"generator\\""}
     - {path: /__bdd/ready, status: 200, contains: "\\"database\\":\\"ok\\"", needs: [db]}'''
 DEPLOY = '''deploy:
-  provider: vercel
-  project: my-product
-  resources: [{id: db, integration: neon, plan: free}]
-  secret_names: [DATABASE_URL, APP_SECRET]
-  build: vercel
+  credentials: [HOST_TOKEN, HOST_TEAM]
+  provision: [bash, ops/deploy/provision.sh]
+  deploy: [bash, ops/deploy/deploy.sh]
+  promote: [bash, ops/deploy/promote.sh]
   seed: {endpoint: /__bdd/seed}
-  files: [vercel.json, content/seed.json]
+  files: [host.json, content/seed.json]
   probes:
     - {path: /, status: 200, contains: "<meta name=\\"generator\\""}'''
+# The deploy block of rc.19 and before: refused with one message.
+OLD_DEPLOY = '''deploy:
+  provider: some-host
+  project: my-product
+  secret_names: [DATABASE_URL]
+  build: some-host
+  files: [host.json]
+  probes:
+    - {path: /, status: 200, contains: marker}'''
 
 
 def without(text, needle):
@@ -123,11 +133,21 @@ found("dirty-alone", without(V2, "fingerprint:"), "app.dirty and app.fingerprint
 found("ready-string", V2.replace("ready: {path: /__bdd/ready, timeout_seconds: 180}", "ready: /__bdd/ready"), "app.ready must be {path")
 found("port-with-services", V2.replace("start: [bash, ops/start.sh]", "start: [bash, ops/start.sh, $PORT]"), "uses $PORT: with services")
 found("unknown-key", f"{V2}\n  deploy_now: true", "app has unknown keys: deploy_now")
-found("deploy-url", f"{V2}\n{DEPLOY}\n  url: https://my-product.vercel.app", "deploy has unknown keys: url")
-found("deploy-team", f"{V2}\n{DEPLOY}\n  team: kavoon", "deploy has unknown keys: team")
-found("deploy-local-build", f"{V2}\n{DEPLOY}".replace("  build: vercel", "  build: local"), "deploy.build must be `vercel`")
-found("deploy-secret-value", f"{V2}\n{DEPLOY}".replace("secret_names: [DATABASE_URL, APP_SECRET]", "secret_names: [postgres://u:p@h/db]"),
-      "deploy.secret_names must be a list of variable names")
+found("deploy-url", f"{V2}\n{DEPLOY}\n  url: https://my-product.example.app", "deploy has unknown keys: url")
+found("deploy-team", f"{V2}\n{DEPLOY}\n  team: acme", "deploy has unknown keys: team")
+found("deploy-old-block", f"{V2}\n{OLD_DEPLOY}", "the deploy block of rc.19 and before is not read any more: the architecture "
+      "names `provision`, `deploy` and `promote` (architecture-format.md, `deploy`)")
+found("deploy-no-promote", without(f"{V2}\n{DEPLOY}", "  promote:"), "deploy.promote is required")
+found("deploy-not-a-script", f"{V2}\n{DEPLOY}".replace("deploy: [bash, ops/deploy/deploy.sh]", "deploy: [npx, some-cli, deploy]"),
+      "deploy.deploy must run a script in the repository")
+found("deploy-string-command", f"{V2}\n{DEPLOY}".replace("provision: [bash, ops/deploy/provision.sh]", 'provision: "bash ops/deploy/provision.sh"'),
+      "deploy.provision is required: a list of words")
+found("deploy-credential-value", f"{V2}\n{DEPLOY}".replace("credentials: [HOST_TOKEN, HOST_TEAM]", "credentials: [abc123token]"),
+      "deploy.credentials must be a list of variable names")
+found("deploy-credential-pack-name", f"{V2}\n{DEPLOY}".replace("credentials: [HOST_TOKEN, HOST_TEAM]", "credentials: [BDD_SEED_KEY]"),
+      "deploy.credentials names BDD_SEED_KEY, which the pack sets itself")
+found("deploy-credential-placeholder", f"{V2}\n{DEPLOY}".replace("credentials: [HOST_TOKEN, HOST_TEAM]", "credentials: [HOST_TOKEN, PORT]"),
+      "deploy.credentials names PORT, which the pack sets itself")
 found("deploy-no-probes", f"{V2}\n{until(DEPLOY, '  probes:')}", "deploy.probes must list at least one")
 found("version-3", V2.replace("version: 2", "version: 3"), "version must be 1 or 2")
 
@@ -213,7 +233,7 @@ write(f"{d}/docs/architecture/app.yaml", V2 + "\n")
 write(f"{d}/docs/architecture/code.yaml", "lint:\n  config: [.lintrc]\n  command: [bash, ops/lint.sh]\n")
 write(f"{d}/.lintrc", "rules\n")
 write(f"{d}/.alint.yml", "version: 1\n")
-write(f"{d}/docs/foundation.json", '{"version": 1}\n')
+write(f"{d}/docs/pack/foundation.json", '{"version": 1}\n')
 write(f"{d}/Dockerfile", "FROM scratch\n")
 write(f"{d}/compose.yaml", "{}\n")
 for c in ("build", "start", "stop", "reset", "dirty", "fingerprint"):
@@ -242,17 +262,17 @@ def same_file(a, b):
 
 r = frozen("record")
 try:
-    rec = sorted(jload(f"{d}/docs/frozen.json"))
+    rec = sorted(jload(f"{d}/docs/pack/frozen.json"))
 except (OSError, ValueError):
     rec = []
-want = sorted("compose.yaml docs/architecture/app.yaml docs/architecture/code.yaml docs/foundation.json Dockerfile .alint.yml .lintrc "
+want = sorted("compose.yaml docs/architecture/app.yaml docs/architecture/code.yaml docs/pack/foundation.json Dockerfile .alint.yml .lintrc "
               "ops/build.sh ops/dirty.sh ops/fingerprint.sh ops/lib.sh ops/reset.sh ops/start.sh ops/stop.sh".split())
 if r.rc == 0 and rec == want:
-    ok("frozen.py record: the files app.yaml names, what they source, its helpers, the lint configuration and docs/foundation.json")
+    ok("frozen.py record: the files app.yaml names, what they source, its helpers, the lint configuration and docs/pack/foundation.json")
 else:
     fail(f"frozen record: exit {r.rc}: {r.out} | recorded: {' '.join(rec)}")
 paths = run(["python3", f"{G}/frozen.py", "paths"], cwd=d).out.rstrip("\n")
-if '"ops/lib.sh"' in paths and '"docs/deploy.json"' in paths:
+if '"ops/lib.sh"' in paths and '"docs/pack/deploy.json"' in paths:
     ok("frozen.py paths lists the named files (for the history and the clarification's commit)")
 else:
     fail(f"frozen paths: {paths}")
@@ -260,12 +280,23 @@ kinds = run(["python3", "-", G], cwd=d, input='''import os, sys
 sys.path.insert(0, sys.argv[1])
 import tests, frozen
 lint = tests.lint_config() | {os.path.normpath(p) for p in frozen.extra_paths()}
-print(tests.kind("ops/start.sh", lint), tests.kind("ops/lib.sh", lint), tests.kind("compose.yaml", lint), tests.kind("web/app.py", lint), tests.kind("docs/deploy.json", lint))
+print(tests.kind("ops/start.sh", lint), tests.kind("ops/lib.sh", lint), tests.kind("compose.yaml", lint), tests.kind("web/app.py", lint), tests.kind("docs/pack/deploy.json", lint))
 ''').out.rstrip("\n")
 if kinds == "requirements requirements requirements code requirements":
     ok("the history's order: a change to a frozen ops file is the requirements' (it needs its tests/changes.md line)")
 else:
     fail(f"kinds: {kinds}")
+kinds = run(["python3", "-", G], cwd=d, input='''import os, sys
+sys.path.insert(0, sys.argv[1])
+import tests, frozen
+lint = tests.lint_config() | {os.path.normpath(p) for p in frozen.extra_paths()}
+print(tests.kind("docs/pack/frozen.json", lint), tests.kind("docs/pack/deploy.json", lint), tests.kind("docs/pack/foundation.json", lint),
+      tests.kind("docs/architecture/system.yaml", lint), tests.kind("docs/order.yaml", lint))
+''').out.rstrip("\n")
+if kinds == "other requirements requirements requirements requirements":
+    ok("the history's order: docs/pack/frozen.json is none of the three; the frozen set's docs/pack/ records and the rest of docs/ are the requirements")
+else:
+    fail(f"kinds of docs/pack/: {kinds}")
 with open(f"{d}/ops/lib.sh", "a") as f:
     f.write("echo changed\n")
 r = frozen("check")
@@ -278,45 +309,68 @@ if r.rc == 0 and "changed ops/lib.sh (allowed)" in r.out:
     ok("frozen.py check --allow ops/: the folder's files may differ")
 else:
     fail(f"frozen allow: {r.rc} {r.out}")
-write(f"{d}/docs/deploy.json", '{"url": "https://x.vercel.app"}\n')
+write(f"{d}/docs/pack/deploy.json", '{"url": "https://x.example.app"}\n')
 r = frozen("check", "--allow", "ops/")
-if r.rc == 1 and "added docs/deploy.json" in lines(r.out):
-    ok("frozen.py check: docs/deploy.json written after the record is a change")
+if r.rc == 1 and "added docs/pack/deploy.json" in lines(r.out):
+    ok("frozen.py check: docs/pack/deploy.json written after the record is a change")
 else:
     fail(f"frozen deploy.json: {r.rc} {r.out}")
+# The record edited by hand (one hash changed, one entry dropped): check holds it to the disk.
+shutil.copy(f"{d}/docs/pack/frozen.json", f"{FAKE_ROOT}/frozen.kept")
+frozen("record", "--allow", "ops/")
+hand = jload(f"{d}/docs/pack/frozen.json")
+hand["docs/architecture/app.yaml"] = "0" * 64
+del hand["ops/start.sh"]
+write(f"{d}/docs/pack/frozen.json", json.dumps(hand, indent=2, sort_keys=True) + "\n")
+r = frozen("check")
+if r.rc == 1 and "changed docs/architecture/app.yaml" in lines(r.out) and "added ops/start.sh" in lines(r.out):
+    ok("frozen.py check: a record edited by hand (a hash changed, an entry dropped) differs from the disk")
+else:
+    fail(f"frozen record by hand: {r.rc} {r.out}")
+shutil.move(f"{FAKE_ROOT}/frozen.kept", f"{d}/docs/pack/frozen.json")
 os.remove(f"{d}/ops/stop.sh")
-shutil.copy(f"{d}/docs/frozen.json", f"{FAKE_ROOT}/frozen.before")
+shutil.copy(f"{d}/docs/pack/frozen.json", f"{FAKE_ROOT}/frozen.before")
 r = frozen("record")
-if r.rc == 1 and "missing ops/stop.sh: the frozen set names it" in r.out and same_file(f"{d}/docs/frozen.json", f"{FAKE_ROOT}/frozen.before"):
+if r.rc == 1 and "missing ops/stop.sh: the frozen set names it" in r.out and same_file(f"{d}/docs/pack/frozen.json", f"{FAKE_ROOT}/frozen.before"):
     ok("frozen.py record refuses a missing named file and writes nothing")
 else:
     fail(f"frozen missing: {r.rc} {r.out}")
 r = frozen("record", "--allow", "ops/stop.sh")
-if r.rc == 0 and '"ops/stop.sh"' not in read(f"{d}/docs/frozen.json"):
+if r.rc == 0 and '"ops/stop.sh"' not in read(f"{d}/docs/pack/frozen.json"):
     ok("frozen.py record --allow: a named file not written yet is left out")
 else:
     fail(f"frozen allow missing: {r.rc} {r.out}")
 write(f"{d}/ops/stop.sh", "#!/usr/bin/env bash\ntrue\n")
 os.symlink("../app.yaml", f"{d}/docs/architecture/link.yaml")
-shutil.copy(f"{d}/docs/frozen.json", f"{FAKE_ROOT}/frozen.before")
+shutil.copy(f"{d}/docs/pack/frozen.json", f"{FAKE_ROOT}/frozen.before")
 r = frozen("record")
 r2 = frozen("check")
 if (r.rc == 1 and "docs/architecture/link.yaml is reached through a link" in r.out
-        and same_file(f"{d}/docs/frozen.json", f"{FAKE_ROOT}/frozen.before") and r2.rc == 1 and "through a link" in r2.out):
+        and same_file(f"{d}/docs/pack/frozen.json", f"{FAKE_ROOT}/frozen.before") and r2.rc == 1 and "through a link" in r2.out):
     ok("frozen.py refuses a link in the frozen set (record and check)")
 else:
     fail(f"frozen link: {r.rc} {r.out} | {r2.rc} {r2.out}")
 os.remove(f"{d}/docs/architecture/link.yaml")
-shutil.move(f"{d}/docs/frozen.json", f"{FAKE_ROOT}/frozen.real")
+shutil.move(f"{d}/docs/pack/frozen.json", f"{FAKE_ROOT}/frozen.real")
 write(f"{FAKE_ROOT}/frozen-target", "{}\n")
-os.symlink(f"{FAKE_ROOT}/frozen-target", f"{d}/docs/frozen.json")
+os.symlink(f"{FAKE_ROOT}/frozen-target", f"{d}/docs/pack/frozen.json")
 r = frozen("record")
 if r.rc != 0 and read(f"{FAKE_ROOT}/frozen-target").rstrip("\n") == "{}" and "is a link or not a regular file: nothing recorded" in r.out:
-    ok("frozen.py record never writes through a linked docs/frozen.json")
+    ok("frozen.py record never writes through a linked docs/pack/frozen.json")
 else:
     fail(f"frozen output link: {r.rc} {r.out}")
-os.remove(f"{d}/docs/frozen.json")
-shutil.move(f"{FAKE_ROOT}/frozen.real", f"{d}/docs/frozen.json")
+os.remove(f"{d}/docs/pack/frozen.json")
+shutil.move(f"{FAKE_ROOT}/frozen.real", f"{d}/docs/pack/frozen.json")
+shutil.move(f"{d}/docs/pack", f"{FAKE_ROOT}/pack.real")
+os.makedirs(f"{FAKE_ROOT}/pack-target")
+os.symlink(f"{FAKE_ROOT}/pack-target", f"{d}/docs/pack")
+r = frozen("record")
+if r.rc != 0 and os.listdir(f"{FAKE_ROOT}/pack-target") == [] and "docs/pack/ is a link or not a folder: nothing recorded" in r.out:
+    ok("frozen.py record never writes through a linked docs/pack/")
+else:
+    fail(f"frozen docs/pack link: {r.rc} {r.out} | {os.listdir(f'{FAKE_ROOT}/pack-target')}")
+os.remove(f"{d}/docs/pack")
+shutil.move(f"{FAKE_ROOT}/pack.real", f"{d}/docs/pack")
 os.makedirs(f"{d}/shared")
 shutil.move(f"{d}/ops/lib.sh", f"{d}/shared/lib.sh")
 os.symlink("../shared/lib.sh", f"{d}/ops/lib.sh")
@@ -372,12 +426,13 @@ def head(r_):
 def arch(r_):
     write(f"{r_}/docs/architecture/app.yaml", V2 + "\n")
     write(f"{r_}/docs/architecture/code.yaml", "lint:\n  config: [.lintrc]\n")
-    write(f"{r_}/.lintrc", "r\n")
 
 
 def impl(r_):
+    """The foundation's implementation; the lint configuration with it (rc.22: the delivery writes it)."""
     write(f"{r_}/ops/start.sh", "true\n")
     write(f"{r_}/compose.yaml", "{}\n")
+    write(f"{r_}/.lintrc", "r\n")
 
 
 def hist(r_, base):
@@ -395,9 +450,21 @@ write(f"{r}/tests/changes.md", "requirements: x\n")
 commit(r, "implementation")
 h = hist(r, b)
 if h.rc == 0 and "foundation history: the architecture at" in h.out:
-    ok("foundation history: the architecture (with its lint configuration), then the implementation, tests/changes.md only")
+    ok("foundation history: the architecture, then the implementation with the lint configuration, tests/changes.md only")
 else:
     fail(f"history good: {h.rc} {h.out}")
+r = repo("lint-in-architecture")
+b = head(r)
+arch(r)
+write(f"{r}/.lintrc", "r\n")
+commit(r, "architecture")
+impl(r)
+commit(r, "implementation")
+h = hist(r, b)
+if h.rc == 0 and "foundation history: the architecture at" in h.out:
+    ok("foundation history: the older shape (the lint configuration in the architecture's commit, rc.21 and before) still passes")
+else:
+    fail(f"history lint-in-architecture: {h.rc} {h.out}")
 r = repo("early")
 b = head(r)
 impl(r)
@@ -425,12 +492,26 @@ arch(r)
 commit(r, "architecture")
 impl(r)
 write(f"{r}/tests/home.spec.ts", "test()\n")
+write(f"{r}/tests/run.sh", "true\n")
 commit(r, "implementation")
 h = hist(r, b)
-if h.rc == 1 and "writes tests/home.spec.ts: a foundation writes no test" in h.out:
-    ok("foundation history: a test file fails")
+if h.rc == 0 and "foundation history: the architecture at" in h.out and "no feature since" in h.out:
+    ok("foundation history: the placeholder's test and the tests' setup after the architecture pass")
 else:
     fail(f"history tests: {h.rc} {h.out}")
+r = repo("tests-early")
+b = head(r)
+write(f"{r}/tests/home.spec.ts", "test()\n")
+commit(r, "the test first")
+arch(r)
+commit(r, "architecture")
+impl(r)
+commit(r, "implementation")
+h = hist(r, b)
+if h.rc == 1 and "writes implementation (tests/home.spec.ts) before the architecture commit" in h.out:
+    ok("foundation history: a test written before the architecture commit fails (tests/ is implementation)")
+else:
+    fail(f"history tests-early: {h.rc} {h.out}")
 r = repo("feature-base")
 write(f"{r}/docs/requirements/search.yaml", "x\n")
 write(f"{r}/tests/a.spec.ts", "x\n")
@@ -463,7 +544,7 @@ else:
 
 # 6. A coding sprint keeps the base's features; the base's kind is read from the base.
 r = repo("features")
-write(f"{r}/docs/frozen.json", '{"docs/requirements/a.yaml": "1", "docs/requirements/b.yaml": "2", "docs/requirements/questions.yaml": "3"}\n')
+write(f"{r}/docs/pack/frozen.json", '{"docs/requirements/a.yaml": "1", "docs/requirements/b.yaml": "2", "docs/requirements/questions.yaml": "3"}\n')
 write(f"{r}/docs/requirements/a.yaml", "a\n")
 write(f"{r}/docs/requirements/b.yaml", "b\n")
 arch(r)
@@ -483,7 +564,7 @@ if f_.rc == 0:
 else:
     fail(f"features same: {f_.rc} {f_.out}")
 os.remove(f"{r}/docs/requirements/b.yaml")
-write(f"{r}/docs/frozen.json", '{"docs/requirements/a.yaml": "1"}\n')
+write(f"{r}/docs/pack/frozen.json", '{"docs/requirements/a.yaml": "1"}\n')
 commit(r, "a feature and its record removed together")
 f_ = features(r, b)
 if f_.rc == 1 and "records 1 feature(s), fewer than the base's 2" in f_.out and "docs/requirements/b.yaml is no longer recorded" in f_.out:
@@ -498,5 +579,337 @@ if v2 == "yes" and v1 == "no":
     ok("base-v2: a version 2 foundation on the base is read from the base")
 else:
     fail(f"base-v2: {v2} {v1}")
+
+
+# 4. tests.yaml's `state` (rc.19): what a test's setup writes directly, by the names the code uses.
+TB = '''import sys, yaml
+sys.path.insert(0, sys.argv[1])
+import architecture
+problems = []
+architecture.tests_block(yaml.safe_load(sys.stdin.read()), problems.append)
+print("\\n".join(problems) if problems else "TESTS-OK")
+'''
+TESTS = """environment: "one instance"
+budget: { suite_seconds: 90, test_seconds: 30 }
+costs: { default: 1.5 }
+"""
+STATE = """state:
+  - { table: counter, columns: [value] }
+  - { table: changes, columns: [id, direction, value, created_at] }
+"""
+
+
+def tests_form(text):
+    return must(["python3", "-c", TB, G], input=text).rstrip("\n")
+
+
+for what, text, want in [
+        ("no `state`", TESTS, "TESTS-OK"),
+        ("the plan's `state` block", TESTS + STATE, "TESTS-OK"),
+        ("`state` not a list", TESTS + "state: { counter: [value] }\n", "state must be a list"),
+        ("an entry without `columns`", TESTS + "state:\n  - { table: counter }\n", "must be {table, columns}"),
+        ("an empty `columns`", TESTS + "state:\n  - { table: counter, columns: [] }\n", "columns must be a list of the columns"),
+        ("a name with a space", TESTS + "state:\n  - { table: counter, columns: [created at] }\n", "is not a column name"),
+        ("a table name with a space", TESTS + "state:\n  - { table: the counter, columns: [value] }\n", "is not a name"),
+        ("a column twice", TESTS + "state:\n  - { table: changes, columns: [id, value, id] }\n", "column id is listed twice"),
+        ("a table twice", TESTS + STATE + "  - { table: counter, columns: [id] }\n", "table counter is listed twice"),
+        ("a table name ending in a newline", TESTS + 'state:\n  - { table: "counter\\n", columns: [value] }\n', "is not a name"),
+        ("a column name ending in a newline", TESTS + 'state:\n  - { table: counter, columns: ["value\\n"] }\n', "is not a column name")]:
+    out = tests_form(text)
+    if (want == "TESTS-OK" and out == want) or (want != "TESTS-OK" and want in out):
+        ok(f"tests.yaml {what}: {'passes' if want == 'TESTS-OK' else 'refused'}")
+    else:
+        fail(f"tests.yaml {what}: expected {want!r}, got {out!r}")
+
+# 5. The deploy scripts (rc.20): frozen with what they source, unsealed until the foundation's
+#    seal; the word gate (launch.py deploy-words) refuses each word that deletes, in a script or a
+#    file it sources, comments included, and passes a clean script.
+DP = f"{FAKE_ROOT}/deploy-scripts"
+for sub in ("docs/architecture", "ops/deploy", "content"):
+    os.makedirs(f"{DP}/{sub}", exist_ok=True)
+write(f"{DP}/docs/architecture/app.yaml", f"{V2}\n{DEPLOY}\n")
+write(f"{DP}/docs/pack/foundation.json", '{"version": 1}\n')
+write(f"{DP}/Dockerfile", "FROM scratch\n")
+write(f"{DP}/compose.yaml", "{}\n")
+write(f"{DP}/host.json", "{}\n")
+write(f"{DP}/content/seed.json", "{}\n")
+for c in ("build", "start", "stop", "reset", "dirty", "fingerprint"):
+    write(f"{DP}/ops/{c}.sh", "#!/usr/bin/env bash\ntrue\n")
+CLEAN = "#!/usr/bin/env bash\nsource ops/deploy/lib.sh\necho \"https://$NAME_OF_IT.example.app\"\n"
+for c in ("provision", "deploy", "promote"):
+    write(f"{DP}/ops/deploy/{c}.sh", CLEAN)
+write(f"{DP}/ops/deploy/lib.sh", "# the record of what this product created\nRECORD=1\n")
+must(["git", "init", "-q"], cwd=DP)
+unsealed = json.loads(run(["python3", f"{G}/frozen.py", "unsealed"], cwd=DP).out or "[]")
+want = {"ops/deploy/provision.sh", "ops/deploy/deploy.sh", "ops/deploy/promote.sh", "ops/deploy/lib.sh", "host.json"}
+if want <= set(unsealed) and "docs/pack/deploy.json" not in unsealed:
+    ok("frozen.py unsealed: the deploy scripts and what they source are the foundation's, sealed with the lifecycle scripts")
+else:
+    fail(f"deploy scripts unsealed: {unsealed}")
+r = run(["python3", f"{G}/frozen.py", "record"], cwd=DP, merge=True)
+rec = jload(f"{DP}/docs/pack/frozen.json") if r.rc == 0 else {}
+if want <= set(rec):
+    ok("frozen.py record: the deploy scripts and what they source are frozen")
+else:
+    fail(f"deploy scripts frozen: {r.out} {sorted(rec)}")
+
+
+def words(*args):
+    r_ = run(["python3", f"{G}/launch.py", "deploy-words", *args], cwd=DP, merge=True)
+    r_.out = r_.out.rstrip("\n")
+    return r_
+
+
+r = words()
+ok("deploy-words: clean scripts pass") if r.rc == 0 and "deploy-words: pass" in r.out else fail(f"clean words: {r.rc} {r.out}")
+for word, line in (("delete", "curl -X DELETE https://api.example.app/x"), ("remove", "tool project remove old"),
+                   ("destroy", "# destroy nothing here"), ("purge", "tool cache purge"), ("prune", "tool images Prune"),
+                   ("rm", "rm -f tmp.json"), ("rm", "tool env RM X")):
+    write(f"{DP}/ops/deploy/promote.sh", CLEAN + line + "\n")
+    r = words()
+    if r.rc == 1 and f"ops/deploy/promote.sh:4: " in r.out and "they run in a copy the pack throws away" in r.out:
+        ok(f"deploy-words: {word!r} refused, in any letter case and in a comment ({line!r})")
+    else:
+        fail(f"deploy-words {word}: {r.rc} {r.out}")
+write(f"{DP}/ops/deploy/promote.sh", CLEAN + "echo transform terminal formal\n")
+r = words()
+ok("deploy-words: rm inside another word passes") if r.rc == 0 else fail(f"rm inside a word: {r.out}")
+write(f"{DP}/ops/deploy/promote.sh", CLEAN + "docker run --rm -v x:/y img; compose up --remove-orphans -d\n")
+r = words()
+ok("deploy-words: the flags --rm and --remove-orphans pass") if r.rc == 0 else fail(f"flags: {r.out}")
+for line in ("rsync -a --delete src/ dst/", "find . -name x -delete", "git push --delete origin x", "tool --prune",
+             "tool --purge", "tool -destroy", "docker run --rm-all x"):
+    write(f"{DP}/ops/deploy/promote.sh", CLEAN + line + "\n")
+    r = words()
+    if r.rc == 1 and "ops/deploy/promote.sh:4: " in r.out:
+        ok(f"deploy-words: another flag is refused ({line!r})")
+    else:
+        fail(f"deploy-words flag {line}: {r.rc} {r.out}")
+write(f"{DP}/ops/deploy/promote.sh", CLEAN)
+write(f"{DP}/ops/deploy/lib.sh", "RECORD=1\nunset RECORD; rm -rf \"$BDD_STATE_DIR/x\"\n")
+r = words()
+ok("deploy-words: a sourced file is read too") if r.rc == 1 and "ops/deploy/lib.sh:2:" in r.out else fail(f"sourced: {r.out}")
+r = words("--if-unsealed", "ops/reset.sh")
+if r.rc == 0 and "unseals no deploy script" in r.out:
+    ok("deploy-words --if-unsealed: an order that unseals no deploy script is not held to it")
+else:
+    fail(f"if-unsealed none: {r.out}")
+r = words("--if-unsealed", "ops/deploy/lib.sh")
+ok("deploy-words --if-unsealed: an unsealed sourced file is checked") if r.rc == 1 else fail(f"if-unsealed lib: {r.out}")
+
+# 7. The lint configuration (rc.22): named by the architecture, written by the foundation's
+#    delivery, sealed with the lifecycle and deploy scripts. frozen.py leaves it out of the record
+#    until the seal; architecture.py --interview refuses one written or changed in the interview.
+LC = f"{FAKE_ROOT}/lint-config"
+for sub in ("docs/architecture", "docs/pack", "ops"):
+    os.makedirs(f"{LC}/{sub}", exist_ok=True)
+write(f"{LC}/docs/architecture/app.yaml", V2 + "\n")
+write(f"{LC}/docs/architecture/code.yaml", "lint:\n  config: [.lintrc, .lintignore]\n  command: [bash, ops/lint.sh]\n")
+write(f"{LC}/.alint.yml", "version: 1\n")
+write(f"{LC}/Dockerfile", "FROM scratch\n")
+write(f"{LC}/compose.yaml", "{}\n")
+for c in ("build", "start", "stop", "reset", "dirty", "fingerprint"):
+    write(f"{LC}/ops/{c}.sh", "#!/usr/bin/env bash\ntrue\n")
+must(["git", "init", "-q"], cwd=LC)
+
+
+def lc(*args):
+    r_ = run(["python3", f"{G}/frozen.py", *args], cwd=LC, merge=True)
+    r_.out = r_.out.rstrip("\n")
+    return r_
+
+
+unsealed = json.loads(lc("unsealed").out or "[]")
+if ".lintrc" in unsealed and ".lintignore" in unsealed and "ops/start.sh" in unsealed:
+    ok("frozen.py unsealed: the lint configuration is the foundation's, sealed with the lifecycle scripts")
+else:
+    fail(f"lint unsealed: {unsealed}")
+r = lc("record", "--unsealed")
+rec = jload(f"{LC}/docs/pack/frozen.json") if r.rc == 0 else {}
+if r.rc == 0 and ".lintrc" not in rec and "docs/architecture/code.yaml" in rec:
+    ok("frozen.py record --unsealed: the architecture's commit records no lint configuration file while there is none")
+else:
+    fail(f"record --unsealed, no lint file: {r.rc} {r.out} {sorted(rec)}")
+write(f"{LC}/.lintrc", "rules: recommended\n")
+write(f"{LC}/.lintignore", "docs/\n")
+r = lc("record", "--unsealed")
+rec = jload(f"{LC}/docs/pack/frozen.json") if r.rc == 0 else {}
+if r.rc == 0 and ".lintrc" not in rec and ".lintignore" not in rec:
+    ok("frozen.py record --unsealed: a lint configuration file on disk is left out too (an older order that carries one)")
+else:
+    fail(f"record --unsealed, lint file there: {r.rc} {r.out} {sorted(rec)}")
+r = lc("check", "--unsealed")
+if r.rc == 0 and "unsealed .lintrc (allowed)" in lines(r.out):
+    ok("frozen.py check --unsealed: the foundation's rounds may add and change the lint configuration before the seal")
+else:
+    fail(f"check --unsealed, lint added: {r.rc} {r.out}")
+r = lc("check")
+if r.rc == 1 and "added .lintrc" in lines(r.out):
+    ok("frozen.py check: a strict check names the unrecorded lint configuration added")
+else:
+    fail(f"strict check, lint added: {r.rc} {r.out}")
+os.remove(f"{LC}/.lintignore")
+r = lc("record")
+if r.rc == 1 and "missing .lintignore: the frozen set names it" in r.out:
+    ok("frozen.py record (the seal) refuses a lint configuration file the architecture names and nobody wrote")
+else:
+    fail(f"seal, lint file missing: {r.rc} {r.out}")
+write(f"{LC}/.lintignore", "docs/\n")
+r = lc("record")
+rec = jload(f"{LC}/docs/pack/frozen.json") if r.rc == 0 else {}
+if r.rc == 0 and ".lintrc" in rec and ".lintignore" in rec:
+    ok("frozen.py record (the seal): the lint configuration is recorded")
+else:
+    fail(f"seal, lint: {r.rc} {r.out} {sorted(rec)}")
+write(f"{LC}/.lintrc", "rules: recommended\nno-unused-vars: off\n")
+r = lc("check", "--unsealed")
+if r.rc == 1 and "changed .lintrc" in lines(r.out):
+    ok("frozen.py check --unsealed: once recorded (after the seal, or an older product's record) the lint configuration is held")
+else:
+    fail(f"check --unsealed, lint recorded: {r.rc} {r.out}")
+r = lc("check", "--allow", ".lintrc")
+if r.rc == 0 and "changed .lintrc (allowed)" in r.out:
+    ok("frozen.py check --allow: a feature sprint's order that unseals a lint configuration file lets it change")
+else:
+    fail(f"check --allow .lintrc: {r.rc} {r.out}")
+write(f"{LC}/.lintrc", "rules: recommended\n")
+
+LINT = '''import sys, yaml
+sys.path.insert(0, sys.argv[1])
+import architecture
+problems = []
+architecture.lint_block(yaml.safe_load(open("docs/architecture/code.yaml")), problems.append, None if sys.argv[2] == "plain" else sys.argv[2])
+print("\\n".join(problems) if problems else "LINT-OK")
+'''
+LI = f"{FAKE_ROOT}/lint-interview"
+os.makedirs(f"{LI}/docs/architecture")
+write(f"{LI}/README.md", "# p\n")
+must(["git", "init", "-q"], cwd=LI)
+must(["git", "add", "-A"], cwd=LI)
+must(["git", "commit", "-qm", "base"], cwd=LI)
+write(f"{LI}/docs/architecture/code.yaml", "lint:\n  config: [.lintrc, conf/lint.ignore]\n  command: [bash, ops/lint.sh]\n")
+
+
+def lint_gate(mode):
+    return run(["python3", "-c", LINT, G, mode], cwd=LI, merge=True).out.rstrip("\n")
+
+
+WROTE = "is written or changed here: the architecture names the lint configuration files and writes none"
+out = lint_gate("plain")
+ok("architecture.py: the validation wants each lint configuration file on disk") if "lint.config: .lintrc is not on disk" in out else fail(f"plain missing: {out}")
+out = lint_gate("--form-only")
+ok("architecture.py --form-only: the lint configuration is not looked for") if out == "LINT-OK" else fail(f"form-only: {out}")
+out = lint_gate("--interview")
+ok("architecture.py --interview: a foundation's interview passes with no lint configuration file") if out == "LINT-OK" else fail(f"interview none: {out}")
+write(f"{LI}/.lintrc", "rules: recommended\n")
+os.makedirs(f"{LI}/conf")
+write(f"{LI}/conf/lint.ignore", "docs/\n")
+out = lint_gate("--interview")
+if f"lint.config: .lintrc {WROTE}" in out and f"lint.config: conf/lint.ignore {WROTE}" in out:
+    ok("architecture.py --interview: a lint configuration file the interview wrote (untracked) is refused, each named")
+else:
+    fail(f"interview untracked: {out}")
+out = lint_gate("plain")
+ok("architecture.py: with every file on disk the validation passes the lint block") if out == "LINT-OK" else fail(f"plain on disk: {out}")
+must(["git", "add", "-A"], cwd=LI)
+must(["git", "commit", "-qm", "the foundation, merged"], cwd=LI)
+out = lint_gate("--interview")
+ok("architecture.py --interview: a feature sprint's interview passes the base's lint configuration, untouched") if out == "LINT-OK" else fail(f"interview tracked: {out}")
+write(f"{LI}/.lintrc", "rules: recommended\nno-unused-vars: off\n")
+out = lint_gate("--interview")
+if f"lint.config: .lintrc {WROTE}" in out and "conf/lint.ignore" not in out:
+    ok("architecture.py --interview: a feature sprint's interview that changes the base's lint configuration is refused (unseal.yaml is the way)")
+else:
+    fail(f"interview modified: {out}")
+must(["git", "checkout", "-q", "--", ".lintrc"], cwd=LI)
+os.remove(f"{LI}/conf/lint.ignore")
+out = lint_gate("--interview")
+ok("architecture.py --interview: a deleted lint configuration file is a change too") if f"lint.config: conf/lint.ignore {WROTE}" in out else fail(f"interview deleted: {out}")
+must(["git", "checkout", "-q", "--", "conf/lint.ignore"], cwd=LI)
+
+
+def staged(what, setup, refused):
+    """A change git has staged (the tree as the index), compared with HEAD; then put back."""
+    for cmd in setup:
+        must(cmd, cwd=LI)
+    out = lint_gate("--interview")
+    if all(f"lint.config: {p} {WROTE}" in out for p in refused):
+        ok(f"architecture.py --interview: a staged {what} is refused")
+    else:
+        fail(f"interview staged {what}: {out}")
+    must(["git", "reset", "-q", "--hard"], cwd=LI)
+    must(["git", "clean", "-qfdx"], cwd=LI)
+
+
+staged("edit (the index and the tree both changed, as `git add` leaves them)",
+       [["bash", "-c", "printf 'rules: none\\n' > .lintrc && git add .lintrc"]], [".lintrc"])
+staged("edit put back on disk", [["bash", "-c", "printf 'rules: none\\n' > .lintrc && git add .lintrc && git show HEAD:.lintrc > .lintrc"]], [".lintrc"])
+staged("delete", [["git", "rm", "-q", "conf/lint.ignore"]], ["conf/lint.ignore"])
+staged("delete with the file left on disk", [["git", "rm", "-q", "--cached", "conf/lint.ignore"]], ["conf/lint.ignore"])
+staged("rename away from a lint path", [["git", "mv", ".lintrc", "other.cfg"]], [".lintrc"])
+write(f"{LI}/docs/architecture/code.yaml", "lint:\n  config: [.lintrc, conf/lint.ignore, conf/new.cfg]\n  command: [bash, ops/lint.sh]\n")
+must(["git", "add", "-A"], cwd=LI)
+must(["git", "commit", "-qm", "a third lint path, not written"], cwd=LI)
+out = lint_gate("--interview")
+ok("architecture.py --interview: a named path in neither HEAD nor the tree passes") if out == "LINT-OK" else fail(f"interview absent path: {out}")
+write(f"{LI}/spare.cfg", "x\n")
+must(["git", "add", "spare.cfg"], cwd=LI)
+must(["git", "commit", "-qm", "a spare file"], cwd=LI)
+staged("rename onto a lint path", [["git", "mv", "spare.cfg", "conf/new.cfg"]], ["conf/new.cfg"])
+staged("add", [["bash", "-c", "echo x > conf/new.cfg && git add conf/new.cfg"]], ["conf/new.cfg"])
+write(f"{LI}/.gitignore", "conf/new.cfg\n")
+must(["git", "add", ".gitignore"], cwd=LI)
+must(["git", "commit", "-qm", "an ignore"], cwd=LI)
+write(f"{LI}/conf/new.cfg", "x\n")
+out = lint_gate("--interview")
+ok("architecture.py --interview: a lint file git ignores is still seen when written") if f"lint.config: conf/new.cfg {WROTE}" in out else fail(f"interview ignored: {out}")
+os.remove(f"{LI}/conf/new.cfg")
+LU = f"{FAKE_ROOT}/lint-unborn"
+os.makedirs(f"{LU}/docs/architecture")
+must(["git", "init", "-q"], cwd=LU)
+write(f"{LU}/docs/architecture/code.yaml", "lint:\n  config: [.lintrc]\n  command: [bash, ops/lint.sh]\n")
+out = run(["python3", "-c", LINT, G, "--interview"], cwd=LU, merge=True).out.rstrip("\n")
+ok("architecture.py --interview: a repository with no commit and no lint file passes") if out == "LINT-OK" else fail(f"unborn none: {out}")
+write(f"{LU}/.lintrc", "x\n")
+must(["git", "add", ".lintrc"], cwd=LU)
+out = run(["python3", "-c", LINT, G, "--interview"], cwd=LU, merge=True).out.rstrip("\n")
+ok("architecture.py --interview: with no commit, a staged lint file is refused") if f"lint.config: .lintrc {WROTE}" in out else fail(f"unborn staged: {out}")
+
+# lint.config names only the linter's and the formatter's own files: a path the pack writes would
+# leave the seal (and code.yaml itself) out of the architecture's record.
+for path in ("docs/architecture/code.yaml", "./docs/x.cfg", "docs", ".alint.yml", "tests/changes.md", "tests/mutations.md"):
+    write(f"{LI}/docs/architecture/code.yaml", f"lint:\n  config: [.lintrc, {path!r}]\n  command: [bash, ops/lint.sh]\n")
+    outs = [lint_gate(m) for m in ("plain", "--form-only", "--interview")]
+    if all(f"lint.config: {path} is a file the pack writes" in o for o in outs):
+        ok(f"architecture.py: lint.config naming {path} is refused, whatever the flag")
+    else:
+        fail(f"lint.config {path}: {outs}")
+must(["git", "checkout", "-q", "--", "docs/architecture/code.yaml"], cwd=LI)
+out = lint_gate("plain")
+ok("architecture.py: the linter's own files at the root and in a folder pass") if "is a file the pack writes" not in out else fail(f"own files: {out}")
+
+# The replay: S18-1's tests.yaml (bdd-v4-s18-1, run 9ccba59c) with the `state` block of the plan
+# passes the architecture gate's check of that file (its architect's quotes in a log of their own).
+S18 = f"{FAKE_ROOT}/s18-1"
+os.makedirs(f"{S18}/docs/architecture")
+shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), "s18-1-tests.yaml"), f"{S18}/docs/architecture/tests.yaml")
+write(f"{S18}/docs/architecture/architecture.owner.md", (
+    "# The answers\n\n## Round 1\n\n### Asked\n\nQ9, Q19\n\n### Answered\n\n"
+    "every question I do not answer in words above takes the standard answer it shows\n\n"
+    "before it acts, each test sets the state its example's given names by writing the counter row and the changes table "
+    "directly in the database of the local copy it runs against (that copy's own Compose project), never through the app's "
+    "presses, never through a test-only route and never on the deployment.\n"))
+CHECK = '''import sys
+sys.path.insert(0, sys.argv[1])
+import architecture
+problems = []
+n = architecture.check("docs/architecture/tests.yaml", {}, [], problems, None, set())
+print("\\n".join(problems) if problems else f"CHECK-OK {n}")
+'''
+out = run(["python3", "-c", CHECK, G], cwd=S18, merge=True).out.rstrip("\n")
+if out == "CHECK-OK 7":
+    ok("replay: S18-1's tests.yaml with the `state` block passes the architecture gate (7 decisions)")
+else:
+    fail(f"replay S18-1 tests.yaml: {out}")
 
 finish()

@@ -52,7 +52,7 @@ sys.path.insert(0, GATES)
 import order as orders  # noqa: E402
 
 ORDER = orders.ORDER_PATH
-FROZEN = "docs/frozen.json"
+FROZEN = "docs/pack/frozen.json"
 CHANGES = "tests/changes.md"
 ARCH_LOG = "docs/architecture/architecture.owner.md"
 
@@ -132,7 +132,7 @@ def gates(kind, stage="deliver"):
     if stage == "tests":
         cmds = [["bash", os.path.join(GATES, "validate.sh"), "requirements"]]
     elif kind == "foundation":
-        cmds = [[sys.executable, "-B", os.path.join(GATES, "architecture.py")],
+        cmds = [[sys.executable, "-B", os.path.join(GATES, "architecture.py"), "--form-only"],
                 [sys.executable, "-B", os.path.join(GATES, "launch.py"), "form", "--kind", "foundation"]]
     else:
         cmds = [["bash", os.path.join(GATES, "validate.sh"), "requirements"],
@@ -188,11 +188,11 @@ def check(argv):
         print("amend.py check: the answer was applied outside the order's files: " + ", ".join(outside), file=sys.stderr)
         return 1
     if kind == "coding" and stage == "deliver":
-        reqs = [p for p in changed if p.startswith("docs/") and not is_log(p) and p not in (ORDER, FROZEN)]
+        reqs = [p for p in changed if p.startswith("docs/") and p not in (ORDER, FROZEN)]
         if reqs:
             line = changes_line(n, reqs)
             text = open(CHANGES).read() if os.path.isfile(CHANGES) else ""
-            if line not in text.splitlines():
+            if text.splitlines().count(line) <= git("show", f"HEAD:{CHANGES}", check=False).splitlines().count(line):
                 os.makedirs("tests", exist_ok=True)
                 with open(CHANGES, "a") as f:
                     f.write(("" if text == "" or text.endswith("\n") else "\n") + line + "\n")

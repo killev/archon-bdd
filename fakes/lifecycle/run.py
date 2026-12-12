@@ -71,11 +71,16 @@ if any(l.startswith("refused: the app's start was refused") for l in r.out.split
 else:
     fail(f"the shell start: exit {r.rc}: {out_of(r)}")
 
-# 4. The UI tests' runner goes through run.py: given BASE_URL and the report path, nothing else.
+# 4. The UI tests' runner goes through run.py: given BASE_URL and the report path, and, with the
+# copy under test, that copy's values as its own commands get them (so each test can set up the
+# data it needs in that copy, tests-format.md); never the keys the caller added to the
+# app (the mutation switch).
 d = mk("runner", "true")
 write(f"{d}/tests/run.sh", '''#!/usr/bin/env bash
 cd "$(dirname "${BASH_SOURCE[0]}")"
-printf '{"suites":[],"errors":[],"base":"%s","home":"%s"}' "$BASE_URL" "$HOME" > "$PLAYWRIGHT_JSON_OUTPUT_FILE"
+printf '{"suites":[],"errors":[],"base":"%s","home":"%s","name":"%s","file":"%s","port":"%s","switch":"%s"}' \\
+  "$BASE_URL" "$HOME" "${NAME:-none}" "${COMPOSE_FILE:-none}" "${PORT:-none}" "${BDD_MUTANT_FILE:-none}" \\
+  > "$PLAYWRIGHT_JSON_OUTPUT_FILE"
 ''')
 r = py(d, '''import sys
 sys.path.insert(0, sys.argv[1])
@@ -83,10 +88,41 @@ import tests
 rep, took = tests.playwright([], base_url="http://127.0.0.1:1")
 print(rep)
 ''')
-if "'base': 'http://127.0.0.1:1'" in r.out:
-    ok("tests/run.sh runs through the runner, given BASE_URL")
+if "'base': 'http://127.0.0.1:1'" in r.out and "'name': 'none'" in r.out and "'port': 'none'" in r.out:
+    ok("tests/run.sh runs through the runner, given BASE_URL; with no app, no NAME")
 else:
     fail(f"tests/run.sh: exit {r.rc}: {out_of(r)}")
+
+r = py(d, '''import sys
+sys.path.insert(0, sys.argv[1])
+import tests
+class Copy:
+    def test_values(self):
+        return {"NAME": "bdd-copy-1", "COMPOSE_FILE": "/somewhere/compose.yaml"}
+rep, took = tests.playwright([], base_url="http://127.0.0.1:1", app=Copy())
+print(rep)
+''')
+if "'name': 'bdd-copy-1'" in r.out and "'file': '/somewhere/compose.yaml'" in r.out:
+    ok("tests/run.sh is given the copy under test (NAME, COMPOSE_FILE) with the app")
+else:
+    fail(f"tests/run.sh with an app: exit {r.rc}: {out_of(r)}")
+
+r = py(d, '''import sys
+sys.path.insert(0, sys.argv[1])
+import serve, tests
+with serve.App(serve.spec("app"), env={"BDD_MUTANT_FILE": "/control/active"}) as a:
+    rep, took = tests.playwright([], base_url=a.url, app=a)
+    print(rep)
+    print("PORT", a.port, "NAME", a.name)
+    print("NONE", serve.App({"start": "true", "ready": "/"}).test_values())
+''')
+port = next((l.split()[1] for l in r.out.splitlines() if l.startswith("PORT ")), "?")
+name = next((l.split()[3] for l in r.out.splitlines() if l.startswith("PORT ")), "?")
+if (f"'port': '{port}'" in r.out and f"'name': '{name}'" in r.out and name not in ("?", "None")
+        and "'switch': 'none'" in r.out and "NONE {}" in r.out):
+    ok("a started app gives the tests its PORT and NAME, never the caller's switch; one not started, nothing")
+else:
+    fail(f"tests/run.sh with a started app: exit {r.rc}: {out_of(r)}")
 
 # 5a. The linter through validate.sh itself (lint mode), a list and a chain.
 d = mk("lintv", "true")

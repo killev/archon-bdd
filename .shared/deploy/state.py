@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
-"""A product's own state on this machine, shared by the deploy scripts (live.py, vercel.py,
-snapshot.py): one folder per product repository, `<root>/<owner>__<name>/`, where <root> is
-~/.bdd-pack/live ($BDD_LIVE_DIR for the fakes).
+"""A product's own state on this machine, shared by the pack's deploy steps (product.py, snapshot.py):
+one folder per product repository, `<root>/<owner>__<name>/`, where <root> is ~/.bdd-pack/live
+($BDD_LIVE_DIR for the fakes; the folder keeps its name, or every provisioned product would be
+provisioned again).
 
-  state.json     the kept copy serving now (`current`), the candidates being staged, the product
-                 reservation, every snapshot attempt (its budget), what the permanent address
-                 serves (`remote`), the evidence each pull request's merge requires, and the
-                 Tailscale session of the kept copy
-  provider.json  the provider's ledger (vercel.py): what the pack created and its ids, the
-                 intents written before a create, every deployment by its attempt
+  state.json     the product reservation, every snapshot attempt (its budget), what the permanent
+                 address serves (`remote`), and the evidence each pull request's merge requires
+                 (an older state's `current` and `candidates` are kept, unread)
+                 (rc.20: also the permanent address `provision` last printed, `address`; what
+                 the snapshot's provision did, `provisioned`; each deployment by its key,
+                 `deployments`)
+  deploy/        $BDD_STATE_DIR: the product's own deploy scripts' record of what they created
+                 (ids only), kept between runs (product.py)
   seed.key       the key the seed endpoint requires (mode 600)
-  bdd-live-*     the kept copies' trees (made and removed by safe.py)
+  provider.json  an older product's ledger (rc.19 and before), kept and read by nobody
 
 Every read and write holds the product's lock (an flock on `.lock`); files are opened without
 following a link and replaced whole (written beside, then renamed). A folder is made 700, a
@@ -121,9 +124,9 @@ def write_json(d, name, value, mode=0o600):
 
 def load(d):
     st = read_json(d, "state.json", {})
-    for k in ("candidates", "attempts", "evidence"):
+    for k in ("attempts", "evidence"):
         st.setdefault(k, {})
-    for k in ("current", "reservation", "remote", "tailscale"):
+    for k in ("reservation", "remote"):
         st.setdefault(k, None)
     return st
 

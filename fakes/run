@@ -13,7 +13,8 @@ Every run:
   sees the server's /.archon or another fake's state;
 - a short environment: PATH, LANG, HOME, TMPDIR, FAKE_ROOT, FAKE_OUTSIDE (a folder in the root
   for scenarios that need a path outside their own), PACK (the pack, to read), FAKES,
-  BDD_ADOPT_ROOT, BDD_PROJECTS_DIR;
+  BDD_ADOPT_ROOT, BDD_PROJECTS_DIR, and BDD_FORGE_WAIT_MS=0 (.shared/forge.ts tries a transient
+  forge failure again at once);
 - runs exactly once: no retry here or anywhere below; afterwards FAKE_ROOT is deleted.
 Exit status: the scenario's.
 """
@@ -78,6 +79,8 @@ def main(argv):
             "PACK": PACK,
             "FAKES": FAKES,
             "BDD_PROJECTS_DIR": os.path.join(root, "projects"),
+            # .shared/forge.ts: a transient forge failure is tried again at once, not after 30 s and 60 s
+            "BDD_FORGE_WAIT_MS": "0",
             "BDD_ADOPT_ROOT": root,  # skeleton.py takes a session here, as in Archon's artifacts
             "BDD_BUN": os.environ.get("BDD_BUN") or "bun",
             "PYTHONDONTWRITEBYTECODE": "1",

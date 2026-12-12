@@ -4,7 +4,9 @@
 Fails when:
 - a principles file (.shared/principles/foundation.md, sprint.md) is longer than LIMIT lines;
 - the two share a paragraph: they hold no judgment text in common (design 1.4);
-- the foundation's names `tests/` or a browser: a foundation has no user and no tests (design 1.2);
+- the foundation's names `tests/` or a browser: a foundation has no user and no tests of a
+  feature (design 1.2). One sentence is allowed (rc.17, text 9): it tells the reviewer that the
+  validation ran the placeholder page's one test in a browser and that the reviewer needs none;
 - a reviewer's input written by the pack (the principles, the report's form, the verify text, the
   prompts of both reviewer workflows, the given list review-pin writes) names
   `docs/architecture/` or `docs/requirements/` as a whole folder: a reviewer reads the order's
@@ -42,7 +44,11 @@ for name, t in (("foundation.md", f), ("sprint.md", s)):
         problems.append(f"{name}: {len(t.splitlines())} lines, more than {LIMIT}")
 for shared in paragraphs(f) & paragraphs(s):
     problems.append(f"foundation.md and sprint.md share a paragraph: {shared[:80]}…")
-if re.search(r"tests/|\bbrowser", f, re.I):
+# rc.17's text 9 says the reviewer needs no browser; it is the one mention allowed (t53 cause 1 is
+# a rule nobody can meet, which this sentence lifts rather than sets).
+NO_BROWSER = ("The placeholder page's test is one of those cases: the validation ran it in a browser, "
+              "and you need none.")
+if re.search(r"tests/|\bbrowser", f.replace(NO_BROWSER, ""), re.I):
     problems.append("foundation.md names tests/ or a browser")
 
 inputs = {name: text(f".shared/principles/{name}") for name in ("foundation.md", "sprint.md", "report-form.md", "verify.md")}

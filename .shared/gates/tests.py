@@ -9,9 +9,13 @@ in BASE_URL; it stops everything after.
                       every browser-checked example has a test, the tests meet the
                       app only through its public interface, and they take their
                       address from BASE_URL;
+  tests.py static --foundation
+                      a product's foundation: at least one test is listed (the
+                      placeholder page's), and a test that names no example is
+                      accepted; every other rule of `static` holds;
   tests.py red        the new or changed tests fail on a check against the app as it
                       is now: the tests of a change, before code. On a product with a
-                      foundation (app.yaml version 2, or docs/foundation.json) that is the
+                      foundation (app.yaml version 2, or docs/pack/foundation.json) that is the
                       working foundation: its start, its reset (the seed) and its stop
                       must all succeed, or the gate fails; there is never a blank page.
                       Only an older product's tree with no app yet (no app in app.yaml, its
@@ -43,19 +47,21 @@ in BASE_URL; it stops everything after.
                       after that commit given a reason by a line tests/changes.md
                       gained after it: "- `<title or path>`: <why>", and
                       "requirements: <why>" for the requirements.
-                      What a changed path is: under docs/ (requirements and
-                      architecture), .alint.yml and the lint configuration that
-                      docs/architecture/code.yaml names (lint.config) are the
-                      requirements; under tests/ the tests; .archon/, *.md and
+                      What a changed path is: under docs/ but docs/pack/
+                      (requirements and architecture), .alint.yml and the frozen
+                      set's named files are the requirements; under tests/ the
+                      tests; the rest of docs/pack/ (docs/pack/frozen.json), .archon/, *.md and
                       .gitignore none of the three; everything else code.
 
 The features are docs/requirements/*.yaml but the question catalogues
 (*questions.yaml). Features whose file says `status: deferred` are not built yet: their
 examples wait. A feature without its own `budget` has the one
 docs/architecture/tests.yaml gives (else <pack>/.shared/gates/settings.yaml's). Before each run
-of the tests, the app's `reset` (docs/architecture/app.yaml) puts its data back.
+of the tests, the app's `reset` (docs/architecture/app.yaml) puts its data back; tests/run.sh
+is given the copy under test (serve.App.test_values), so each test can set up the data it
+needs in that copy (tests-format.md).
 
-Usage: tests.py static|red|reference|final|history   (run from the repository root)
+Usage: tests.py static [--foundation]|red|reference|final|history   (run from the repository root)
 Prints what fails, one line each, and exits 1 when anything does.
 """
 import contextlib
@@ -183,18 +189,26 @@ def browser_examples(root):
     return out
 
 
-def playwright(args, cwd=None, base_url=None):
-    """Run tests/run.sh with a JSON report against `base_url`: the report, the seconds."""
+def playwright(args, cwd=None, base_url=None, app=None):
+    """Run tests/run.sh with a JSON report against `base_url`, the runner's output in a folder of
+    the gate's (discarded with the report): the report, the seconds. With
+    `app` (the copy under test, behind `base_url` or a proxy to it), also that copy's values
+    (serve.App.test_values), so each test can set up the data it needs in that copy."""
     report_dir = safe.make("gate-report")
     out = os.path.join(report_dir, "report.json")
     # BASE_URL is always given: a listing (--list) gets an address nothing answers, so a runner
     # that reads it is not refused for discovery (tests-format.md, Layout).
     values = {"PLAYWRIGHT_JSON_OUTPUT_FILE": out, "PLAYWRIGHT_JSON_OUTPUT_NAME": out,
               "BASE_URL": base_url or "http://127.0.0.1:9"}
+    if app is not None:
+        values.update(app.test_values())
     here = cwd or os.getcwd()
     t = time.time()
     try:
-        p = run.Command(["bash", "tests/run.sh"], here, values, args=["--reporter=json", *args],
+        # --output: the runner's own files (traces, screenshots) go to the gate's folder, never
+        # into the checkout, where a formatter or the history would meet them
+        p = run.Command(["bash", "tests/run.sh"], here, values,
+                        args=["--reporter=json", f"--output={os.path.join(report_dir, 'output')}", *args],
                         label="tests/run.sh").run(timeout=LIMIT)
         tail = (p.stdout + p.stderr)[-2000:]
         code = p.returncode
@@ -319,9 +333,9 @@ class AppFailure(RuntimeError):
 
 def has_foundation(entry, root):
     """The product has a foundation: app.yaml says version 2 (whatever its `app` holds), its app
-    declares services, or docs/foundation.json is in the tree. Its app is always there; it never
+    declares services, or docs/pack/foundation.json is in the tree. Its app is always there; it never
     meets a blank page."""
-    if os.path.lexists(os.path.join(root, "docs", "foundation.json")):
+    if os.path.lexists(os.path.join(root, frozen.PACK, "foundation.json")):
         return True
     if entry and (entry.get("_version") == 2 or entry.get("services")):
         return True
@@ -391,17 +405,25 @@ def app_or_blank(root):
         yield b.url, "the app is not there yet", None
 
 
-def static(problems):
+def static(problems, foundation=False):
+    """`foundation`: a product's foundation, which has no example and writes one test, of its
+    placeholder page: at least one test is listed, and a test with no example is accepted."""
     waiting = set()
     examples, _ = requirements(deferred=waiting)
     rep, _ = playwright(["--list"])
     tests = tests_of(rep)
-    if not tests and examples:
+    if foundation and not tests:
+        said = errors(rep)
+        problems.append("a foundation lists no test: it writes one, of its placeholder page"
+                        + (f" (the listing: {said})" if said else ""))
+    elif not tests and examples:
         problems.append("no tests listed: " + errors(rep))
     named = set()
     for t in tests:
-        if not t["tags"]:
-            problems.append(f"{t['file']}:{t['line']} '{t['title']}' names no example (@R<n>.<x>)")
+        if not t["tags"] and not foundation:
+            problems.append(f"{t['file']}:{t['line']} '{t['title']}' names no example (@R<n>.<x>); a foundation's "
+                            "placeholder test is removed by the first feature sprint's tests (tests-format.md, "
+                            "\"The foundation's test\")")
         for tag in t["tags"]:
             if tag not in examples and tag not in waiting:
                 problems.append(f"{t['file']}:{t['line']} '{t['title']}' names {tag}, no such browser-checked example")
@@ -444,7 +466,7 @@ def red(problems, only, label="red", root="."):
             if unwell:
                 unwell = f"before the tests: {unwell}"
             else:
-                rep, _ = playwright([], cwd=root, base_url=url)
+                rep, _ = playwright([], cwd=root, base_url=url, app=app)
                 unwell = app.health(since=before) if app is not None else None
     except AppFailure as e:
         problems.append(f"{label}: the app failed at its {e.phase}, so no test is judged red on it: {e.why}"); return
@@ -592,7 +614,7 @@ def final(problems):
                 app.reset()
             except (RuntimeError, subprocess.TimeoutExpired) as e:
                 problems.append(f"final: the app's reset (the seed) failed: {e}"); return
-            rep, took = playwright([], base_url=proxy.url)
+            rep, took = playwright([], base_url=proxy.url, app=app)
             tests = tests_of(rep)
             why = runner_failure(rep)
             if why and tests and not rep.get("errors"):
@@ -643,12 +665,18 @@ def lint_config(root="."):
 
 
 def kind(path, lint=frozenset()):
-    """What a changed path is, for the order requirements, tests, code: the
-    requirements and the architecture (docs/, .alint.yml, the other named files of the frozen
-    set in `lint`: the lint configuration, the files app.yaml names) come first, then the tests
-    (tests/); .archon/ (the project's own Archon settings), *.md and .gitignore are none of them;
-    everything else is code."""
-    if path.startswith("docs/") or path == ".alint.yml" or os.path.normpath(path) in lint:
+    """What a changed path is, for the order requirements, tests, code, read in this order: a
+    named file of the frozen set (`lint`: the lint configuration, the files app.yaml names,
+    docs/pack/foundation.json and docs/pack/deploy.json) or .alint.yml is the requirements; the
+    rest of docs/pack/ (the pack's own records, docs/pack/frozen.json) is none of them; the rest
+    of docs/ is the requirements and the architecture; then the tests (tests/); .archon/ (the
+    project's own Archon settings), *.md and .gitignore are none of them; everything else is
+    code."""
+    if path == ".alint.yml" or os.path.normpath(path) in lint:
+        return "requirements"
+    if path.startswith(frozen.PACK + "/"):
+        return "other"
+    if path.startswith("docs/"):
         return "requirements"
     if path.startswith("tests/"):
         return "tests"
@@ -784,6 +812,11 @@ def base():
     raise RuntimeError("no base: set BASE, or have origin/main or main")
 
 
+def named_paths(ps):
+    """Up to three paths of one commit, for the history's message."""
+    return ", ".join(ps[:3]) + (f" and {len(ps) - 3} more" if len(ps) > 3 else "")
+
+
 def unsealed_by_order():
     """The sealed files this sprint's order unseals (docs/order.yaml, `unseal`): this sprint's code
     may change them, as the writer's code, with no `requirements:` line."""
@@ -798,9 +831,10 @@ def unsealed_by_order():
 def history(problems):
     b = base()
     commits = git("rev-list", "--reverse", f"{b}..HEAD").split()
-    lint = (lint_config() | {os.path.normpath(p) for p in frozen.extra_paths()}) - unsealed_by_order()
-    kinds = [{kind(f, lint) for f in git("diff-tree", "--no-commit-id", "--name-only", "-r", "-m", "-z", c).split("\0") if f}
+    lint = ((lint_config() | {os.path.normpath(p) for p in frozen.extra_paths()}) - unsealed_by_order()) | set(frozen.WHEN_THERE)
+    paths = [[f for f in git("diff-tree", "--no-commit-id", "--name-only", "-r", "-m", "-z", c).split("\0") if f]
              for c in commits]
+    kinds = [{kind(f, lint) for f in ps} for ps in paths]
     first_code = next((i for i, k in enumerate(kinds) if "code" in k), None)
     if first_code is None:
         print("history: no code on the branch, nothing to check before it"); return
@@ -843,10 +877,12 @@ def history(problems):
             if hb.get(f) != hh.get(f) and f not in named:
                 problems.append(f"history: {f} changed after {before[:8]} (the tests before code), "
                                 f"and no line tests/changes.md gained since gives why: - `{f}`: <why>")
-        late = [c for c, k in zip(commits[first_code:], kinds[first_code:]) if "requirements" in k]
+        late = [(c, sorted(dict.fromkeys(f for f in ps if kind(f, lint) == "requirements")))
+                for c, ps in zip(commits[first_code:], paths[first_code:])]
+        late = [(c, ps) for c, ps in late if ps]
         if late and not requirements_noted:
-            problems.append(f"history: requirements or architecture (docs/, .alint.yml, the frozen set's named files) changed "
-                            f"after the code started ({', '.join(c[:8] for c in late)}), "
+            problems.append(f"history: requirements or architecture (docs/ but docs/pack/, .alint.yml, the frozen set's named "
+                            f"files) changed after the code started ({'; '.join(f'{c[:8]}: {named_paths(ps)}' for c, ps in late)}), "
                             "and tests/changes.md has no 'requirements:' line saying why")
         print(f"history: requirements and tests before code at {before[:8]}; {len(new)} new or changed tests; "
               f"{len(changed)} changed after it")
@@ -877,7 +913,10 @@ class NoStep(Exception):
 
 def run_step(step, problems):
     if step == "static":
-        static(problems)
+        extra = sys.argv[2:]
+        if extra not in ([], ["--foundation"]):
+            raise NoStep(" ".join([step, *extra]))
+        static(problems, foundation=extra == ["--foundation"])
     elif step == "red":
         trees = []
         try:

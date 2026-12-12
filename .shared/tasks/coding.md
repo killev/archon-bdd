@@ -36,15 +36,23 @@ Fixed by the pack, the same for every product:
 - the foundation's interface keeps answering as the architecture format says: `ready`, `revision`,
   the seed endpoint with its key, the lifecycle scripts. With this sprint's data in place, the seed
   still loads a known state and `reset` still puts it back;
-- the lifecycle scripts and the deploy files were sealed by the foundation and are frozen with the
-  architecture. A sealed file this sprint's data needs changed is listed in the order's `files` as
-  `{path, unseal: <decision>}`: that file may be changed, as far as that decision needs and no
-  further. Any other sealed file is frozen: when the sprint cannot be built without changing one,
-  that is a contradiction (below). It is not worked around;
+- the foundation's placeholder does not outlive a feature sprint. When the page at the home
+  address (`/`) is still the placeholder that says "Coming soon", this sprint replaces it:
+  with the feature's page when one of the sprint's features is built at that address, else
+  with the smallest page of the product's own (its name is enough), so that the app opens on
+  the product. That page asks for no example and no test, and nothing more is built on it;
+- the lifecycle scripts, the deploy scripts (`ops/deploy/*`, which create or change only the
+  product's own resources and delete nothing: the format's `deploy`), the deploy files and the
+  linter's and the formatter's configuration (`lint.config`) were sealed by the foundation and
+  are frozen with the architecture. A sealed file this sprint's data or one of its decisions
+  needs changed is listed in the order's `files` as `{path, unseal: <decision>}`: that file
+  may be changed, as far as that decision needs and no further. Any other sealed file is frozen:
+  when the sprint cannot be built without changing one, that is a contradiction (below). It is
+  not worked around;
 - `tests/mutations.md` is the mutation step's record. A test it strengthened that fails shows a
   fault in the code: the code is fixed, not the test;
-- `docs/deploy.json` and `docs/frozen.json` are written by the pack: never the writer's to write,
-  never the reviewer's to judge.
+- `docs/pack/frozen.json` is written by the pack: never the writer's to write, never the
+  reviewer's to judge.
 
 Not part of this task:
 
@@ -64,5 +72,8 @@ question for a person:
   check it and when. It stops nothing.
 
 Done is the pack's validation in the order's `done` mode passing at the head, and every rule and
-decision in the order's `review` met. The pack runs the validation and gives its output to the
-writer and the reviewer. The `operator` list never blocks.
+decision in the order's `review` met. The validation ends with the launch check (the app built
+from the files the commit holds, with nothing git ignores among them) and, when `app.yaml` has
+`deploy`, the rehearsal on the test environment; what fails there is fixed like any gate. The
+pack runs the validation and gives its output to the writer and the reviewer; neither of them
+deploys or repeats the rehearsal. The `operator` list never blocks.

@@ -38,11 +38,11 @@ import { PUBLISHED, REVIEW_DIR, REVIEWED_HEAD } from '../bdd-review.ts';
 const PRINCIPLES = { foundation: 'foundation.md', coding: 'sprint.md' } as const;
 /** The pack's documents each task text names as fixed (.shared/tasks/<kind>.md). */
 const FIXED_DOCS = {
-  foundation: ['architecture-format.md'],
+  foundation: ['architecture-format.md', 'tests-format.md'],
   coding: ['requirements-format.md', 'architecture-format.md', 'tests-format.md'],
 } as const;
 /** What the pack writes, never the writer: no reviewer judges it. */
-const PACK_RECORDS = ['docs/order.yaml', 'docs/frozen.json', 'docs/deploy.json', 'docs/foundation.json'];
+const PACK_RECORDS = ['docs/order.yaml', 'docs/pack/frozen.json', 'docs/pack/deploy.json', 'docs/pack/foundation.json'];
 const LOCK_FILES = ['package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lock', 'bun.lockb'];
 
 type Kind = keyof typeof PRINCIPLES;

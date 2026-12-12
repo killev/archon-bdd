@@ -8,7 +8,7 @@
  * `appendSection` adds a dated section to the body, the one body write the pack makes.
  */
 
-import { forge } from 'archon:script';
+import { forge } from './forge.ts';
 import { parseQualifiedPr, type QualifiedPr, samePr } from './identity.ts';
 import { record } from './inputs.ts';
 

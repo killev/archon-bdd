@@ -5,13 +5,13 @@ What a sprint asks is its task text (`<pack>/.shared/tasks/foundation.md` or `co
 order (`docs/order.yaml`). Where this file and the task text differ, the task text holds.
 
 - **What is frozen.** `docs/requirements/*.yaml` (behaviour), `docs/architecture/*.yaml`
-  (decisions), `.alint.yml` (the rules decisions link to) and the language linter's
-  configuration named in `docs/architecture/code.yaml` (`lint.config`) are committed and
-  recorded in `docs/frozen.json` before any code. Code never changes them. The foundation's
-  lifecycle scripts and deploy files join them at its seal; a feature sprint may change one only
-  when its order lists it as `{path, unseal: <decision>}`. When the work cannot be done without
-  changing a frozen file, that is a contradiction for a person (the task text's first case); it
-  is not worked around.
+  (decisions) and `.alint.yml` (the rules decisions link to) are committed and recorded in
+  `docs/pack/frozen.json` before any code. Code never changes them. What the foundation writes
+  for them (the lifecycle scripts, the deploy scripts and files, and the linter's and the
+  formatter's configuration, `lint.config` of `docs/architecture/code.yaml`) joins them at its
+  seal; a feature sprint may change one only when its order lists it as
+  `{path, unseal: <decision>}`. When the work cannot be done without changing a frozen file, that
+  is a contradiction for a person (the task text's first case); it is not worked around.
 - **Which decisions and rules are asked.** Only those the task text and the order make this
   sprint's. A decision or a rule that was there before the sprint is the base: the change keeps
   it working and does not redo it. A decision about something a later sprint builds is not due.
@@ -26,7 +26,7 @@ order (`docs/order.yaml`). Where this file and the task text differ, the task te
   wrong (it contradicts its example, asks for what its example does not say, or checks less than
   it says) is corrected alone, with its reason in `tests/changes.md`. Never change a test to get
   green while its example still asks for what failed: then the code is wrong. A foundation has
-  no tests.
+  one test, its placeholder page's (the tests format, "The foundation's test").
 - **The linter.** `lint.command` of `docs/architecture/code.yaml` must pass, after its
   `lint.install`.
 - **How the app runs** is `docs/architecture/app.yaml`: the gates start it themselves.
@@ -41,7 +41,8 @@ order (`docs/order.yaml`). Where this file and the task text differ, the task te
   bash <pack>/.shared/gates/validate.sh all          # a feature sprint
   ```
 
-  The pack runs it after the writer, at the writer's last commit, and gives its output to the
-  reviewer; for a foundation with a deploy target it also rehearses on the test environment. The
+  The pack commits the writer's work, runs it at that commit, and gives its output to the
+  reviewer; when the architecture names a deploy target it also rehearses on the test
+  environment. The
   writer runs only the focused checks on what it changed. This is the project's validation;
   there is no other CI.

@@ -21,29 +21,40 @@
 #                                            on every page the tests opened, the history, every
 #                                            feature the base recorded still recorded, the
 #                                            launch check when the base has a version 2
-#                                            foundation, and the frozen set unchanged but the
-#                                            paths named after --allow (the sealed files the
-#                                            sprint order unseals for this sprint's data)
+#                                            foundation (with its home page no longer the
+#                                            foundation's placeholder: launch.py local
+#                                            --no-placeholder), and the frozen set unchanged
+#                                            but the paths named after --allow (the sealed
+#                                            files the sprint order unseals for this sprint's
+#                                            data), and, when the order unseals a deploy
+#                                            script or a file one sources, the word gate of
+#                                            the deploy scripts (launch.py deploy-words)
 #   <pack>/.shared/gates/validate.sh lint           only the lint command (after its install)
 # A foundation sprint (a product's first: no feature):
 #   <pack>/.shared/gates/validate.sh foundation [--allow <path>]...
 #                                            the architecture (its form, app.yaml version 2
 #                                            complete, `alint check`), the lint command, the
+#                                            tests' form with at least one test (tests.py static
+#                                            --foundation: the placeholder page's), that test
+#                                            passing against the started app and the standard
+#                                            checks on its page (tests.py final), the
 #                                            foundation's history (architecture first, no
-#                                            feature, no test), the launch check (launch.py
-#                                            local), and the frozen set unchanged but its
-#                                            unsealed files the record does not hold yet
+#                                            feature), the launch check (launch.py local), the
+#                                            word gate of the deploy scripts (launch.py
+#                                            deploy-words: nothing in them deletes), and
+#                                            the frozen set unchanged but its unsealed files
+#                                            the record does not hold yet
 #                                            (frozen.py check --unsealed: what the foundation
 #                                            writes before its seal) and the paths named after
 #                                            --allow
 # With no mode (a delivery agent's run, which knows no kind): `foundation` when the base holds no
-# docs/foundation.json and the tree does, else `all` (foundation_history.py kind). The
+# docs/pack/foundation.json and the tree does, else `all` (foundation_history.py kind). The
 # workflows' own gates always name the kind the sprint was claimed as.
 # Each mode takes `--base <ref>`, the base the sprint was pinned to (else $BASE, else the merge
 # base with origin/main or main).
 # Runs every step, printing each with "== "; exits 1 when any fails.
 # Needs python3 with PyYAML and alint; the tests install themselves (tests/run.sh); the launch
-# check needs Docker (and Tailscale, unless settings.yaml says launch.tailscale: false).
+# check needs Docker.
 set -uo pipefail
 # The gates beside this script; the project is the checkout it runs in.
 G="$(cd "$(dirname "$0")" && pwd)"
@@ -61,7 +72,7 @@ while [ $# -gt 0 ]; do
     lint|requirements|tests|all|foundation)
       [ -z "$mode_given" ] || { echo "validate.sh: one mode only"; exit 2; }
       mode="$1"; mode_given=1; shift ;;
-    *) sed -n '2,45p' "$G/validate.sh"; exit 2 ;;
+    *) sed -n '2,57p' "$G/validate.sh"; exit 2 ;;
   esac
 done
 if [ -z "$mode_given" ]; then
@@ -91,7 +102,7 @@ linter() {
 launch_if_base_v2() {
   local v2
   if v2="$(python3 "$G/foundation_history.py" base-v2)"; then
-    if [ "$v2" = yes ]; then run python3 "$G/launch.py" local
+    if [ "$v2" = yes ]; then run python3 "$G/launch.py" local --no-placeholder
     else echo "== launch: the base has no version 2 foundation; no launch check"; fi
   else echo "== launch: the base cannot be read: $v2"; fail=1; fi
 }
@@ -106,13 +117,16 @@ case "$mode" in
        linter
        run python3 "$G/tests.py" static; run python3 "$G/tests.py" reference; run python3 "$G/tests.py" final
        run python3 "$G/tests.py" history; run python3 "$G/foundation_history.py" features
-       launch_if_base_v2 ;;
+       launch_if_base_v2
+       run python3 "$G/launch.py" deploy-words --if-unsealed ${allow[@]+"${allow[@]}"} ;;
   foundation) run python3 "$G/frozen.py" check --unsealed --committed --allow ${allow[@]+"${allow[@]}"}
        run python3 "$G/architecture.py"; run python3 "$G/launch.py" form --kind foundation
        run alint check -c .alint.yml
        linter
+       run python3 "$G/tests.py" static --foundation; run python3 "$G/tests.py" final
        run python3 "$G/foundation_history.py" foundation
-       run python3 "$G/launch.py" local ;;
+       run python3 "$G/launch.py" local
+       run python3 "$G/launch.py" deploy-words ;;
 esac
 [ "$fail" = 0 ] && echo "== all gates pass" || echo "== a gate fails"
 exit "$fail"

@@ -7,46 +7,49 @@ commit it should.
       foundation (the default): app.yaml is version 2 and gives everything the launch check
       runs (services, Compose file, web service, build, start, stop, reset, dirty, fingerprint,
       ready, revision, probes). coding: app.yaml is in the form of its version (1 or 2).
-  launch.py local [--no-tailscale] [--revision <sha>]
+  launch.py local [--revision <sha>] [--no-placeholder]
       One line per step; any failure fails the check; when the cleanup also fails, the first
       failure is the one reported last. In order:
       - the records of earlier checks whose owner is gone are reconciled (projects.py janitor);
+      - the tree a commit made now would hold (tracked and new files, nothing ignored: no
+        installed modules, no runner's output) copied apart; A and B are built from it, so a
+        build that works only in this checkout fails here;
       - copy A: its project name allocated and recorded before anything starts; `build` (given
         $BDD_REVISION, the checkout's HEAD unless --revision); `start` (detached: it exits 0);
         `ready` answers; every service runs (healthy where it declares a health check) in
         exactly that project, from app.compose, restarting unless stopped, and only the web port
         is published, on 127.0.0.1, at a port Docker chose; `revision` answers that commit;
-        every probe passes; a probe that `needs` a service fails while every container of that
-        service is stopped and passes once they are started again;
+        every probe passes; with --no-placeholder (a feature sprint's full validation), the
+        home address (/) answers without the words "Coming soon" (letter case ignored): the
+        foundation's placeholder page is replaced by the first feature sprint; a probe that
+        `needs` a service fails while every container of that service is stopped and passes
+        once they are started again;
       - reset: fingerprint (one line), dirty, the fingerprint differs, reset, it is as before;
       - copy B beside A (its own project): build, start, ready, services, revision, probes;
         `dirty` on B leaves A's fingerprint as it was;
-      - Tailscale (unless --no-tailscale, or settings.yaml's launch.tailscale is false): a
-        foreground `tailscale serve` session on a port no mapping uses, to A (its process
-        recorded); the first probe passes through this machine's Tailscale address; the session
-        ends, and its mapping with it (Tailscale removes only that one);
       - B and A stopped by their own `stop`: exit 0, and no container, network or volume left
         with either project's label; then the images built for them removed by that label, and
         nothing at all left; their ports closed.
-  launch.py remote <sha> [--url <url>]
-      The deployment (docs/deploy.json's `url`, or --url) answers `revision` with exactly <sha>,
-      and every deploy.probes passes. No credential is read or sent.
-  launch.py base [--base <ref>] [--no-tailscale] [--record <file>]
+  launch.py remote <sha> --url <url>
+      The deployment at <url> answers `revision` with exactly <sha>, and every deploy.probes
+      passes. No credential is read or sent.
+  launch.py base [--base <ref>] [--record <file>]
       A coding sprint is built on a working foundation: the pinned base (--base, else $BASE, else
       the merge base of HEAD with origin/HEAD, origin/main or main; bdd-sprint-ship passes the commit its
-      checkout was cut from) holds docs/foundation.json (a regular file, a JSON object),
+      checkout was cut from) holds docs/pack/foundation.json (a regular file, a JSON object),
       and `launch.py local` passes on it, in a checkout of exactly that commit apart from this one
       (a temporary git worktree in a root of safe.py's, removed after), never in this tree, which
       already holds the sprint's changes. --record writes the base's commit to <file> once it
       passes (the base the sprint is pinned to, for the steps after).
-  launch.py deploy-delta [--base <ref>]
-      What the sprint changes of the deploy target against the pinned base, as one line of JSON:
-      {"base", "provision", "target_added", "project_changed", "added_resources",
-      "changed_resources", "removed_resources", "added_secret_names", "removed_secret_names"}.
-      `provision` is true when the provider must create or change something before the next
-      deploy (a target, a project, a resource or a secret name the base did not have): the
-      snapshot's deterministic `provision` operation (.shared/deploy/vercel.py) does it, before
-      the deploy, never an agent. What the sprint removes is only reported: no operation deletes.
+  launch.py deploy-words [--if-unsealed <path>...]
+      The word gate of the deploy scripts: the scripts app.yaml's `deploy.provision`, `deploy` and
+      `promote` run, and every file they source, hold none of the words delete, remove, destroy,
+      purge, prune, nor rm as a word, in any letter case, comments included; the flags `--rm`
+      and `--remove-orphans` are not refused (the hard rule of
+      architecture-format.md's `deploy`: the scripts delete nothing). Each line found is named.
+      Without a deploy block it passes. With --if-unsealed (the full validation, the order's
+      unsealed paths after it) it checks only when one of those paths is a deploy script or a
+      file one sources; else it passes, saying so.
   launch.py janitor
       Reconcile the records whose owner is gone (projects.py).
 
@@ -68,16 +71,21 @@ import yaml  # noqa: E402
 
 import appform  # noqa: E402
 import projects  # noqa: E402
+import safe  # noqa: E402
 from projects import StackError  # noqa: E402
 
 APP_YAML = appform.APP_YAML
-DEPLOY_JSON = "docs/deploy.json"
-SEED_KEY = "BDD_SEED_KEY"  # the secret the deployment's seed endpoint checks (.shared/deploy/vercel.py, plan step 7)
+FOUNDATION_JSON = "docs/pack/foundation.json"
+# The word gate of the deploy scripts (deploy-words): any of these, anywhere, and rm as a word;
+# the flags `--rm` and `--remove-orphans` alone are not refused (taken out of a line before it is read).
+DEPLOY_WORDS = re.compile(r"(delete|remove|destroy|purge|prune)|(?<![A-Za-z0-9_])(rm)(?![A-Za-z0-9_])", re.I)
+EXEMPT_FLAGS = re.compile(r"(?<![A-Za-z0-9_-])--(?:rm|remove-orphans)(?![A-Za-z0-9_-])")
 SETTINGS = yaml.safe_load(open(os.path.join(HERE, "settings.yaml")))
 LAUNCH = SETTINGS.get("launch") or {}
 BUILD_S = int(LAUNCH.get("build_seconds", 1800))
 CMD_S = int(LAUNCH.get("command_seconds", 600))
 SHA = re.compile(r"^[0-9a-f]{40}$")
+PLACEHOLDER = re.compile(r"coming\s+soon", re.I)  # the foundation's placeholder page (tasks/foundation.md)
 
 
 class Failed(Exception):
@@ -152,19 +160,19 @@ def poll(fn, seconds):
 
 
 class Local:
-    def __init__(self, doc, revision, tailscale):
+    def __init__(self, doc, revision, no_placeholder=False):
         self.entry = doc["app"]
         self.revision = revision
+        self.no_placeholder = no_placeholder
         self.docker = projects.Docker()
-        self.ts = projects.Tailscale() if tailscale else None
         self.stacks = []
         self.stopped = set()
-        self.mapping = None
+        self.tree = None  # the files a commit would hold, copied apart: what A and B are built from
         _, self.ready_s = projects.ready_spec(self.entry)
 
     def new_stack(self, letter):
         project = projects.allocate("launch", suffix=f"-{letter}", daemon=self.docker.daemon())
-        s = projects.Stack(self.entry, ".", project, self.docker, self.revision)
+        s = projects.Stack(self.entry, self.tree, project, self.docker, self.revision)
         self.stacks.append(s)
         return s
 
@@ -180,6 +188,18 @@ class Local:
     def probes(self, s, label):
         for p in self.entry.get("probes") or []:
             step(f"{label}: probe {p['path']}", lambda p=p: must_none(projects.probe_problem(s.url, p)))
+
+    def not_placeholder(self, s):
+        def proof():
+            status, body = projects.get(s.url + "/")
+            if status is None:
+                raise Failed(f"/: no answer ({body})")
+            # the words as a visitor reads them: markup between them (Coming <b>soon</b>) is no way past
+            text = re.sub(r"&nbsp;|&#160;", " ", re.sub(r"<[^>]*>", " ", body))
+            if PLACEHOLDER.search(text):
+                raise Failed("the home address still shows the foundation's placeholder (\"Coming soon\"): a feature "
+                             "sprint puts a page of the product's own there (the task text, \"Fixed by the pack\")")
+        step("A: the home page is not the placeholder", proof)
 
     def needs(self, s):
         for p in self.entry.get("probes") or []:
@@ -229,27 +249,6 @@ class Local:
                 raise Failed("dirty on copy B changed copy A: the copies share data")
         step("B: dirty on B leaves A as it was", proof)
 
-    def tailscale(self, a):
-        def proof():
-            ip, name = self.ts.me()
-            port = self.ts.free_port()
-            target = a.url
-            proc = self.ts.start(port, target)
-            self.mapping = (a.project, port, proc)
-            projects.update(a.project, tailscale={"port": port, "target": target, "pid": proc.pid,
-                                                  "start": projects.process_start(proc.pid)})
-            first = (self.entry.get("probes") or [{"path": projects.ready_spec(self.entry)[0], "status": 200}])[0]
-            why = poll(lambda: projects.probe_problem(f"http://{ip}:{port}", first, host=f"{name}:{port}"), 30)
-            if why:
-                raise Failed(f"through http://{name}:{port} ({ip}): {why}")
-            why = self.ts.end(proc, port)
-            if why:
-                raise Failed(why)
-            self.mapping = None
-            projects.update(a.project, tailscale=None)
-            return f"{name}:{port} answered; its serve session ended and its mapping with it"
-        step("A: through this machine's Tailscale address", proof)
-
     def stop(self, s, label):
         def proof():
             self.stopped.add(s.project)
@@ -268,11 +267,19 @@ class Local:
             projects.release(s.project)
         step(f"{label}: stopped by its stop; nothing of {s.project} left, images removed by label, port free", proof)
 
+    def export(self):
+        self.tree = safe.make("launch-tree")
+        projects.export_tree(".", self.tree)
+        return "nothing ignored is built"
+
     def run(self):
+        step("the tree as a commit would hold it, copied apart", self.export)
         a = self.new_stack("a")
         self.up(a, "A")
         step("A: revision", lambda: self.revision_ok(a))
         self.probes(a, "A")
+        if self.no_placeholder:
+            self.not_placeholder(a)
         self.needs(a)
         self.reset_proof(a)
         b = self.new_stack("b")
@@ -280,8 +287,6 @@ class Local:
         step("B: revision", lambda: self.revision_ok(b))
         self.probes(b, "B")
         self.isolation(a, b)
-        if self.ts:
-            self.tailscale(a)
         self.stop(b, "B")
         self.stop(a, "A")
 
@@ -293,22 +298,9 @@ class Local:
         return self.revision[:12]
 
     def cleanup(self):
-        """After a failure (or a cancel): the mapping, then each copy's stop and removal by label.
+        """After a failure (or a cancel): each copy's stop and removal by label.
         Returns what could not be cleaned up."""
         problems = []
-        kept = set()
-        if self.mapping and self.ts:
-            project, port, proc = self.mapping
-            try:
-                why = self.ts.end(proc, port)
-                if why:
-                    problems.append(why)
-                    kept.add(project)
-                else:
-                    projects.update(project, tailscale=None)
-            except (StackError, OSError) as e:
-                problems.append(str(e))
-                kept.add(project)
         for s in reversed(self.stacks):
             if projects.read(s.project) is None:
                 continue  # stopped and released
@@ -326,8 +318,6 @@ class Local:
                 rest = {"?": str(e)}
             if purge or rest:
                 problems += [f"{s.project}: {x}" for x in purge] + ([f"{s.project}: still there: {rest}"] if rest else [])
-            elif s.project in kept:
-                problems.append(f"{s.project}: its record is kept for the janitor (its Tailscale session)")
             else:
                 projects.release(s.project)
         return problems
@@ -336,6 +326,8 @@ class Local:
         for s in self.stacks:
             s.close()
         self.docker.close()
+        if self.tree:
+            safe.discard_quietly(self.tree)
 
 
 def head():
@@ -345,7 +337,6 @@ def head():
 
 
 def local(args):
-    tailscale = "--no-tailscale" not in args and bool(LAUNCH.get("tailscale", True))
     revision = args[args.index("--revision") + 1] if "--revision" in args else head()
     if not revision or not SHA.match(revision):
         print(f"launch local: no commit to check the revision against ({revision!r})")
@@ -365,7 +356,7 @@ def local(args):
     for line in projects.janitor(out=lambda m: print(f"     {m}", flush=True)):
         print(f"     janitor left: {line}")
     signal.signal(signal.SIGTERM, lambda *a: sys.exit(143))  # a cancel cleans up like a failure
-    check = Local(doc, revision, tailscale)
+    check = Local(doc, revision, no_placeholder="--no-placeholder" in args)
     failure = None
     try:
         check.run()
@@ -417,10 +408,10 @@ def base(args):
         print(f"launch base: {e}")
         return 1
     print(f"     the pinned base: {b}", flush=True)
-    listed = _git("ls-tree", "-z", b, "--", "docs/foundation.json", check=False).stdout.split("\0")[0]
+    listed = _git("ls-tree", "-z", b, "--", FOUNDATION_JSON, check=False).stdout.split("\0")[0]
     meta = listed.split("\t")[0].split()
     if not meta or meta[:2] != ["100644", "blob"]:
-        print(f"FAIL the base {b[:12]} has no docs/foundation.json (a regular file): a coding sprint is built "
+        print(f"FAIL the base {b[:12]} has no {FOUNDATION_JSON} (a regular file): a coding sprint is built "
               "on a delivered foundation (bdd-foundation-ship builds it first)")
         print("launch base: FAIL")
         return 1
@@ -429,10 +420,10 @@ def base(args):
     except ValueError:
         rec = None
     if not isinstance(rec, dict):
-        print(f"FAIL the base {b[:12]}'s docs/foundation.json is not a JSON object")
+        print(f"FAIL the base {b[:12]}'s {FOUNDATION_JSON} is not a JSON object")
         print("launch base: FAIL")
         return 1
-    print(f"ok   the base {b[:12]} holds docs/foundation.json", flush=True)
+    print(f"ok   the base {b[:12]} holds {FOUNDATION_JSON}", flush=True)
     import tests as T  # the gates' own temporary checkout of a commit (a worktree in a safe.py root)
     trees = []
     code = 1
@@ -446,8 +437,6 @@ def base(args):
             return 1
         print(f"ok   the base {b[:12]} checked out apart from this tree", flush=True)
         argv = [sys.executable, os.path.join(HERE, "launch.py"), "local", "--revision", b]
-        if "--no-tailscale" in args:
-            argv.append("--no-tailscale")
         p = subprocess.Popen(argv, cwd=tree, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         last = ""
         try:
@@ -476,56 +465,44 @@ def base(args):
     return 0
 
 
-def _deploy(text):
-    try:
-        doc = yaml.safe_load(text) if text is not None else None
-    except yaml.YAMLError:
-        return None
-    if not isinstance(doc, dict) or appform.version(doc) != 2:
-        return {}
-    d = doc.get("deploy")
-    return d if isinstance(d, dict) else {}
-
-
-def deploy_delta(args):
-    try:
-        b = pinned_base(args)
-    except RuntimeError as e:
-        print(f"launch deploy-delta: {e}", file=sys.stderr)
-        return 1
-    p = _git("show", f"{b}:{APP_YAML}", check=False)
-    at_base = _deploy(p.stdout if p.returncode == 0 else None)
-    try:
-        here = _deploy(open(APP_YAML).read()) if os.path.isfile(APP_YAML) else {}
-    except OSError as e:
-        print(f"launch deploy-delta: {APP_YAML}: {e}", file=sys.stderr)
-        return 1
-    if at_base is None or here is None:
-        print(f"launch deploy-delta: {APP_YAML} is not YAML (at the base or here)", file=sys.stderr)
-        return 1
-
-    def resources(d):
-        return {str(r.get("id")): r for r in d.get("resources") or [] if isinstance(r, dict)}
-
-    def names(d):
-        # What the provider holds for the target: the secrets the architecture names and, with a
-        # seed endpoint, the seed's key (the provision operation creates it: plan step 7).
-        return {str(x) for x in d.get("secret_names") or []} | ({SEED_KEY} if d.get("seed") else set())
-    rb, rh = resources(at_base), resources(here)
-    out = {
-        "base": b,
-        "target_added": bool(here) and not at_base,
-        "project_changed": bool(here) and bool(at_base) and here.get("project") != at_base.get("project"),
-        "added_resources": sorted(set(rh) - set(rb)),
-        "changed_resources": sorted(i for i in rh if i in rb and rh[i] != rb[i]),
-        "removed_resources": sorted(set(rb) - set(rh)),
-        "added_secret_names": sorted(names(here) - names(at_base)),
-        "removed_secret_names": sorted(names(at_base) - names(here)),
-    }
-    out["provision"] = bool(out["target_added"] or out["project_changed"] or out["added_resources"]
-                            or out["changed_resources"] or out["added_secret_names"])
-    print(json.dumps(out, sort_keys=True))
-    return 0
+def deploy_words(args):
+    if args and args[0] != "--if-unsealed":
+        print(__doc__)
+        return 2
+    doc, problems = load()
+    if doc is None or appform.version(doc) != 2 or not isinstance(doc.get("deploy"), dict):
+        print("launch deploy-words: no deploy block: pass")
+        return 0
+    import run
+    files, refused = [], []
+    for key, script in appform.deploy_scripts(doc).items():
+        if not os.path.isfile(script) or os.path.islink(script):
+            refused.append(f"deploy.{key}'s script {script} is not a file of the repository")
+            continue
+        try:
+            files += [rel for rel, _, _ in run.sourced(os.path.abspath(script), os.getcwd(), os.getcwd())]
+        except run.Refused as e:
+            refused.append(f"deploy.{key}: {e}")
+    files = list(dict.fromkeys(os.path.normpath(f).replace(os.sep, "/") for f in files))
+    if args:
+        unsealed = {os.path.normpath(a).replace(os.sep, "/") for a in args[1:]}
+        if not unsealed & set(files) and not refused:
+            print("launch deploy-words: the order unseals no deploy script: pass")
+            return 0
+    found = []
+    for f in files:
+        for n, line in enumerate(open(f, encoding="utf-8", errors="replace"), 1):
+            for m in DEPLOY_WORDS.finditer(EXEMPT_FLAGS.sub(" ", line)):
+                found.append(f"{f}:{n}: {m.group(0)!r} in: {line.strip()[:160]}")
+    for line in refused + found:
+        print(f"FAIL {line}")
+    if found:
+        print("launch deploy-words: the deploy scripts delete nothing, anywhere (architecture-format.md, `deploy`): "
+              "the words delete, remove, destroy, purge, prune and rm are refused in them and in what they source, "
+              "comments included. They need no cleanup: they run in a copy the pack throws away.")
+    ok = not found and not refused
+    print(f"launch deploy-words: {'pass' if ok else 'FAIL'} ({len(files)} file(s))")
+    return 0 if ok else 1
 
 
 # ------------------------------------------------------------------- remote
@@ -535,7 +512,10 @@ def remote(args):
         print("launch remote: give the 40-character commit the deployment must answer")
         return 2
     sha = args[0]
-    url = args[args.index("--url") + 1] if "--url" in args else None
+    if "--url" not in args or args.index("--url") + 1 >= len(args):
+        print("launch remote: give the deployment's address with --url")
+        return 2
+    url = args[args.index("--url") + 1]
     doc, problems = load()
     if doc is None:
         print("\n".join(problems))
@@ -551,12 +531,6 @@ def remote(args):
             print(f"FAIL form: {p}")
         print("launch remote: FAIL at form")
         return 1
-    if url is None:
-        try:
-            url = json.load(open(DEPLOY_JSON)).get("url")
-        except (OSError, ValueError, AttributeError) as e:
-            print(f"launch remote: {DEPLOY_JSON} gives no url: {e}")
-            return 1
     from urllib.parse import urlsplit
     u = urlsplit(str(url or ""))
     local_ok = u.scheme == "http" and u.hostname in ("127.0.0.1", "localhost")
@@ -593,8 +567,8 @@ def main(argv):
         return remote(argv[1:])
     if argv[:1] == ["base"]:
         return base(argv[1:])
-    if argv[:1] == ["deploy-delta"]:
-        return deploy_delta(argv[1:])
+    if argv[:1] == ["deploy-words"]:
+        return deploy_words(argv[1:])
     if argv == ["janitor"]:
         return 1 if projects.janitor() else 0
     print(__doc__)

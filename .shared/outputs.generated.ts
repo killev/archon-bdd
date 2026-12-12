@@ -3,14 +3,6 @@
 
 /** Each workflow's node outputs, as the node's `output_format` declares them. */
 export interface WorkflowOutputs {
-  'archon-implement': {
-    implement: {
-      readonly done: boolean;
-      readonly green: boolean;
-      readonly red_cause: 'introduced' | 'inherited' | 'environment' | 'incomplete' | '';
-      readonly summary: string;
-    };
-  };
   'archon-pr': {
     publish: {
       readonly schemaVersion: 1;
@@ -66,6 +58,10 @@ export interface WorkflowOutputs {
       readonly work: string;
       readonly writer: string;
       readonly reopened: string;
+    };
+    commit_round: {
+      readonly committed: boolean;
+      readonly head: string;
     };
     writer: {
       readonly changed: boolean;
@@ -180,15 +176,6 @@ export interface WorkflowOutputs {
       readonly checked: boolean;
       readonly why: string;
     };
-    provision: {
-      readonly provisioned: boolean;
-      readonly reason: string;
-      readonly detail: string;
-    };
-    deploy_note: {
-      readonly comment: string;
-      readonly created: number;
-    };
     tests: {
       readonly outcome: 'none';
       readonly head: string;
@@ -204,6 +191,20 @@ export interface WorkflowOutputs {
       readonly pr: number;
       readonly url: string;
       readonly commit: string;
+    };
+  };
+  'bdd-implement': {
+    turn: {
+      readonly done: boolean;
+      readonly green: boolean;
+      readonly red_cause: 'introduced' | 'inherited' | 'environment' | 'incomplete' | '';
+      readonly summary: string;
+    };
+    result: {
+      readonly done: boolean;
+      readonly green: boolean;
+      readonly red_cause: 'introduced' | 'inherited' | 'environment' | 'incomplete' | '';
+      readonly summary: string;
     };
   };
   'bdd-interview-architecture': {
@@ -742,7 +743,6 @@ export interface WorkflowOutputs {
     provision: {
       readonly ok: boolean;
       readonly url: string;
-      readonly created: ReadonlyArray<string>;
     };
     begin: {
       readonly attempt: number;
@@ -750,44 +750,17 @@ export interface WorkflowOutputs {
       readonly resumed: boolean;
       readonly max: number;
     };
-    local: {
-      readonly ok: boolean;
-      readonly url: string;
-      readonly attempt: number;
-      readonly reason: string;
-    };
     remote: {
-      readonly verdict: 'pass' | 'repair' | 'stop';
+      readonly verdict: 'pass' | 'stop';
       readonly attempt: number;
       readonly class: string;
       readonly reason: string;
       readonly url: string;
-      readonly files: ReadonlyArray<string>;
       readonly max: number;
-    };
-    repair: {
-      readonly summary: string;
-    };
-    scope: {
-      readonly ok: boolean;
-      readonly paths: ReadonlyArray<string>;
-      readonly reason: string;
-    };
-    review: {
-      readonly approve: boolean;
-      readonly findings: string;
-    };
-    commit: {
-      readonly ok: boolean;
-      readonly head: string;
-      readonly paths: ReadonlyArray<string>;
     };
     cutover: {
       readonly ok: boolean;
       readonly remote: string;
-      readonly local: string;
-      readonly tailscale?: string | null;
-      readonly problems: ReadonlyArray<string>;
     };
     evidence: {
       readonly ok: boolean;
@@ -892,15 +865,6 @@ export interface WorkflowOutputs {
       readonly checked: boolean;
       readonly why: string;
     };
-    provision: {
-      readonly provisioned: boolean;
-      readonly reason: string;
-      readonly detail: string;
-    };
-    deploy_note: {
-      readonly comment: string;
-      readonly created: number;
-    };
     seal: {
       readonly sealed: boolean;
       readonly why: string;
@@ -936,6 +900,9 @@ export interface WorkflowOutputs {
       readonly paths: ReadonlyArray<string>;
       readonly paths_text: string;
     };
+    before_write: {
+      readonly head: string;
+    };
     write: {
       readonly replies: ReadonlyArray<{
         readonly id: string;
@@ -944,9 +911,17 @@ export interface WorkflowOutputs {
       }>;
       readonly summary: string;
     };
+    after_write: {
+      readonly ok: boolean;
+    };
     validate: {
       readonly verdict: 'pass' | 'fail';
       readonly output: string;
+    };
+    commit_round: {
+      readonly head: string;
+      readonly committed: boolean;
+      readonly note: string;
     };
     review: {
       readonly reviewed: boolean;
@@ -975,7 +950,7 @@ export interface WorkflowOutputs {
   };
 }
 
-/** One node's output, for example `NodeOutput<'archon-implement', 'implement'>`. */
+/** One node's output, for example `NodeOutput<'archon-pr', 'publish'>`. */
 export type NodeOutput<
   W extends keyof WorkflowOutputs,
   N extends keyof WorkflowOutputs[W],
@@ -988,11 +963,6 @@ export type NodeOutput<
  * is the schema itself.
  */
 export const OUTPUT_ENUMS = {
-  'archon-implement': {
-    implement: {
-      red_cause: ['introduced', 'inherited', 'environment', 'incomplete', ''],
-    },
-  },
   'archon-pr': {
     publish: {
       schemaVersion: [1],
@@ -1027,6 +997,14 @@ export const OUTPUT_ENUMS = {
     },
     merge: {
       outcome: ['merged'],
+    },
+  },
+  'bdd-implement': {
+    turn: {
+      red_cause: ['introduced', 'inherited', 'environment', 'incomplete', ''],
+    },
+    result: {
+      red_cause: ['introduced', 'inherited', 'environment', 'incomplete', ''],
     },
   },
   'bdd-interview-architecture': {
@@ -1101,7 +1079,7 @@ export const OUTPUT_ENUMS = {
   },
   'bdd-snapshot': {
     remote: {
-      verdict: ['pass', 'repair', 'stop'],
+      verdict: ['pass', 'stop'],
     },
   },
   'bdd-split': {

@@ -21,7 +21,8 @@
 
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { artifactsDir, emit, forge, input, refuse } from 'archon:script';
+import { artifactsDir, emit, input, refuse } from 'archon:script';
+import { forge } from '../../.shared/forge.ts';
 import { type PrRecord, type QualifiedPr } from '../../.shared/identity.ts';
 import { nullableJson } from '../../.shared/inputs.ts';
 import { setPrDraft, viewPr } from '../../.shared/pr.ts';

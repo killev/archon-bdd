@@ -2,6 +2,259 @@
 
 ## Unreleased
 
+- **The architect decides the lint, the foundation writes its files (rc.22).** Replaces rc.21's
+  stop-gap below. The architecture says in words (standard C1) which linter and formatter, which
+  rule sets, that a warning fails and what is excluded, and names the configuration files in
+  `code.yaml`'s `lint.config`, ignore files among them; it writes none of them. The foundation's
+  delivery writes them with the code they check, runs `lint.install` and `lint.command` on the
+  whole skeleton until the command exits 0, and lists in the ignores what the decisions exclude
+  and the files the pack writes (`docs/`, `.alint.yml`, `tests/changes.md`,
+  `tests/mutations.md`), no longer the configuration files themselves. `lint.command` calls the
+  linter and the formatter themselves, not a script the package file defines. The foundation's
+  reviewer holds the files to the decisions: a line that switches off or lowers a rule of a named
+  set, changes a default no decision changes, or excludes what no decision excludes is a finding.
+  The seal freezes them with the lifecycle and deploy scripts (`frozen.py unsealed` now lists
+  `lint.config`; the architecture's commit records them no more), and a feature sprint changes
+  one only through `interview/unseal.yaml`. `architecture.py --interview`, run by the
+  architecture interview, refuses a `lint.config` file written or changed there (anything git shows
+  against HEAD: staged, unstaged or untracked, renames included); `lint.config` may name no path
+  the pack writes (`docs/`, `code.yaml` itself among them, `.alint.yml`, `tests/changes.md`,
+  `tests/mutations.md`), or the architecture's record would leave it out; a foundation's
+  amendment checks the form only (`--form-only`). Products past their foundation keep their
+  record and need no migration. snf-site-5 (rc.20) stopped because the architect wrote
+  `eslint.config.mjs` without being allowed to run the formatter, and the file was frozen before
+  the one who could run it saw it. Not closed here (queued): a feature sprint can still change a
+  sealed file, a lint file among them, outside the architecture interview without `unseal.yaml`,
+  as before rc.22.
+- **The lint configuration is out of its own formatter's reach (rc.21).** Standard C1 and the
+  architecture writer's step 4 list the linter's and the formatter's configuration files in the
+  ignore files too: they are frozen with the architecture, written without running the formatter,
+  and a foundation (snf-site-5 on rc.20) stopped because its frozen `eslint.config.mjs` failed
+  `prettier --check` with no allowed way to fix it.
+- **The product deploys itself (rc.20).** How to commit is the pack's; how to deploy is the
+  product's. `app.yaml`'s `deploy` block names three commands the foundation writes and seals
+  (`provision`, `deploy`, `promote`, each a script under `ops/`), the names of the credential's
+  variables (`credentials`), and what the pack checks (`seed`, `probes`, `files`). `provider`,
+  `project`, `resources`, `secret_names` and `build` leave; an old block is refused with one
+  message (`killev/bdd-v4-*` are retired, no migration). In run `a38efd25` (snf-site-4, rc.19) the
+  pack's own Vercel code met a Blob store, which is no Marketplace integration's store, and stopped
+  at the foundation ship's provision with no step the owner could take.
+
+- **The pack runs the scripts and checks the result (rc.20).** `.shared/deploy/product.py`
+  replaces `vercel.py`: it runs a command in a clean copy of the commit with the variables
+  `deploy.credentials` names set for that process alone, gives it `$BDD_STATE_DIR` (the product's
+  own folder outside the repository, where the scripts record what they created), and decides
+  the class: a missing credential `token` and an exit 2 `provider` stop; any other failure, a
+  deadline passed or no address on the last line is `script`, the writer's to repair with the
+  output's end. The pack keeps its own checks: the revision, the seed, the probes, and a `deploy`
+  that moved the permanent address. Every round's rehearsal runs `provision` and `deploy`, and a
+  foundation's also `promote`; a sealed `provision` or `promote` of the base that fails is a stop.
+  The snapshot's `provision`, `remote` and `cutover` run the same scripts. Everything they print is
+  redacted.
+
+- **Only the product's own resources (rc.20).** The provider's account holds other people's
+  projects: the format and the foundation's task text say a script creates and updates only what
+  its record holds, deletes nothing and exits 2 on a name someone else holds. The reviewer reads
+  the scripts against that; a word gate (`launch.py deploy-words`, in `validate.sh foundation`,
+  and in `all` when the order unseals a deploy script) refuses `delete`, `remove`, `destroy`,
+  `purge`, `prune` and `rm` in them and what they source.
+
+- **The provider code leaves (rc.20).** `vercel.py`, `ship_provision.py`, `deploy-note.ts`,
+  `launch.py deploy-delta`, both ships' `provision` and `deploy_note` steps and
+  `docs/pack/deploy.json` as a written record; `launch.py remote` takes `--url`. An older product's
+  `docs/pack/deploy.json` stays a frozen file nobody reads. A lint rule keeps every provider's
+  name out of the pack but this file and ORIGIN.md. The fakes' stand-in provider serves
+  deployments only and is reached through a fake product's own scripts.
+
+- **context7 for every writer (rc.20).** The eight writer nodes (every node with the git sentence
+  but the two `apply` nodes and the feature interview's `source_fix`, which apply a settled
+  result) declare `mcp: { path: /etc/bdd/mcp/context7.json, optional: true }`
+  and say, by role, when to look up the documentation: the requirements writers what the platform
+  already provides or cannot do, the architecture writer versions and resource kinds, the code
+  and test writers how a call or flag behaves at the pinned version. Each ends with what to do
+  without the tools: go on and say what was assumed. `bdd-implement`'s `implement` becomes a
+  `loop_group` with one body node, `turn`, since Archon loads no MCP servers on a `loop:` node,
+  and a `result` node collects its output for `returns`. A lint rule holds the sentences, the
+  roles and the declarations. The workshop image installs the server; removing the config file
+  turns it off.
+
+- **The tests are committed after every round (rc.19).** `bdd-tests` gains `commit_round` in place
+  of `snapshot_round`: after the gates it commits `tests/` as "tests: round <n>" and pushes, or
+  only pushes when nothing changed, so a resumed round adds no second commit. The review reads
+  `git diff` between the rounds' commits. `commit_tests` commits nothing; it checks the last
+  round was done. In S18-1 the test writer removed the placeholder's test with `git rm`, and only
+  because the owner answered, the amendment's commit met that staged deletion and stopped the
+  run; now every round leaves a clean checkout, with or without an answer.
+
+- **The test writer's contract (rc.19).** `contract.py` runs before and after the writer:
+  before, nothing outside `tests/` differs from HEAD; after, still nothing outside `tests/`, and
+  the writer changed `tests/` or answered every open finding (or the round follows an answer).
+  Every writer's prompt says it does not stage, commit, stash or push and deletes with `rm`;
+  reading git is fine.
+
+- **The code writer no longer commits (rc.19).** `bdd-deliver`'s `commit_round` replaces
+  `published`: after the writer, the pack stages everything but `.archon/` and commits and
+  pushes it. `archon-implement` is renamed `bdd-implement`, and its command text says the pack
+  commits; merges are started with `--no-commit` and left for the pack.
+
+- **The architecture names what a test setup writes (rc.19).** `tests.yaml` gains a `state`
+  block: every table and column a test's setup writes, fixed before the tests are written.
+  `architecture.py` checks its form. In S18-1 the architecture named the history table but not
+  its columns, and the test writer guessed them from the schema and the page for three rounds.
+
+- **A resumed tests round no longer applies the answer twice (rc.19).** The amendment's commit
+  wrote `bdd-amendment:` where the record looks for `bdd-tests-amendment:`.
+
+
+- **The pack's own records live under `docs/pack/` (rc.18, A).** `frozen.json`, `foundation.json`
+  and `deploy.json` are written only by the pack's scripts; they moved from `docs/` to
+  `docs/pack/`. The history rule (`tests.py kind()`) no longer counts `docs/pack/` as
+  requirements, except the files the frozen set names, so the ship's own `seal` commit after the
+  code passes: in S17-2 the first feature sprint that unsealed `ops/` scripts stopped at the merge
+  on exactly that. `frozen.py check` still fails a hand edit of the record. `sprint.py` refuses a
+  product whose records are at the old paths instead of filing a second foundation. Every gate,
+  deploy script, workflow and text names the new paths.
+  To continue an rc.17 product: `git mv` its `docs/frozen.json`, `docs/foundation.json` and
+  `docs/deploy.json` into `docs/pack/`, run `frozen.py record`, commit and push.
+
+- **An answer during delivery that changes no text passes the history (rc.18, B).** `amend.py`
+  wrote an amendment commit with no `requirements:` line in `tests/changes.md`, so every later
+  history check failed.
+
+- **A transient forge failure is tried again (rc.18, C).** One wrapper, `.shared/forge.ts`, that
+  every pack script but the ticket and label helpers imports: up to three attempts, after 30 s and 60 s, for `unavailable`,
+  `timeout` or a status of 500 and above, never a 4xx. Reads and marker-keyed writes are
+  repeated; `pr.create` and a thread reply are read back first after an unknown outcome;
+  `pr.merge` is never repeated. A lint rule keeps new call sites inside the wrapper. In S17-2 a
+  504 on the review report's `comment.upsert` failed the run though the comment had been written.
+
+- **The sprint reviewer no longer tries a browser without JavaScript (rc.18, D).** Its first
+  principle named it among the things to try; with JavaScript on as the norm, it cost two rounds
+  in S17-2 for a requirement the owner never set.
+
+- **`bdd-mutate` is an entry point (rc.18, E).** It can be run by hand on a product, as the
+  mutation replays need; `bdd-deliver` still includes it in a coding sprint.
+
+
+- **The tests lens may ask how a test sets up its state (rc.17, Q).** In T12c the tests lens of
+  the architecture interview was told never to ask about state between examples, while T1 needs
+  a way named; it asked anyway and proposed the app's own presses, which cannot empty data that
+  is only ever added to. The lens now says every test setting up its own state is the standard,
+  and that the way is asked once, when the sprint adds data a test can change and `tests.yaml`
+  names none; its default keeps every clause of T1 for every state a `given` can name. No
+  mechanism is named.
+
+- **The snapshot only deploys; no kept copy, no deploy repair (rc.17, K and L4).** The local
+  kept copy is removed: `live.py` is deleted, the reservation moved into `snapshot.py`, the
+  snapshot's `local` step, its state keys and Tailscale mentions are gone; running the merged
+  product locally is the operator's job. The snapshot's attempts loop and its repairer
+  (`repair`, `scope`, `review`, `commit`) are removed: the files it deploys passed the same
+  deploy in the delivery's last round, so a failure there is the provider's or does not repeat.
+  It is now target → reserve → provision → begin → remote → cutover → evidence → publish →
+  report; a failed deploy stops the run, and a resume opens the next attempt (a new deployment,
+  at most three in a run); `begin` runs again on every resume. A deploy file a feature sprint
+  must change is one question to a person. The snapshot fake is rewritten once for both.
+
+- **A late failure is a round's failure (rc.17, L1 to L3).** Every delivery round with a deploy
+  target rehearses on the test environment after its gates pass, a feature sprint's as a
+  foundation's (`deliver_check.py` → `author_check.py --mode`), so a build, deploy or check that
+  fails in the code goes back to the writer in the next round instead of stopping the run.
+  Only what a change of code can mend goes to the writer: 400 and 422 are `script`, any other
+  4xx `config`; a deployment that ends CANCELED, or stays queued past the limit, is `provider`;
+  one still building at the limit stays `build`. The writer gets the whole error: the build log
+  up to 10000 characters with its `errorCode`, the rehearsal's reason up to 12000 into
+  `validation.txt`. A canceled deployment is not reused when the same files are deployed again.
+
+- **The foundation has a placeholder page and its one test (rc.17, F).** The foundation makes a
+  page of its own at the home address that says "Coming soon", one UI test on it, and the whole
+  tests folder (runner, configuration, dependencies), so the product holds tests from the
+  foundation on. `foundation_history.py` allows `tests/`; `tests.py static --foundation` requires
+  at least one test and accepts one without an example; `validate.sh foundation` runs it and
+  `final`. The first feature is the page at `/`; the first feature sprint's tests remove the
+  placeholder's test and its code replaces the page; `launch.py local --no-placeholder`, in a
+  feature sprint's full validation, fails while `/` still says "Coming soon". The foundation's
+  writer and reviewer are given the tests format. Texts: `foundation.md`, `tests-format.md` ("The
+  foundation's test"), D5, the foundation principles, `engineering.md`, `coding.md`, the split's
+  principle 2, `bdd-tests`.
+
+- **The runner's output stays out of the checkout (rc.17, P).** The gates' runs of the tests
+  (`tests.py`, `serve.py test`) pass `--output` into a folder of their own, so a formatter never
+  meets `tests/test-results/`. The tests format asks for the repository's root `.gitignore` for a
+  run by hand; an ignore file inside `tests/` is not read by every tool.
+
+- **The launch check builds from the files a commit would hold (rc.17, G).** Stage 4 passed every
+  gate and then could not be built from a clean commit, because the build read `tests/` and its
+  modules existed only in the working checkout. `projects.export_tree` copies the tree a commit
+  made now would hold (tracked and new files, nothing ignored) through a temporary index, and
+  copies A and B are built there. A failed build keeps its last 8000 characters, not 600.
+
+- **A mutant whose test fails is killed (rc.17, M).** Each mutant runs with `--max-failures=1`,
+  and Playwright then reports that it stopped early among the run's own errors; the mutation step
+  read that as a broken run, so in stage 4 22 of 25 caught mutants were "not judged". The notice
+  is dropped when a test failed; a first failure on the harness still runs again without the
+  flag.
+
+- **The texts say what the tests are given (rc.16).** Fable's check of rc.15
+  (`rc15-prompt-check.md` section 5, F1 to F3); texts only, no gate change. F1:
+  `tests-format.md` Layout says that, run against the work's own copy, `tests/run.sh` and its
+  tests are also given that copy's own values (`NAME`, `COMPOSE_PROJECT_NAME`, `COMPOSE_FILE`,
+  `BDD_COMPOSE_OVERRIDE`; an older product `PORT`, `NAME`, `COMPOSE_PROJECT_NAME`) and the same
+  Docker endpoint, and that a listing (`--list`) and a run against the reference get `BASE_URL`
+  alone; `architecture-format.md` points to it ("`tests/run.sh` is given the copy's values for
+  that"). F2: T1 adds that the way a test sets its state up works on the foundation the sprint
+  starts from (the tests are written before the code and fail first on a check, never in their
+  setup). F3: "That is the gates' own: no test relies on it" becomes "That run is the gates' own:
+  no test relies on its having happened", so it cannot be read as forbidding a test the command.
+
+- **The tests are given the copy under test (rc.15).** Every UI test must set up the data it
+  needs itself, so that it passes alone and in any order; test order is never a rule. The pack
+  builds no way to do it; it only stops preventing it: the gates started `tests/run.sh` with
+  `BASE_URL` alone, so a test could not reach the copy it runs against. Now `tests/run.sh` also
+  gets the copy's own values, as its commands in `app.yaml` get them (`serve.App.test_values`:
+  `NAME`, `COMPOSE_PROJECT_NAME`, `COMPOSE_FILE`, `BDD_COMPOSE_OVERRIDE` for a Compose project;
+  `PORT`, `NAME`, `COMPOSE_PROJECT_NAME` otherwise; never the mutation step's switch), wherever
+  the gates run the tests against a copy: `test.sh` (`serve.py test`), `tests.py red` and
+  `final` (behind the proxy too), and every run of `mutate.py` (`run_tests`, `baseline`, through
+  the proxy). A listing, the reference and a blank page get none. The gates keep their own
+  `reset` before each run. `tests-format.md`: what the runner writes (`tests/test-results/`, a
+  report folder) is listed in `.gitignore` by the commit that adds `tests/run.sh`. Fakes:
+  `lifecycle` checks the runner sees no copy without an app, the copy's values with one, and
+  never the caller's switch; `coding`'s runner sets up its data through the app's reset before
+  each test (two resets per run, on the gates' project) and a test whose own setup fails fails
+  on its own code; `mutate-docker`'s runner does it with real Docker through the proxy, its
+  `ops/reset.sh` a real `docker compose … exec -T web true`, verdicts unchanged.
+  The texts (Fable's wording, `test-state-wording.md`; none names a mechanism):
+  `tests-format.md` "Each test" gains "It sets up the state it starts from" (before it acts,
+  the test puts the data into its example's `given`; set up before, never tidied after; tests on
+  data all share run with no other beside them), and a new section "Signs that a test depends on
+  another" (eight signs), read by the writer and both reviewers. T1 is rewritten (each test sets
+  up its `given` and relies on nothing else; the decision names how, a way that reaches all data,
+  is fast, restarts no service and is not on the deployment); T5 counts what each test does to
+  set up its state; T6's `write` loses "run alone". `architecture-format.md`: the gates' own
+  `reset` is theirs, no test relies on it; `reset`'s comment says "back to the seeded state".
+  `bdd-tests`: the reviewer's question 4 (can a test depend on another, on their order or on what
+  a run left behind), its decline rule and "Not a finding"; the writer's prompt no longer says
+  the data is reset for it. `principles/sprint.md` principle 4: the sprint reviewer looks for the
+  same signs and may show one by running a test alone, twice, or after the one it leans on.
+
+- **No Tailscale (rc.14).** The pack runs only in the bdd Archon container, which has no
+  `tailscale`, and what people look at is the product's test address on Vercel; stage 4's base
+  check failed at "A: through this machine's Tailscale address: tailscale is not installed". The
+  pack no longer maps or checks anything through Tailscale; a kept copy answers on `127.0.0.1`
+  only, and opening one from another device is the operator's job, by hand, outside the pack.
+  Gone: `settings.yaml`'s `launch.tailscale` and `deploy.tailscale`; the launch check's Tailscale
+  step and `--no-tailscale` (`launch.py local`, `launch.py base`); `projects.Tailscale`, the
+  `tailscale` field of a gate's record and the janitor's ending of its session; the kept copy's
+  mapping (`live.py`'s `switch_tailscale`, `tailscale.log`), the `tailscale` field of the
+  product's `state.json`, of the cutover's output (`bdd-snapshot.yaml`) and of the evidence; the
+  snapshot comment names the kept copy by its `127.0.0.1` address. A `state.json` written before
+  keeps its old `tailscale` record unread; a session it names that still runs is the operator's
+  to end. Docs: D3 (`architecture-standards.md`), `architecture-format.md`, `safety.md`,
+  `README.md`. Fakes: `fakes/lib/tailscale-shim.py` deleted; `launch` loses its foreign-mapping
+  case (17) and checks that no step goes through Tailscale, as `coding`'s base check does;
+  `snapshot` checks that the state and the evidence hold nothing of Tailscale; `launch-docker`
+  always runs without it. Still 19 fakes.
+
 - **An answer may be `Qn: none` (rc.12).** T12 turned every interview default into a frozen
   rule or decision and a review id (42 rules, 40 review ids for a two-page counter). The feature
   and architecture interviews now offer `Qn: none` in their asks. In a feature, an answer that

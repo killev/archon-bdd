@@ -26,7 +26,7 @@ const TASKS = join(HERE, '..', '..', '.shared', 'tasks');
 const TEXTS = join(HERE, '..', 'texts');
 /** The pack's documents each task text names as fixed (as review-pin gives the reviewer). */
 const FIXED_DOCS: Record<string, readonly string[]> = {
-  foundation: ['architecture-format.md'],
+  foundation: ['architecture-format.md', 'tests-format.md'],
   coding: ['requirements-format.md', 'architecture-format.md', 'tests-format.md'],
 };
 

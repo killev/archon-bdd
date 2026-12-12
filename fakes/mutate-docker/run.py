@@ -12,7 +12,9 @@ Runs in the bdd Archon container, on its own Docker daemon. The product runs nod
   - an image not built from this tree is never judged (a build that skips: the start fails);
   - the switch's mounts, as Docker has them: two Node services (web and api, each process 1 in
     its container) report apart; the control folder cannot be written from a container, the
-    out folder can.
+    out folder can;
+  - a test that fails stops the runner (--max-failures=1), which says so in the report's errors:
+    still killed; a first failure on the harness is run again without the flag.
 It touches only Docker projects it creates (bdd-gate-*, recorded in $FAKE_ROOT) and one image of
 its own name; it checks afterwards that nothing of its own is left.
 """
@@ -142,23 +144,37 @@ http.createServer((req, res) => {
 }).listen(8000, '0.0.0.0');
 """
 
-REPORT_PY = r'''import json, os, sys, urllib.request
+REPORT_PY = r'''import json, os, subprocess, sys, urllib.request
 base, out = os.environ["BASE_URL"], os.environ["PLAYWRIGHT_JSON_OUTPUT_FILE"]
+here = os.path.dirname(os.path.abspath(__file__))
 title = "the home page greets the world @R1.a"
 res = []
 status = "expected"
+def own_reset():
+    """The test's own arrange step, on the copy under test (the gates give its NAME,
+    COMPOSE_FILE and BDD_COMPOSE_OVERRIDE, through the proxy too), real Docker. In this fake the
+    copy is always given: a run without NAME is an error, so a gate that forgot it shows."""
+    if "NAME" not in os.environ:
+        return "Error: the copy under test was not given (no NAME)"
+    p = subprocess.run(["bash", "-euo", "pipefail", "ops/reset.sh"], cwd=os.path.dirname(here),
+                       capture_output=True, text=True)
+    return None if p.returncode == 0 else f"Error: Command failed: bash ops/reset.sh\n{p.stderr[-200:]}"
 if "--list" not in sys.argv:
+    err = own_reset()
     try:
         body = urllib.request.urlopen(base + "/", timeout=10).read().decode()
-        err = None if "hello world" in body else (
-            "Error: expect(received).toContain(expected)\nExpected substring: \"hello world\"\nReceived string: " + json.dumps(body[:80]))
+        err = err or (None if "hello world" in body else (
+            "Error: expect(received).toContain(expected)\nExpected substring: \"hello world\"\nReceived string: " + json.dumps(body[:80])))
     except OSError as e:
-        err = f"Error: page.goto: net::ERR_CONNECTION_REFUSED ({e})"
+        err = err or f"Error: page.goto: net::ERR_CONNECTION_REFUSED ({e})"
     status = "unexpected" if err else "expected"
     res = [{"duration": 20, "errors": [{"message": err}] if err else []}]
+# As Playwright does: a run stopped by --max-failures says so in the report's top-level errors.
+stopped = [{"message": "\x1b[31mTesting stopped early after 1 maximum allowed failures.\x1b[39m"}] \
+    if status == "unexpected" and "--max-failures=1" in sys.argv else []
 json.dump({"suites": [{"title": "home.spec.js", "file": "home.spec.js", "suites": [],
                        "specs": [{"title": title, "file": "home.spec.js", "line": 1, "tags": [],
-                                  "tests": [{"status": status, "results": res}]}]}], "errors": []}, open(out, "w"))
+                                  "tests": [{"status": status, "results": res}]}]}], "errors": stopped}, open(out, "w"))
 sys.exit(1 if status == "unexpected" else 0)
 '''
 
@@ -224,6 +240,38 @@ export async function disableTypeChecks(f) { return f; }
 
 COMPOSE_CALL = 'docker compose -p "$NAME" -f compose.yaml -f "$BDD_COMPOSE_OVERRIDE"'
 
+# The first run (stopped at its first failure) fails on the harness, with the runner's stop notice;
+# the second run, without the flag, fails on a check: killed, decided by the second run.
+HARNESS_FIRST = r'''import sys
+sys.path.insert(0, sys.argv[1])
+import mutate, tests as T
+NOTICE = {"message": "\x1b[31mTesting stopped early after 1 maximum allowed failures.\x1b[39m"}
+def rep(err, stopped):
+    test = {"status": "unexpected", "results": [{"duration": 5, "errors": [{"message": err}]}]}
+    return {"_exit": 1, "errors": [NOTICE] if stopped else [],
+            "suites": [{"title": "t.spec.js", "file": "t.spec.js", "suites": [],
+                        "specs": [{"title": "the home page greets the world @R1.a", "file": "t.spec.js",
+                                   "line": 1, "tags": [], "tests": [test]}]}]}
+calls = []
+def fake(args, cwd=None, base_url=None, app=None):
+    first = "--max-failures=1" in args
+    calls.append(first)
+    if first:
+        return rep("Error: page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:1/", True), 1.0
+    return rep('Error: expect(received).toContain(expected)\nExpected substring: "hello world"', False), 1.0
+T.playwright = fake
+verdict, why, _ = mutate.run_tests("http://127.0.0.1:1", ["R1.a"])
+print("VERDICT", verdict, "CALLS", calls, "|", why[:120])
+# A worker's crash that quotes the notice is the runner's own error: never a kill.
+def crash(args, cwd=None, base_url=None, app=None):
+    r = rep('Error: expect(received).toContain(expected)\nExpected substring: "hello world"', False)
+    r["errors"] = [{"message": "Error: worker process exited unexpectedly after: Testing stopped early after 1 maximum allowed failures."}]
+    return r, 1.0
+T.playwright = crash
+verdict, why, _ = mutate.run_tests("http://127.0.0.1:1", ["R1.a"])
+print("CRASH", verdict)
+'''
+
 SWITCH_MOUNTS = r'''
 import os, shutil, sys, time
 sys.path.insert(0, sys.argv[1])
@@ -273,7 +321,8 @@ def make_product(d):
     write(os.path.join(d, "ops/build.sh"), f"#!/usr/bin/env bash\n{COMPOSE_CALL} build --quiet\n")
     write(os.path.join(d, "ops/start.sh"), f"#!/usr/bin/env bash\n{COMPOSE_CALL} up -d --no-build\n")
     write(os.path.join(d, "ops/stop.sh"), f"#!/usr/bin/env bash\n{COMPOSE_CALL} down -v --timeout 5\n")
-    write(os.path.join(d, "ops/reset.sh"), '#!/usr/bin/env bash\necho "nothing to reset"\n')
+    write(os.path.join(d, "ops/reset.sh"), '#!/usr/bin/env bash\n'
+          'docker compose -p "$NAME" -f "$COMPOSE_FILE" -f "$BDD_COMPOSE_OVERRIDE" exec -T web true\n')
     write(os.path.join(d, "docs/requirements/home.yaml"), "rules:\n  - id: R1\n    examples:\n      - id: R1.a\n")
     write(os.path.join(d, "tests/run.sh"), '#!/usr/bin/env bash\npython3 "$(dirname "${BASH_SOURCE[0]}")/report.py" "$@"\n')
     write(os.path.join(d, "tests/report.py"), REPORT_PY)
@@ -431,6 +480,15 @@ def main():
             got = dk.inspect("image", [tag])
             if got and dk.labels(got[0]).get("bdd.fake.stale") == token:
                 dk("image", "rm", "--no-prune", got[0]["Id"])  # this run's own image: its id, read back with its label
+
+        # 6. A first failure on the harness, with the runner's stop notice: not a kill and not
+        #    "not judged"; the second run, without the flag, decides (here: killed on a check).
+        rc, out = python(["-c", HARNESS_FIRST, G], d)
+        if rc == 0 and "VERDICT killed CALLS [True, False]" in out and "CRASH not judged" in out:
+            ok("a first failure on the harness, the runner's stop notice beside it: run again without the "
+               "flag, killed on a check by the second run; a worker's crash quoting the notice is not judged")
+        else:
+            fail(f"harness first: exit {rc}: {out}")
 
         # Afterwards: nothing of ours left.
         left = ours(dk)

@@ -3,39 +3,32 @@
 
 A gate never finds its Docker objects by a name pattern. Before anything starts it allocates a
 project name no one else uses (`bdd-gate-<hex>`, `bdd-launch-<hex>-a`) and writes a record of it
-(the project, the kind, the process that owns it with that process's start time, the Tailscale
-mapping it adds) in its own folder (~/.cache/bdd-pack/projects). Its containers, networks,
-volumes and the images Compose built for it all carry the label
-`com.docker.compose.project=<project>`; it removes exactly the objects whose label has exactly
-that value, read back object by object before each removal. No `prune`, no pattern, no other
-project. A record is released only once nothing of its project is left.
+(the project, the kind, the process that owns it with that process's start time) in its own
+folder (~/.cache/bdd-pack/projects). Its containers, networks, volumes and the images Compose
+built for it all carry the label `com.docker.compose.project=<project>`; it removes exactly the
+objects whose label has exactly that value, read back object by object before each removal. No
+`prune`, no pattern, no other project. A record is released only once nothing of its project is
+left.
 
 The janitor reconciles only these records: one whose owner is gone (no such process, or a
 process of that number that started at another time: the number was reused) has its objects
-removed by that label and its Tailscale mapping removed when it still points where the record
-says; one whose owner lives is left alone. A copy kept running between sprints (`bdd-live-*`)
-is never recorded here and never touched.
+removed by that label; one whose owner lives is left alone. A project no record names (an
+operator's own copy of a product, say) is never touched.
 
-The Tailscale mapping (`tailscale serve`, one configuration per machine for every run) is a
-foreground serve session the check starts on a port no mapping uses and ends: Tailscale drops a
-foreground session's mapping when its process ends, however it ends, and touches nothing else.
-The session's process is recorded, so a janitor can end it. Never a reset of the serve
-configuration, never `off`.
-
-As a module: Docker, Tailscale, Stack, allocate, release, records, janitor, process_start, StackError.
+As a module: Docker, Stack, export_tree, allocate, release, records, janitor, process_start, StackError.
 Usage: projects.py janitor     reconcile the records of owners that are gone
        projects.py status      list the records
 """
 import http.client
+import io
 import json
 import os
-import random
 import re
 import secrets
-import shutil
 import socket
 import subprocess
 import sys
+import tarfile
 import time
 
 sys.dont_write_bytecode = True
@@ -54,15 +47,11 @@ CONFIG_LABEL = "com.docker.compose.project.config_files"
 OVERRIDE_LABEL = "bdd.gate.override"
 MUTATION_DIR = "/bdd-gate"
 _PROJECT = re.compile(r"^bdd-(gate|launch)-[0-9a-f]{10}(-[ab])?$")
-# A kept copy (.shared/deploy/live.py): bdd-live-<product slug>-<product digest>-<commit>. Recorded in
-# that product's live state, never here: the janitor never sees one.
-LIVE = re.compile(r"^bdd-live-[a-z0-9]+(-[a-z0-9]+)*-[0-9a-f]{6}-[0-9a-f]{8}$")
 
 
 def removable(project):
-    """A project name whose objects the pack may remove by its exact label: one the gates allocate,
-    or a kept copy's."""
-    return bool(_PROJECT.match(project or "") or LIVE.match(project or ""))
+    """A project name whose objects the pack may remove by its exact label: one the gates allocate."""
+    return bool(_PROJECT.match(project or ""))
 _ANON = re.compile(r"^[0-9a-f]{64}$")  # an anonymous volume's name
 KINDS = ("gate", "launch")
 
@@ -118,7 +107,7 @@ def allocate(kind, suffix="", daemon="", owner=None):
     name = f"bdd-{kind}-{secrets.token_hex(5)}{suffix}"
     rec = {"project": name, "kind": kind, "pid": pid, "pid_start": me, "daemon": daemon,
            "run": os.environ.get("WORKFLOW_ID") or os.environ.get("ARCHON_RUN_ID") or "",
-           "created": time.time(), "tailscale": None, "workers": {}}
+           "created": time.time(), "workers": {}}
     fd = os.open(_path(name), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "w") as f:
         json.dump(rec, f)
@@ -352,150 +341,9 @@ class Docker:
         return problems
 
 
-# ------------------------------------------------------------------- Tailscale
-
-class Tailscale:
-    """One `tailscale serve` mapping, held by a foreground serve session the check starts and
-    ends: Tailscale removes a foreground session's mapping when its process ends, however it
-    ends, and touches no other mapping. No `off`, no reset."""
-
-    def __init__(self):
-        self.exe = shutil.which("tailscale")
-
-    def _run(self, *args, check=True):
-        if not self.exe:
-            raise StackError("tailscale is not installed")
-        try:
-            p = subprocess.run([self.exe, *args], capture_output=True, text=True, timeout=60,
-                               stdin=subprocess.DEVNULL)
-        except (OSError, subprocess.TimeoutExpired) as e:
-            raise StackError(f"tailscale {' '.join(args[:2])}: {e}")
-        if check and p.returncode:
-            raise StackError(f"tailscale {' '.join(args)} failed (exit {p.returncode}): {(p.stderr or p.stdout).strip()[-300:]}")
-        return p
-
-    def me(self):
-        """This machine's Tailscale address and name."""
-        p = self._run("status", "--json")
-        try:
-            st = json.loads(p.stdout)
-        except ValueError:
-            raise StackError("tailscale status --json: not JSON")
-        if st.get("BackendState") != "Running":
-            raise StackError(f"tailscale is not running here ({st.get('BackendState')})")
-        me = st.get("Self") or {}
-        ips = [ip for ip in me.get("TailscaleIPs") or [] if ":" not in ip]
-        name = (me.get("DNSName") or "").rstrip(".")
-        if not ips or not name:
-            raise StackError("tailscale status gives no address or name for this machine")
-        return ips[0], name
-
-    def config(self):
-        p = self._run("serve", "status", "--json")
-        text = p.stdout.strip()
-        if not text or not text.startswith("{"):
-            return {}
-        try:
-            return json.loads(text)
-        except ValueError:
-            raise StackError("tailscale serve status --json: not JSON")
-
-    @staticmethod
-    def _configs(cfg):
-        """The background configuration and every foreground session's."""
-        yield cfg
-        for sess in (cfg.get("Foreground") or {}).values():
-            if isinstance(sess, dict):
-                yield sess
-
-    def mappings(self, port, cfg=None):
-        """Every proxy target on `port`, background or foreground; [] when the port is free."""
-        cfg = self.config() if cfg is None else cfg
-        out = []
-        for c in self._configs(cfg):
-            if str(port) in (c.get("TCP") or {}):
-                found = False
-                for host, web in (c.get("Web") or {}).items():
-                    if host.rsplit(":", 1)[-1] == str(port):
-                        for h in ((web or {}).get("Handlers") or {}).values():
-                            out.append((h or {}).get("Proxy") or "?")
-                            found = True
-                if not found:
-                    out.append("?")
-        return out
-
-    def free_port(self):
-        cfg = self.config()
-        used = set()
-        for c in self._configs(cfg):
-            used |= set((c.get("TCP") or {}).keys())
-        for _ in range(200):
-            port = random.randint(40000, 49999)
-            if str(port) in used:
-                continue
-            with socket.socket() as s:
-                try:
-                    s.bind(("127.0.0.1", port))
-                except OSError:
-                    continue
-            return port
-        raise StackError("no free port for a tailscale serve mapping")
-
-    def start(self, port, target, seconds=20, log=None):
-        """A foreground serve session mapping `port` to `target`; returns its process once the
-        mapping shows, alone on its port. The caller ends it with end(). With `log` (a file path)
-        the session is detached: its own session, its output to that file, so it outlives the
-        caller (a kept copy's mapping, live.py), until its recorded process is ended."""
-        if self.mappings(port):
-            raise StackError(f"tailscale serve already maps port {port}; it is not this run's")
-        if not self.exe:
-            raise StackError("tailscale is not installed")
-        if log is None:
-            proc = subprocess.Popen([self.exe, "serve", f"--http={port}", target], stdin=subprocess.DEVNULL,
-                                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-        else:
-            fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
-            try:
-                proc = subprocess.Popen([self.exe, "serve", f"--http={port}", target], stdin=subprocess.DEVNULL,
-                                        stdout=fd, stderr=fd, start_new_session=True)
-            finally:
-                os.close(fd)
-        end = time.monotonic() + seconds
-        while time.monotonic() < end:
-            if proc.poll() is not None:
-                err = proc.stderr.read().decode("utf-8", "replace") if proc.stderr else f"(its output: {log})"
-                raise StackError(f"tailscale serve ended at once (exit {proc.returncode}): {err.strip()[-300:]}")
-            got = self.mappings(port)
-            if got:
-                if got != [target]:
-                    self.end(proc)
-                    raise StackError(f"tailscale serve on port {port} proxies to {got}, not only {target}")
-                return proc
-            time.sleep(0.3)
-        self.end(proc)
-        raise StackError(f"the tailscale serve session on port {port} did not show within {seconds} s")
-
-    def end(self, proc, port=None):
-        """End the session (its mapping goes with it). Returns a problem or None."""
-        if proc.poll() is None:
-            proc.terminate()
-            try:
-                proc.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait(timeout=10)
-        if port is not None:
-            end = time.monotonic() + 10
-            while self.mappings(port) and time.monotonic() < end:
-                time.sleep(0.3)
-            if self.mappings(port):
-                return f"the tailscale mapping on port {port} is still there after its session ended"
-        return None
-
-
 # ------------------------------------------------------------------- HTTP
 
-def get(url, timeout=5, host=None):
+def get(url, timeout=5):
     """(status, body text) of a GET, or (None, why)."""
     from urllib.parse import urlsplit
     u = urlsplit(url)
@@ -505,8 +353,7 @@ def get(url, timeout=5, host=None):
             c = http.client.HTTPSConnection(u.hostname, u.port or 443, timeout=timeout, context=ssl.create_default_context())
         else:
             c = http.client.HTTPConnection(u.hostname, u.port or 80, timeout=timeout)
-        c.request("GET", (u.path or "/") + (f"?{u.query}" if u.query else ""),
-                  headers={"Host": host} if host else {})
+        c.request("GET", (u.path or "/") + (f"?{u.query}" if u.query else ""))
         r = c.getresponse()
         body = r.read(1 << 20).decode("utf-8", "replace")
         c.close()
@@ -515,9 +362,9 @@ def get(url, timeout=5, host=None):
         return None, str(e)
 
 
-def probe_problem(base, probe, host=None):
+def probe_problem(base, probe):
     """Why the probe {path, status, contains} fails at `base`, or None."""
-    status, body = get(base + probe["path"], host=host)
+    status, body = get(base + probe["path"])
     if status is None:
         return f"{probe['path']}: no answer ({body})"
     if status != probe.get("status", 200):
@@ -584,6 +431,41 @@ def _env_value(svc, key):
         if isinstance(item, str) and item.startswith(key + "="):
             return item.split("=", 1)[1]
     return ""
+
+
+def export_tree(root, dest):
+    """The files of `root` as a commit made now would hold them, unpacked into `dest` (empty):
+    tracked files as they are on disk, new files that are not ignored, nothing ignored (installed
+    modules, a runner's output). A temporary index of its own, so HEAD and the checkout's index do
+    not move; unpacked with tarfile's `data` filter (nothing outside `dest`, no link out of it, no
+    device). Returns the tree's id."""
+    tmp = safe.make("export-index")
+    # The caller's own environment (its HOME too: the user's ignore file decides what a commit holds
+    # as much as the repository's), with an index of the export's own.
+    env = {**os.environ, "LANG": "C", "GIT_INDEX_FILE": os.path.join(tmp, "index")}
+    # tar.umask=022: files 644 or 755, folders 755, whatever the checkout's config says, so an
+    # image built from them can read them as any user.
+    git = ["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "tar.umask=022", "-C", root]
+    try:
+        for args in (["read-tree", "HEAD"], ["add", "-A", "--", "."]):
+            p = subprocess.run(git + args, capture_output=True, text=True, timeout=600, env=env)
+            if p.returncode:
+                raise StackError(f"git {args[0]}: {p.stderr.strip()[-300:]}")
+        p = subprocess.run(git + ["write-tree"], capture_output=True, text=True, timeout=600, env=env)
+        tree = p.stdout.strip()
+        if p.returncode or not re.match(r"^[0-9a-f]{40}$", tree):
+            raise StackError(f"git write-tree: {p.stderr.strip()[-300:]}")
+        p = subprocess.run(git + ["archive", "--format=tar", tree], capture_output=True, timeout=600, env=env)
+        if p.returncode:
+            raise StackError(f"git archive: {p.stderr.decode('utf-8', 'replace').strip()[-300:]}")
+    finally:
+        safe.discard_quietly(tmp)
+    try:
+        with tarfile.open(fileobj=io.BytesIO(p.stdout), mode="r:") as t:
+            t.extractall(dest, filter="data")
+    except tarfile.FilterError as e:
+        raise StackError(f"the tree cannot be unpacked apart: {e}")
+    return tree
 
 
 class Stack:
@@ -777,7 +659,9 @@ class Stack:
     def must(self, key, timeout=600):
         code, stdout, out = self.run(key, timeout)
         if code:
-            raise StackError(f"the app's {key} failed (exit {code}): {out.strip()[-600:]}")
+            # a build's own summary comes last, after thousands of lines: the writer needs the cause
+            keep = 8000 if key == "build" else 600
+            raise StackError(f"the app's {key} failed (exit {code}): {out.strip()[-keep:]}")
         return stdout
 
     def start(self, timeout=600):
@@ -908,10 +792,9 @@ class Stack:
             self._override_dir = None
 
 
-def janitor(docker=None, tailscale=None, out=print):
+def janitor(docker=None, out=print):
     """Reconcile the records whose owner is gone. Returns the problems left. A record stays until
-    its lifecycle commands have ended, its Tailscale session has ended and nothing of its project
-    is left on the daemon it names."""
+    its lifecycle commands have ended and nothing of its project is left on the daemon it names."""
     own = docker is None
     docker = docker or Docker()
     problems = []
@@ -919,7 +802,7 @@ def janitor(docker=None, tailscale=None, out=print):
         here = docker.daemon()
         for rec in records():
             project = rec["project"]
-            if project.startswith("bdd-live-") or rec.get("kind") not in KINDS:
+            if rec.get("kind") not in KINDS:
                 continue  # never ours to touch
             if owner_alive(rec):
                 out(f"janitor: {project} belongs to a running process ({rec.get('pid')}): left alone")
@@ -932,9 +815,6 @@ def janitor(docker=None, tailscale=None, out=print):
             for pid, start in (rec.get("workers") or {}).items():
                 if not stop_worker(int(pid), start):
                     left.append(f"its lifecycle command {pid} still runs")
-            ts = rec.get("tailscale")
-            if isinstance(ts, dict) and ts.get("pid") and not stop_worker(int(ts["pid"]), ts.get("start")):
-                left.append(f"its tailscale serve session {ts['pid']} still runs")
             if not left:
                 left += docker.purge(project)
                 try:
@@ -961,7 +841,7 @@ def main(argv):
     if argv == ["status"]:
         for rec in records():
             print(f"{rec['project']} {rec.get('kind')} pid {rec.get('pid')} "
-                  f"{'alive' if owner_alive(rec) else 'gone'} tailscale {rec.get('tailscale')}")
+                  f"{'alive' if owner_alive(rec) else 'gone'}")
         return 0
     print(__doc__.split("Usage:")[1].split("\n\n")[0] if "Usage:" in __doc__ else __doc__)
     return 2

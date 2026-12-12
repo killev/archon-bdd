@@ -20,11 +20,14 @@ Every docs/architecture/<area>.yaml but app.yaml (format:
   listed that the catalogue lacks.
 And:
 - code.yaml gives the linter: `lint.config`, a list of its configuration files (paths
-  from the repository root, each on disk), and `lint.command` (`lint.install` is
-  optional);
+  from the repository root, each on disk; the foundation writes them; none under docs/ nor
+  .alint.yml, tests/changes.md or tests/mutations.md, which the pack writes), and
+  `lint.command` (`lint.install` is optional);
 - tests.yaml gives the `environment` every example runs in, the default `budget`
   (suite_seconds, test_seconds) and the `costs` of an example by kind, `default`
-  among them, in seconds;
+  among them, in seconds; and, when it is there, `state`: what a test's setup writes
+  directly, a list of `{table, columns}` (names of letters, digits and `_`; `columns` not
+  empty, no column twice, no table twice). When it must be there is for review;
 - app.yaml says how the gates start the app. Version 1 (no `version`): `app.start` and
   `app.ready` (a path). Version 2 (`version: 2`, what a new foundation writes; appform.py): every
   command a list of words; `start` and `stop`; `ready: {path, timeout_seconds}`; with `services`,
@@ -35,8 +38,15 @@ And:
 that the lint configuration files code.yaml names are on disk. Everything else,
 .alint.yml and alint included, is checked.
 
+--interview is the architecture interview's view: the lint configuration files are not looked
+for on disk, and each must be as HEAD has it (git shows no staged, unstaged or untracked change
+to any of them, renames included; one in neither HEAD nor the tree passes), since the
+architecture names them and writes none: a foundation's delivery writes them, and in a feature
+sprint they are the base's, sealed (one is changed through interview/unseal.yaml, by the
+sprint's delivery).
+
 Whether a decision is right, and whether a change meets it, is for review.
-Usage: architecture.py [--form-only]   (run from the repository root; needs alint)
+Usage: architecture.py [--form-only | --interview]   (run from the repository root; needs alint)
 Prints the problems, one per line; exits 1 when there is any.
 """
 import glob
@@ -115,20 +125,64 @@ def single_problem(value):
         return None  # command_problem says why
 
 
-def lint_block(doc, p, form_only):
+EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"  # git's empty tree: the base of a repository with no commit
+PACK_WRITES = (".alint.yml", "tests/changes.md", "tests/mutations.md")  # and everything under docs/
+
+
+def pack_writes(path):
+    """Whether the pack writes this path in its own format (docs/, .alint.yml, tests/changes.md,
+    tests/mutations.md): never a lint configuration file, or the seal would leave it, and
+    code.yaml itself, out of the architecture's record."""
+    c = os.path.normpath(path).replace(os.sep, "/")
+    return c == "docs" or c.startswith("docs/") or c in PACK_WRITES
+
+
+def untouched(files, p):
+    """The interview's view of lint.config: each file as HEAD has it (a foundation has none yet; a
+    feature sprint has the base's, sealed). Changed is anything git shows against HEAD: staged
+    (an edit, an add, a delete, either side of a rename), not staged, or untracked (ignored files
+    too)."""
+    if not files:
+        return
+    head = subprocess.run(["git", "rev-parse", "--verify", "-q", "HEAD"], capture_output=True, text=True, timeout=60)
+    head = head.stdout.strip() if head.returncode == 0 else EMPTY_TREE
+    touched = set()
+    for cmd in (["diff", "--cached", "--name-only", "--no-renames", "-z", head],
+                ["diff", "--name-only", "--no-renames", "-z"],
+                ["ls-files", "-z", "--others"]):
+        r = subprocess.run(["git", "--literal-pathspecs", *cmd, "--", *files], capture_output=True, text=True, timeout=60)
+        if r.returncode:
+            return p(f"lint.config: git {cmd[0]} fails (exit {r.returncode}): {r.stderr.strip()[:300]}")
+        touched |= {os.path.normpath(x) for x in r.stdout.split("\0") if x}
+    for f in files:
+        if os.path.normpath(f) in touched:
+            p(f"lint.config: {f} is written or changed here: the architecture names the lint configuration "
+              "files and writes none (a foundation's delivery writes them; a feature sprint changes one "
+              "through interview/unseal.yaml)")
+
+
+def lint_block(doc, p, mode):
     lint = doc.get("lint")
     if not isinstance(lint, dict):
-        return p("no `lint` block: the linter's configuration files (config) and command (command)")
+        return p("no `lint` block: the linter's and the formatter's configuration files (config) and command (command)")
     files = lint.get("config")
     if not isinstance(files, list) or not files or not all(text(f) for f in files):
-        p("lint.config must be a list of the linter's configuration files, paths from the repository root")
+        p("lint.config must be a list of the linter's and the formatter's configuration files, paths from the repository root")
         files = []
+    inside = []
     for f in files:
         f = str(f)
         if os.path.isabs(f) or os.path.normpath(f).split(os.sep)[0] == "..":
             p(f"lint.config: {f} is not a path inside the repository")
-        elif not form_only and not os.path.isfile(f):
+        elif pack_writes(f):
+            p(f"lint.config: {f} is a file the pack writes (docs/, .alint.yml, tests/changes.md, "
+              "tests/mutations.md), not a configuration file of the linter or the formatter")
+        elif mode is None and not os.path.isfile(f):
             p(f"lint.config: {f} is not on disk")
+        else:
+            inside.append(f)
+    if mode == "--interview":
+        untouched(inside, p)
     why = command_problem(lint.get("command"))
     if why:
         p(f"lint.command must say what runs the linter (exits 0 when clean, run from the repository root): it {why}")
@@ -150,6 +204,38 @@ def tests_block(doc, p):
     elif not all(seconds(v) for v in costs.values()):
         p("costs: every kind's cost must be seconds above 0: "
           + ", ".join(f"{k}: {v!r}" for k, v in costs.items() if not seconds(v)))
+    if "state" in doc:
+        state_block(doc["state"], p)
+
+
+NAME = re.compile(r"^[A-Za-z0-9_]+$")
+
+
+def state_block(state, p):
+    """`state`: every table a test's setup writes directly, and each column it writes there."""
+    if not isinstance(state, list):
+        return p("state must be a list of {table, columns}: every table a test's setup writes, and its columns")
+    tables = set()
+    for i, e in enumerate(state, 1):
+        if not isinstance(e, dict) or set(e) != {"table", "columns"}:
+            p(f"state entry {i} must be {{table, columns}}, not {e!r}")
+            continue
+        t, cols = e["table"], e["columns"]
+        if not isinstance(t, str) or not NAME.fullmatch(t):
+            p(f"state entry {i}: table {t!r} is not a name (letters, digits, _)")
+        elif t in tables:
+            p(f"state: table {t} is listed twice")
+        else:
+            tables.add(t)
+        if not isinstance(cols, list) or not cols:
+            p(f"state entry {i} ({t}): columns must be a list of the columns the setup writes, not empty")
+            continue
+        bad = [c for c in cols if not isinstance(c, str) or not NAME.fullmatch(c)]
+        if bad:
+            p(f"state entry {i} ({t}): {', '.join(repr(c) for c in bad)} is not a column name (letters, digits, _)")
+        twice = sorted({c for c in cols if isinstance(c, str) and cols.count(c) > 1})
+        if twice:
+            p(f"state entry {i} ({t}): column {', '.join(twice)} is listed twice")
 
 
 def app_spec(path, problems):
@@ -206,7 +292,7 @@ def reference_spec(doc, p):
                         p(f"reference.{key}, when given, {why}")
 
 
-def check(path, seen, links, problems, form_only, settled):
+def check(path, seen, links, problems, mode, settled):
     p = lambda msg: problems.append(f"{path}: {msg}")  # noqa: E731
     doc = load(path, p)
     if doc is None:
@@ -280,7 +366,7 @@ def check(path, seen, links, problems, form_only, settled):
         elif keys[0] == "alint":
             links.append((path, did, v["alint"].strip()))
     if stem == "code":
-        lint_block(doc, p, form_only)
+        lint_block(doc, p, mode)
     if stem == "tests":
         tests_block(doc, p)
     return len(decisions)
@@ -336,16 +422,16 @@ def alint_rules(problems, links):
 
 def main():
     args = sys.argv[1:]
-    if args not in ([], ["--form-only"]):
+    if args not in ([], ["--form-only"], ["--interview"]):
         print(__doc__)
         return 2
-    form_only = args == ["--form-only"]
+    mode = args[0] if args else None
     problems, seen, links, settled = [], {}, [], set()
     files = sorted(f for f in glob.glob(os.path.join(ARCH, "*.yaml")) if os.path.basename(f) != "app.yaml")
     for name in ("code.yaml", "tests.yaml"):
         if not os.path.isfile(os.path.join(ARCH, name)):
             problems.append(f"{ARCH}/{name} is missing")
-    count = sum(check(f, seen, links, problems, form_only, settled) for f in files)
+    count = sum(check(f, seen, links, problems, mode, settled) for f in files)
     coverage(settled, problems)
     app_spec(os.path.join(ARCH, "app.yaml"), problems)
     alint_rules(problems, links)
@@ -354,7 +440,8 @@ def main():
     if problems:
         return 1
     print(f"architecture: {len(files)} file(s), {count} decision(s), {len(links)} linked to {ALINT}, pass the form check"
-          + (" (form only: the lint configuration files were not looked for)" if form_only else ""))
+          + {"--form-only": " (form only: the lint configuration files were not looked for)",
+             "--interview": " (interview: no lint configuration file written or changed)"}.get(mode, ""))
     return 0
 
 
