@@ -1146,4 +1146,22 @@ if (r.rc == 0 and "launch deploy-offline: pass" in r.out and r2.rc == 0 and "no 
 else:
     fail(f"deploy-offline, the tool: rc {r.rc} {r.out} | none rc {r2.rc} {r2.out} | unsealed rc {r3.rc} {r3.out}")
 
+# N. rc.23: the stand-in provider down. Its tool exits 2, naming the provider, as a real script does
+#    when its provider does not answer (the stand's E56:DR got exit 1, a repair for the code writer).
+def tool_down():
+    r_ = run(["python3", f"{FAKES}/lib/deploy-fake.py", "provision"], cwd=O,
+             extra_env={"FAKE_STATE": HS, "FAKE_TOKEN": "not-read", "BDD_STATE_DIR": f"{FAKE_ROOT}/down-state"})
+    return r_.rc, r_.err
+
+
+HPID.terminate()
+HPID.wait(timeout=10)
+rc1, err1 = tool_down()
+os.rename(f"{HS}/port", f"{HS}/port.gone")
+rc2, err2 = tool_down()
+if rc1 == 2 and "its server is down" in err1 and rc2 == 2 and "no server was started" in err2:
+    ok("the stand-in provider's tool exits 2 when its server is down or was never started, naming the provider")
+else:
+    fail(f"the tool with the provider down: {rc1} {err1!r} | {rc2} {err2!r}")
+
 finish()

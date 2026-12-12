@@ -25,7 +25,9 @@ project's name from ops/deploy/name in the folder it runs in; its faults from fa
 {<command>: {"exit": n, "log_lines": n, "revision": "wrong", "moves_address": true,
 "prints": "nothing", "sleeps": true or <seconds>, "noop": true, "once": true}} (`noop`: promote
 exits 0 and moves nothing) (`once`: only the first run of
-that command on these files fails). A token that is not the fake's: exit 2. A project of the wanted name that
+that command on these files fails). The provider not answering (no port file: its server was never
+started; or its server does not take a connection): exit 2, before the token is read, as a real
+script exits when its provider is down (rc.23 E56). A token that is not the fake's: exit 2. A project of the wanted name that
 the record does not hold: exit 2, the project left as it was. It never removes anything.
 
 Served: http://127.0.0.1:<port>/d/<id>/<path> (a deployment), /a/<name>/<path> (the permanent
@@ -42,6 +44,7 @@ import os
 import re
 import secrets
 import shutil
+import socket
 import sys
 import time
 
@@ -178,6 +181,25 @@ def _spy(command, token):
                          "pgid": os.getpgid(0), "state_dir": os.environ.get("BDD_STATE_DIR", "")})
 
 
+def jread_text(path):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def answering(port):
+    """Whether the stand-in provider's server takes a connection on 127.0.0.1:<port>."""
+    if not port.isdigit():
+        return False
+    try:
+        socket.create_connection(("127.0.0.1", int(port)), timeout=3).close()
+        return True
+    except OSError:
+        return False
+
+
 def tool(command):
     global STATE
     token, STATE = os.environ.get("FAKE_TOKEN", ""), os.environ.get("FAKE_STATE", "")
@@ -185,7 +207,12 @@ def tool(command):
         print("FAKE_STATE names no state folder", file=sys.stderr)
         return 2
     _spy(command, token)
-    port = open(os.path.join(STATE, "port")).read().strip()
+    port = jread_text(os.path.join(STATE, "port"))
+    if not answering(port):
+        print(f"the stand-in provider does not answer ({'its server is down' if port else 'no server was started'}): "
+              "nothing in the files can mend it", file=sys.stderr)
+        append("calls.jsonl", {"command": command, "exit": 2, "why": "down"})
+        return 2
     want = open(os.path.join(STATE, "token.sha256")).read().strip()
     if hashlib.sha256(token.encode()).hexdigest() != want:
         print("the provider refused the credential (401)", file=sys.stderr)
