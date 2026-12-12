@@ -14,13 +14,15 @@ use it; run it from the repository root.
                                       `clipped` where an ancestor cuts it), read twice half a second
                                       apart (`moving` where they differ, `changed` how many), after
                                       scrolling through it once; `truncated` when there were more
-                                      parts than it lists, `cut` on a text cut at 300 characters. A
-                                      page that does not come back as itself (not 2xx, another
-                                      address or origin, a bot check in its place) is
-                                      `"seen":false` with why, never measured; a 403, 429 or 503 is
-                                      tried once more in a visible browser. Viewport only unless
-                                      --touch (a phone: touch and mobile emulation). With --out the
-                                      whole result goes to <file> and a short summary is printed.
+                                      parts than it lists, `cut` on a landmark's text, cut at 300
+                                      characters (its parts are listed on their own, each whole),
+                                      and on any other text longer than 20000. A page that does not
+                                      come back as itself (not 2xx, another address or origin, a bot
+                                      check in its place) is `"seen":false` with why, never
+                                      measured; a 403, 429 or 503 is tried once more in a visible
+                                      browser. Viewport only unless --touch (a phone: touch and
+                                      mobile emulation). With --out the whole result goes to <file>
+                                      and a short summary is printed.
   look.py run <script.cjs> [args]     runs your own Node script against the reference, for what a
                                       page shows after an action (a press, a hover, a key): it gets
                                       REFERENCE_URL (no trailing slash) and BDD_PLAYWRIGHT, the
