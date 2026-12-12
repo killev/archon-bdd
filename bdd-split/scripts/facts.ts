@@ -15,6 +15,10 @@
  *
  * The product plan's shape is checked here too (C2, both ends): the same plan_shape.py the
  * product interview's check runs. A plan that is not whole refuses, saying why on the ticket.
+ *
+ * An answer a sprint's feature interview handed upward and the feature list has not taken in yet
+ * (docs/requirements/plan/upward.yaml, an entry not settled: rc.23, E46) refuses too, saying why on
+ * the ticket: the next sprint is not filed on a list the owner changed.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -27,6 +31,7 @@ import { manifestFull, read, sprintMarker, thisIssue } from '../../.bdd/tickets.
 
 const STOP_MARKER = '<!-- bdd:split-stopped -->';
 const SHAPE_MARKER = '<!-- bdd:split-plan-shape -->';
+const UPWARD_MARKER = '<!-- bdd:split-upward -->';
 
 function issueNumber(key: string): number | null {
   const number = Number(/^issue-(\d+)$/.exec(key)?.[1]);
@@ -93,6 +98,13 @@ function main(): void {
     const path = join(dir, section.path);
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, section.content);
+  }
+  const upward = spawnSync('python3', ['-B', join(packDir(), '.shared/gates/upward.py'), 'open', dir], { encoding: 'utf8' });
+  if (upward.status !== 0) {
+    const found = (upward.stdout || upward.stderr || `upward.py exited ${upward.status}`).trim();
+    const why = `bdd-split stopped: the owner answered, in a sprint's requirements, something that changes the feature list, and the list does not take it in yet:\n\n${found}\n\nStart bdd-requirements on this issue with \`redo=features\`: the product interview reads the owner's words in docs/requirements/product.owner.md, and once the owner approves the list, bdd-split files the next sprint.`;
+    upsertComment({ kind: 'issue', ref: issue }, UPWARD_MARKER, `${UPWARD_MARKER}\n\n${why}`);
+    throw new Error(why);
   }
   const shape = spawnSync('python3', ['-B', join(packDir(), '.shared/gates/plan_shape.py'), '--strict', dir], { encoding: 'utf8' });
   if (shape.status !== 0) {

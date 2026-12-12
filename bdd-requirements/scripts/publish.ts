@@ -5,17 +5,23 @@
  * run saved as it went and did not change is not written again. Read back and compared by
  * tickets.publish. The product ticket is the transport of what is not delivered yet;
  * docs/ on the default branch stays the truth of what is.
+ *
+ * The owner approved the list: every answer a sprint handed upward
+ * (docs/requirements/plan/upward.yaml; rc.23, E46) is settled by it, and bdd-split files the next
+ * sprint again.
  */
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { emit, input, refuse } from 'archon:script';
+import { join } from 'node:path';
+import { emit, input, packDir, refuse } from 'archon:script';
 import { viewIssue } from '../../.shared/issue.ts';
 import { upsertComment } from '../../.shared/pr.ts';
 import { manifestFull, publish, type Section, thisIssue } from '../../.bdd/tickets.ts';
 import { retriedRead } from '../../.bdd/retry.ts';
 
 const SUMMARY_MARKER = '<!-- bdd:summary -->';
+const UPWARD = 'docs/requirements/plan/upward.yaml';
 
 /** The files this run added or changed, as they are now (a file it deleted is not published). */
 function changedFiles(): string[] {
@@ -38,6 +44,9 @@ function section(path: string): Section {
 function main(): void {
   const issue = thisIssue();
   const features = JSON.parse(input('features')) as { id: string; title: string; depends_on: string[] }[];
+  if (existsSync(UPWARD)) {
+    execFileSync('python3', ['-B', join(packDir(), '.shared/gates/upward.py'), 'settle', UPWARD], { stdio: ['ignore', 'pipe', 'inherit'] });
+  }
   const files = changedFiles();
   if (!files.includes('docs/requirements/product.brief.md')) files.unshift('docs/requirements/product.brief.md');
   // Files the run deleted after saving them leave the manifest.

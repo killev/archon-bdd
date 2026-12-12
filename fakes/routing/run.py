@@ -7,6 +7,9 @@ $FAKE_ROOT. Four parts:
      rerun recovers it, a run stopped between the two links is finished, a closed sprint is not
      filed again; the requirements' facts read the kind, and their publish writes the sprint order
      (C4) for a foundation with no feature, twice the same; bdd-sprint-ship's claim refuses it;
+     E46's way up (rc.23): an answer a feature interview handed upward reaches the product ticket,
+     stops bdd-split until bdd-requirements (redo=features) settles it; plan_shape.py keeps a
+     delivered feature's id and scope;
   C. Archon's own dry run (the pinned binary, a home of its own): a zero-feature
      bdd-foundation-requirements reaches publish through an empty fan-out; a failure before
      publish keeps it from running; each outcome is in the schema;
@@ -608,6 +611,125 @@ print("ok   nothing written in the checkout or artifacts" if not left else f"FAI
 writes = [e for e in (json.loads(l) for l in open(os.path.join(w, "claim-f.log"))) if e["write"]]
 print("ok   no forge write" if not writes else f"FAIL writes {writes}")
 ''', W, CC)
+
+# B10. E46's way up (rc.23; rc23-plan.md 5.2). A sprint's feature interview handed an answer of the
+# owner upward (docs/requirements/home.upward.json, written by the round's script): the sprint's
+# publish carries it to the product ticket (a round of the owner's log, an entry of
+# plan/upward.yaml not settled, one comment); bdd-split refuses to file the next sprint, saying why;
+# bdd-requirements takes the published ticket only with redo=features; its publish settles the entry,
+# and bdd-split goes on.
+import yaml  # noqa: E402
+
+edit_state(r'''import json, sys
+st = json.load(open(sys.argv[1]))
+st["repos"][0]["issues"] += [{"number": 40, "title": "A small site, again", "labels": ["bdd-product"], "body": "A small site."},
+                             {"number": 41, "title": "Sprint 2 (home)", "labels": ["bdd-sprint"], "body": "<!-- bdd:sprint 40 home -->\nThe home page."}]
+st["items"] += [{"key": "issue-40", "projectKey": "acme/shop", "runs": ["split-40a", "split-40b", "req-40a", "req-40b", "pubp-40"]},
+                {"key": "issue-41", "projectKey": "acme/shop", "runs": ["pub-41"]}]
+json.dump(st, open(sys.argv[1], "w"), indent=1)
+''')
+write(f"{W}/publish-product-40.ts", open(f"{W}/publish-product.ts").read().replace("number: 3 }", "number: 40 }"))
+if not h("product40", f"{W}/publish-product-40.ts", P, *product_files):
+    fail(f"product40: {err('product40')}")
+C41 = f"{FAKE_ROOT}/checkout-41"
+os.makedirs(C41)
+must(["git", "-C", C41, "init", "-q", "-b", "main"])
+write(f"{C41}/README.md", "A small site.\n")
+must(["git", "-C", C41, "add", "README.md"])
+must(["git", "-C", C41, "-c", "user.email=fake@example.invalid", "-c", "user.name=fake", "-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "base"])
+for rel in product_files:
+    if not os.path.basename(rel).startswith(("home.", "cases.")):
+        os.makedirs(os.path.dirname(f"{C41}/{rel}"), exist_ok=True)
+        shutil.copyfile(f"{P}/{rel}", f"{C41}/{rel}")
+QUOTE = 'Split it: "home-editing" becomes its own feature with R21 and R36'
+write(f"{C41}/docs/requirements/home.yaml", "feature: home\nrules: []\n")
+jdump(f"{C41}/docs/requirements/home.upward.json", [{"what": "home-editing becomes a feature of its own, with R21 and R36", "quote": QUOTE}])
+
+
+def p40(*paths):
+    """The product ticket #40's files as published (read through the pack's own reader)."""
+    write(f"{W}/read-40.ts", f'''import {{ emit }} from 'archon:script';
+import {{ read, manifestFull }} from '{PACK}/.bdd/tickets.ts';
+import {{ viewIssue }} from '{PACK}/.shared/issue.ts';
+const issue = {{ repo: {{ host: 'github.com', path: 'acme/shop' }}, number: 40 }};
+emit({{ complete: manifestFull(viewIssue(issue).body)?.complete, files: Object.fromEntries(read(issue).map(s => [s.path, s.content])) }});
+''')
+    h("read40", f"{W}/read-40.ts")
+    return json.loads(read(f"{W}/read40.out", "{}").strip() or "{}")
+
+
+def comments40(marker):
+    issue = next(i for i in jload(STATE)["repos"][0]["issues"] if i["number"] == 40)
+    return [c["body"] for c in issue.get("comments", []) if c["body"].startswith(marker)]
+
+
+if not h("pub41", ".shared/scripts/requirements-publish.ts", cwd=C41, inputs={**REPO, "features": '["home"]', "kind": "coding"},
+         engine={"WORKFLOW_ID": "pub-41"}):
+    fail(f"pub41: {err('pub41')}")
+t = p40()
+up = yaml.safe_load(t.get("files", {}).get("docs/requirements/plan/upward.yaml", "") or "[]")
+log40 = t.get("files", {}).get("docs/requirements/product.owner.md", "")
+check(up == [{"sprint": 41, "feature": "home", "what": "home-editing becomes a feature of its own, with R21 and R36", "settled": False}]
+      and t.get("complete") is True,
+      "E46, the way up: the sprint's publish adds the entry to the product ticket's plan/upward.yaml, not settled; the ticket stays published", str(t)[:400])
+check(log40.startswith("# The product owner's answers on the feature list\n") and "## Round 1\n\n<!-- upward sprint 41 home -->\n\n### Asked\n\n"
+      "In the requirements of home, sprint 41: home-editing becomes a feature of its own, with R21 and R36\n\n### Answered\n\n" + QUOTE + "\n" in log40,
+      "E46, the way up: a round of the product owner's log, written by script, with the owner's words as the answer", log40)
+c = comments40("<!-- bdd:upward -->")
+check(len(c) == 1 and "redo=features" in c[0] and "| #41 | `home` | home-editing becomes" in c[0], "E46, the way up: one marked comment for people", str(c))
+cp(STATE, f"{W}/state-after-pub41.json")
+h("pub41b", ".shared/scripts/requirements-publish.ts", cwd=C41, inputs={**REPO, "features": '["home"]', "kind": "coding"},
+  engine={"WORKFLOW_ID": "pub-41"})
+check(same_world(STATE, f"{W}/state-after-pub41.json"), "E46, the way up: published again (a resume), nothing is written twice")
+
+# The reader: bdd-split files no sprint on a list the owner changed.
+check(not split_facts("facts40", "split-40a") and "bdd-split stopped: the owner answered, in a sprint's requirements, something that changes "
+      "the feature list" in err("facts40") and "sprint 41, home: home-editing becomes" in err("facts40")
+      and len(comments40("<!-- bdd:split-upward -->")) == 1,
+      "E46: bdd-split's facts refuses while an entry is not settled, saying why on the product ticket", err("facts40"))
+r = run(["python3", SPRINT, "choose", f"{W}/art-facts40/product"], cwd=M0, merge=True)
+check(r.rc == 1 and "the owner's answers change the feature list" in r.out, "E46: sprint.py choose refuses the same", r.out)
+
+# Settling it: bdd-requirements with redo=features takes the published ticket; its publish settles.
+def req40(name, run_id, **inputs):
+    return h(name, "bdd-requirements/scripts/facts.ts", cwd=CP, inputs={**REPO, **inputs}, engine={"WORKFLOW_ID": run_id})
+
+
+CP = f"{FAKE_ROOT}/checkout-40"
+os.makedirs(CP)
+must(["git", "-C", CP, "init", "-q", "-b", "main"])
+check(not req40("req40a", "req-40a") and "redo=features" in err("req40a") and "sprint 41, home" in err("req40a"),
+      "E46: bdd-requirements' facts refuses the published ticket without redo=features, naming it", err("req40a"))
+check(req40("req40b", "req-40b", redo="features"), "E46: started with redo=features, bdd-requirements' facts takes it", err("req40b"))
+shutil.copytree(f"{W}/art-facts40/product/docs", f"{CP}/docs", dirs_exist_ok=True)  # as restore writes the ticket's files
+FEATS = json.dumps([{"id": "home", "title": "Home", "depends_on": []}, {"id": "home-editing", "title": "Editing home", "depends_on": ["home"]}])
+check(h("pubp40", "bdd-requirements/scripts/publish.ts", cwd=CP, inputs={**REPO, "features": FEATS}, engine={"WORKFLOW_ID": "pubp-40"}),
+      "E46: the product's publish runs", err("pubp40"))
+up = yaml.safe_load(p40().get("files", {}).get("docs/requirements/plan/upward.yaml", "") or "[]")
+check([e["settled"] for e in up] == [True], "E46: the product's publish settles the entry", str(up))
+check(split_facts("facts40b", "split-40b"), "E46: settled, bdd-split's facts goes on", err("facts40b"))
+r = run(["python3", SPRINT, "choose", f"{W}/art-facts40b/product"], cwd=M0, merge=True)
+check(r.rc == 0, "E46: and sprint.py choose chooses", r.out)
+
+# plan_shape.py (rc.23): a feature the default branch already holds keeps its id and its scope.
+G = f"{FAKE_ROOT}/delivered"
+os.makedirs(G)
+must(["git", "-C", G, "init", "-q", "-b", "main"])
+shutil.copytree(f"{P}/docs", f"{G}/docs")
+write(f"{G}/docs/requirements/home.yaml", "feature: home\nrules: []\n")
+must(["git", "-C", G, "add", "-A"])
+must(["git", "-C", G, "-c", "user.email=fake@example.invalid", "-c", "user.name=fake", "-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "home merged"])
+SHAPE = f"{PACK}/.shared/gates/plan_shape.py"
+for name, text, want in (
+        ("kept", "features:\n  - id: home\n    scope: the home page a visitor sees first\n  - id: home-editing\n    scope: editing the home page\n    depends_on: [home]\n", None),
+        ("dropped", "features:\n  - id: start\n    scope: the home page a visitor sees first\n", "feature 'home' is delivered"),
+        ("rescoped", "features:\n  - id: home\n    scope: the home page, without its editing\n", "its scope changed")):
+    d = f"{FAKE_ROOT}/shape-{name}"
+    shutil.copytree(f"{P}/docs", f"{d}/docs")
+    write(f"{d}/docs/requirements/plan/features.yaml", text)
+    r = run(["python3", SHAPE, "--strict", d], cwd=G, merge=True)
+    check((r.rc == 0) if want is None else (r.rc == 1 and want in r.out),
+          f"plan_shape.py: a delivered feature {'kept with its scope, a new one beside it: pass' if want is None else name + ': refused'}", r.out)
 
 # ---------------------------------------------------------------------------------------------
 # C, D. Archon itself: the pinned binary, run directly with a home of its own. The wall denies

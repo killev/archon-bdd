@@ -18,6 +18,10 @@ a `coding` sprint carries one to three features (bdd-sprint-ship builds it).
 - The foundation is delivered when docs/pack/foundation.json is on the default branch: only
   the foundation's own merge writes it. `missing` lists, for people, the product's files the
   default branch lacks.
+- It exits 1, saying why, when the product's docs/requirements/plan/upward.yaml holds an entry
+  not settled: an answer a sprint's feature interview handed upward that the feature list has
+  not taken in (rc.23, E46; .shared/gates/upward.py). bdd-split's facts refuses the same first,
+  saying why on the product ticket.
 - path `complete` when no feature is left. Otherwise it exits 1, saying why, when no
   feature left has all its dependencies delivered. Otherwise, while the foundation is not
   delivered, path `foundation` with no feature; after it (`slice`) the first feature, in the
@@ -52,6 +56,7 @@ import yaml
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from delta import drop, id_list, merge  # noqa: E402  (the one way a delta is applied)
+import upward  # noqa: E402  (what a feature interview handed to the product's owner)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # Written by the foundation sprint's own merge (bdd-foundation-ship): the foundation is delivered.
@@ -89,6 +94,11 @@ def feature_files(product, feature):
 def choose(product):
     if os.path.lexists(OLD_FOUNDATION) and not os.path.lexists(FOUNDATION):
         print("this product's records are where rc.17 kept them; move them to docs/pack/ (CHANGELOG, rc.18)", file=sys.stderr)
+        sys.exit(1)
+    left = upward.unsettled(upward.entries(upward.read(os.path.join(product, upward.PLAN))))
+    if left:
+        print("the owner's answers change the feature list, which does not take them in yet: "
+              + "; ".join(upward.line(e) for e in left), file=sys.stderr)
         sys.exit(1)
     features = product_features(product)
     ids = [f["id"] for f in features]
