@@ -566,13 +566,18 @@ nodes:
       paths: ""
       number: $INPUTS.number
 
-  # The source check, only when the work copies a reference: the checker of the other provider
-  # looks at every example marked `on_reference` on the source; a script writes what it saw
-  # into the feature's parts; the writer corrects each example the source contradicts, as
-  # requirements-format.md says ("When the work copies something that exists"), asking no one.
-  # At most two rounds: what still differs after them stays in the parts, and the delivery's
-  # reference gate remains the hard check. A page that could not be looked at is recorded as
-  # not seen and fails nothing.
+  # The source check, only when the work copies a reference: a loop on the shared round
+  # (bdd-round) that asks no one and commits nothing. Its first turn writes nothing: the checker of
+  # the other provider looks at every example marked `on_reference` on the source, and a script
+  # writes what it saw into the feature's parts. Each later turn is a correction: the writer
+  # corrects each example the source contradicts, as requirements-format.md says ("When the work
+  # copies something that exists"), asking no one; a file it changes outside the feature's
+  # requirements stops the run (the parts, the catalogue and the owner's log are put back); the
+  # requirements gate, the feasibility check and look.py unmarked run, and a correction they
+  # refuse is repaired by the next; then the source is looked at again. At most two corrections,
+  # so at most three looks: the last correction is looked at too, and what still differs after
+  # it stays in the parts and is named in the kept record; the delivery's reference gate remains
+  # the hard check. A page that could not be looked at is recorded as not seen and fails nothing.
   # Whether the source can be looked at here at all, outside any model: the pack's browser is
   # installed and the reference's first page opens. When not, the source check does not run and
   # is not taken for done; the delivery's reference gate decides.
@@ -601,135 +606,25 @@ nodes:
     depends_on: [baseline, reference, source_ready]
     when: "$source_ready.output.ok == true"
     loop_group:
-      max_iterations: 2
-      on_exhausted: complete
+      # max_iterations is only a fuse: the bound (two corrections, three looks) is the round's.
+      max_iterations: 6
+      on_exhausted: fail
       until_bash: |
-        d=$source_record.output.differs
-        [ "${d:-0}" = 0 ]
+        set -euo pipefail
+        d=$round.output.done
+        [ "$d" = true ]
       nodes:
-        - id: source_check
-          model: ['@bdd-checker', medium]
-          output_format:
-            type: object
-            required: [examples]
-            properties:
-              examples:
-                type: array
-                items:
-                  type: object
-                  required: [id, verdict, seen, at]
-                  properties:
-                    id: { type: string }
-                    verdict: { type: string, enum: [holds, differs, not_seen] }
-                    seen: { type: string }
-                    at: { type: string }
-          prompt: |
-            Look at every example marked `on_reference: true` in
-            `docs/requirements/$INPUTS.feature.yaml` on the source the work copies (the
-            `reference` of `docs/architecture/app.yaml`: $reference.output.kind
-            $reference.output.where), the way a visitor meets it, and say whether the source
-            shows what it says. For each: set up its `given` (the window size it names, else
-            the one of `docs/architecture/tests.yaml`), take its `when`, and check every
-            position, order, alignment, size, text and state its `then` states.
-
-            Look with `python3 $PACK_DIR/.shared/gates/look.py page <path> <w>x<h> --out <file>`
-            (what a page shows once open: every visible part with its box from the page's top
-            left, written to a file under $ARTIFACTS_DIR that you read), with `--touch` where the
-            `given` is a phone, and for what a page shows after an action (a press, a hover, a
-            key), with `python3 $PACK_DIR/.shared/gates/look.py run <script.cjs>`, your own script
-            written under $ARTIFACTS_DIR; `python3 $PACK_DIR/.shared/gates/look.py` says how. Look
-            at each page and size once and judge every example on it from that. What was
-            measured already is in `docs/requirements/$INPUTS.feature.parts.md`. Change no
-            file of this checkout, and install or run nothing but look.py and your scripts
-            through it.
-
-            For every example marked `on_reference: true`, once: `id`; `verdict`: `holds` when
-            the source shows what its `then` says, `differs` when it shows something else,
-            `not_seen` when the page could not be looked at (look.py says `"seen":false`) or its
-            `given` or `when` cannot be taken there; `seen`: what the source shows, every number
-            with its unit (`440 px`) and each relation the example states as a measured fact of
-            its own (`the side text's top is at 440 px, the heading's bottom at 392 px`), as a
-            requirement could quote it; `at`: the size and the path.
-
-        - id: source_record
-          depends_on: [source_check]
-          # What the checker saw, into the feature's parts by script, never by an agent, so a
-          # value the corrected examples quote is one the source showed.
-          # The counts are the script's, from the verdicts it wrote: an example the check left out
-          # is recorded not seen.
-          bash: |
-            exec 3>&1 1>&2
-            set -e
-            r=$source_check.output
-            n=$(python3 -c 'import json, os; print(json.loads(os.environ["ARCHON_NODE_EXECUTION"])["invocation"]["loopPath"][-1]["iteration"])')
-            printf '%s' "$r" > "$ARTIFACTS_DIR/source-check.json"
-            python3 $PACK_DIR/.shared/gates/look.py record "${INPUTS_FEATURE}" "$ARTIFACTS_DIR/source-check.json" --round "requirements $n" | tee "$ARTIFACTS_DIR/source-counts.json" >&3
-          output_format:
-            type: object
-            properties:
-              examples: { type: integer }
-              holds: { type: integer }
-              differs: { type: integer }
-              not_seen: { type: integer }
-              missing: { type: integer }
-              unknown: { type: integer }
-            required: [examples, holds, differs, not_seen]
-
-        - id: source_fix
-          depends_on: [source_record]
-          when: "$source_record.output.differs > 0"
-          output_format:
-            type: object
-            required: [rewritten, unmarked]
-            properties:
-              rewritten: { type: array, items: { type: string } }
-              unmarked:
-                type: array
-                items:
-                  type: object
-                  required: [id, by, quote]
-                  properties:
-                    id: { type: string }
-                    by: { type: string }
-                    quote: { type: string }
-          prompt: |
-            The source check looked at every example marked `on_reference: true` of
-            `docs/requirements/$INPUTS.feature.yaml` on the source the work copies. What it
-            saw is in `docs/requirements/$INPUTS.feature.parts.md`, section "Examples checked
-            on the source", and here:
-
-            $source_check.output
-
-            Correct each example that `differs`, as `$PACK_DIR/.shared/docs/requirements-format.md`
-            says ("When the work copies something that exists"):
-            - when every promise that names it belongs to an answer that keeps the source as
-              it is (the question whether what the parts record stays as the source has it,
-              or an answer whose `standard` is the parts), rewrite its `given`, `when` and
-              `then` to what the source shows, using only numbers that are word for word in
-              the parts, keep `on_reference: true`, and correct the rule's words and any
-              promise that state the same thing, keeping the owner's quotes and the answers'
-              choices;
-            - when an answer from the brief or the owner, or a rule of
-              `docs/requirements/plan/rules.md`, gives it a behaviour other than the source's
-              (a fault of the source that is fixed), keep its words, remove `on_reference`,
-              and name it under `unmarked` with `by` (the answer or rule) and `quote` (its
-              words, copied exactly).
-            Ask no one: both are settled already. Leave an example that holds or was not seen
-            as it is, and change nothing else. Reply with `rewritten` (ids) and `unmarked`. Run
-            `python3 $PACK_DIR/.shared/gates/requirements.py docs/requirements/$INPUTS.feature.yaml`
-            until it passes. Read only this checkout's `docs/` and `$PACK_DIR/.shared/docs/`;
-            never edit the parts or the owner's log; install or run nothing else. Do not stage,
-            commit, stash or push: the pack does that after you. Delete a file with plain `rm`.
-            Reading git (`git diff`, `git status`, `git log`, `git show`) is fine.
-
-        # An example unmarked only on the words of an answer or a rule (checked word for word).
-        - id: source_unmarked
-          depends_on: [source_fix]
-          bash: |
-            set -e
-            a=$source_fix.output
-            printf '%s' "$a" > "$ARTIFACTS_DIR/source-fixed.json"
-            python3 $PACK_DIR/.shared/gates/look.py unmarked "${INPUTS_FEATURE}" "$ARTIFACTS_DIR/source-fixed.json"
+        - id: round
+          include: bdd-round
+          with:
+            place: source
+            feature: $INPUTS.feature
+            own: "docs/requirements/$INPUTS.feature.yaml"
+            gate: source
+            review: source
+            policy: source
+            bound: "2"
+            reference: "$reference.output.kind $reference.output.where"
 
   # The source check is over: its last result is kept beside the feature's files with the
   # fingerprint of the examples it leaves (after the corrections), so a run continued after this
@@ -766,8 +661,8 @@ nodes:
     depends_on: [baseline, interview, interviewed, save_interview, source, save_source]
     trigger_rule: none_failed_min_one_success
     # The feature's files pass the check, after the source check too, and carry the owner's log
-    # as the workflow wrote it. A source correction that breaks the form fails here: the source
-    # fix runs the requirements gate until it passes, so this is a broken run, not a question.
+    # as the workflow wrote it. The source loop checks every correction with the same gates and
+    # stops on one they still refuse, so a failure here is a broken run, not a question.
     bash: |
       exec 3>&1 1>&2
       set -euo pipefail

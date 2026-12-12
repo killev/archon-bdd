@@ -14,10 +14,10 @@ description: |
 inputs:
   place:
     required: true
-    description: "The place: `architecture` or `feature` (the places switched so far)."
+    description: "The place: `architecture`, `feature` or `source` (the places switched so far)."
   feature:
     default: ""
-    description: "The feature's id, in the feature interview."
+    description: "The feature's id, in the feature interview and the source loop."
   own:
     required: true
     description: "The author turn's write-set: paths and globs, space-separated (a folder ends with `/`)."
@@ -29,7 +29,7 @@ inputs:
     description: "The reviewer of an author turn: `checker`, `source` or `tests`."
   policy:
     required: true
-    description: "What a turn's result decides (round.py's POLICIES): `interview`."
+    description: "What a turn's result decides (round.py's POLICIES): `interview` or `source`."
   whom:
     default: owner
     description: "Who is asked: `owner` or `architect`."
@@ -45,6 +45,12 @@ inputs:
   number:
     default: ""
     description: "The sprint issue's number, for saving into it as the round goes."
+  bound:
+    default: ""
+    description: "The most author turns the policy allows (the source loop: its corrections)."
+  reference:
+    default: ""
+    description: "The source the work copies, as look.py kind gives it (`<kind> <where>`), in the source loop."
 
 returns: decide
 
@@ -286,7 +292,8 @@ nodes:
               what: { type: string }
     prompt: "$commit.output.review_prompt"
 
-  # What comes next: done, another turn, or a question. A skipped reviewer's output is empty.
+  # What comes next: done, another turn, or a question. A skipped reviewer's output is empty. In
+  # the source loop it first writes what the look saw into the feature's parts (look.py record).
   - id: decide
     depends_on: [commit, review, review_source, review_tests]
     trigger_rule: none_failed_min_one_success

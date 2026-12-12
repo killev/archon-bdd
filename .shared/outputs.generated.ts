@@ -363,30 +363,6 @@ export interface WorkflowOutputs {
       readonly ok: boolean;
       readonly why: string;
     };
-    source_check: {
-      readonly examples: ReadonlyArray<{
-        readonly id: string;
-        readonly verdict: 'holds' | 'differs' | 'not_seen';
-        readonly seen: string;
-        readonly at: string;
-      }>;
-    };
-    source_record: {
-      readonly examples: number;
-      readonly holds: number;
-      readonly differs: number;
-      readonly not_seen: number;
-      readonly missing?: number;
-      readonly unknown?: number;
-    };
-    source_fix: {
-      readonly rewritten: ReadonlyArray<string>;
-      readonly unmarked: ReadonlyArray<{
-        readonly id: string;
-        readonly by: string;
-        readonly quote: string;
-      }>;
-    };
     result: {
       readonly feature: string;
       readonly rules: number;
@@ -1106,9 +1082,6 @@ export const OUTPUT_ENUMS = {
   'bdd-interview-feature': {
     reference: {
       kind: ['url', 'local', 'none'],
-    },
-    source_check: {
-      'examples[].verdict': ['holds', 'differs', 'not_seen'],
     },
   },
   'bdd-interview-product': {

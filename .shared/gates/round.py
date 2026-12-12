@@ -26,11 +26,13 @@ logs, git, and the place's folder in the run's artifacts, `$ARTIFACTS_DIR/round/
   start.json   the checkout when the turn began: after compares the writer's work with it
   gate.json, gate.txt, reply.json   this turn's gate result (whole), and the writer's reply as kept
   upward.json  the feature interview's `upward` entries this turn's quote check refused (gate reads it)
+  parts.md, questions.yaml   the source loop's own copies of the feature's parts and catalogue, which
+               its correction may not change: put back from them (the parts are the scripts' to write)
 
-The places (PLACES) switched to the round so far: the architecture interview (rc.23 S2) and the
-feature interview (S3). A place's row names its writers' texts (bdd-round/texts/<place>.<what>.md),
-its log and the inputs a writer may not change (put back, as rc.22 did); its gate table is in
-TABLES and its policy in POLICIES.
+The places (PLACES) switched to the round so far: the architecture interview (rc.23 S2), the
+feature interview (S3) and the source loop (S4). A place's row names its writers' texts
+(bdd-round/texts/<place>.<what>.md), its log and the inputs a writer may not change (put back, as
+rc.22 did); its gate table is in TABLES and its policy in POLICIES.
 
 The feature interview hands upward what the owner decided about the product and not about the
 feature (rc23-plan.md 5.2, E46): the writer names it in the reply's `upward` ({what, quote}); `after`
@@ -98,18 +100,43 @@ def feature_place(f):
         "commits": False,
         "upward": f"{base}.upward.json",  # written by after, from the reply's `upward`
     }
+def source_place(f):
+    """The source loop of feature `f` (rc.23 S4): nobody is asked and nothing is committed. Its first
+    turn writes nothing (`none`): the look at the source is the review of every turn, and `decide`
+    records what the look saw into the parts (look.py record). Each later turn is a correction on
+    `apply` (`author`), held to the feature's requirements file: the log, the catalogue and the parts
+    are put back."""
+    base = f"docs/requirements/{f}"
+    return {
+        "log": f"{base}.owner.md",
+        "log_copy": "owner.md",
+        "log_header": "# The product owner's answers\n\nWord for word, as given, written by the workflow and never by an agent.\n",
+        "protected": [(f"{base}.owner.md", "owner.md"), (f"{base}.questions.yaml", "round/source/questions.yaml"),
+                      (f"{base}.parts.md", "round/source/parts.md")],
+        "lint_left": False,
+        "texts": "source",
+        "first": "none",  # the first turn: the first look, with nothing to correct yet
+        "writer": {"author": "apply"},
+        "used": {"author": ["rewritten", "unmarked"]},
+        "last_review": "",
+        "commits": False,
+        "saves": False,  # as rc.22: the loop saves nothing into the ticket (save_source after it does)
+        "parts": f"{base}.parts.md",
+    }
+
+
 REPLY_FIELDS = ["replies", "unchecked", "blocked", "upward", "rewritten", "unmarked", "questions", "ask", "summary"]
 GATE_BUDGET = 20000
 
 
 def place():
-    if PLACE == "feature":
+    if PLACE in ("feature", "source"):
         f = inp("feature")
         if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", f):
-            stop("place", f"the feature interview needs the feature's id, not {f!r}")
-        return feature_place(f)
+            stop("place", f"the {PLACE} place needs the feature's id, not {f!r}")
+        return feature_place(f) if PLACE == "feature" else source_place(f)
     if PLACE not in PLACES:
-        stop("place", f"{PLACE!r} is not a place of the round (the places so far: {', '.join([*PLACES, 'feature'])})")
+        stop("place", f"{PLACE!r} is not a place of the round (the places so far: {', '.join([*PLACES, 'feature', 'source'])})")
     return PLACES[PLACE]
 
 
@@ -253,7 +280,8 @@ def lint_config():
 # State that survives the iterations (rule 3 of the plan's 2.3).
 
 CARRY0 = {"author_n": 0, "kinds": {}, "review": "", "verdict": "", "gate_output": "", "quiet": 0,
-          "asked": False, "questions": "", "asks": [], "answers": 0, "decided": "", "before": None}
+          "asked": False, "questions": "", "asks": [], "answers": 0, "decided": "", "before": None,
+          "fixing": [], "corrected": {}}  # the source loop: what the next correction is to correct; each corrected example's next look
 
 
 def carry():
@@ -319,7 +347,21 @@ def render(name, values):
 
 def common_values():
     return {"subject": inp("subject"), "context": inp("context"), "kind": inp("kind"), "number": inp("number"),
-            "feature": inp("feature"), "pack": str(PACK)}
+            "feature": inp("feature"), "pack": str(PACK), "reference": inp("reference"), "artifacts": str(artifacts())}
+
+
+def keep_copies(pl, refresh=False):
+    """The source loop's own copies of the inputs its correction may not change (`protected` entries
+    whose copy is under round/): made at the loop's first turn from the files as they are; with
+    `refresh`, the parts' copy made again after a script wrote into the parts (look.py record and
+    unmarked), so what is put back is what the scripts last wrote."""
+    for path, copy in pl["protected"]:
+        if not copy.startswith("round/") or not os.path.isfile(path):
+            continue
+        dst = artifacts() / copy
+        if not dst.is_file() or (refresh and path == pl.get("parts")):
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(Path(path).read_bytes())
 
 
 # ---------------------------------------------------------------------------------------------
@@ -427,13 +469,20 @@ def pick():
         record_answer(pl, key, c["questions"], answer)
         logged = True
 
-    kind = "author"
+    # A place whose first turn writes nothing (the source loop's first look) has it while no turn of
+    # this run is decided; every other turn is an author turn.
+    kind = pl["first"] if pl.get("first") and not c["kinds"] else "author"
     k = c["kinds"].get(kind, 0) + 1
-    n = c["author_n"] + 1
+    n = c["author_n"] + (1 if kind == "author" else 0)
     marker = f"turn: {run_id()} {kind}{k}"
     resumed = marker in markers()
-    writer = "none" if resumed else pl["writer"][kind]
+    writer = "none" if resumed else pl["writer"].get(kind, "none")
     given = {"gate": c["gate_output"], "review": c["review"]}
+    if pl.get("first"):
+        # The source's correction is told what the checks said only when they refused the last one
+        # (text 29: "When this is a second attempt, the checks refused the first").
+        given["gate"] = c["gate_output"] if c["verdict"] == "fail" else ""
+        keep_copies(pl)
     prompt = ""
     if writer != "none":
         prompt = render(f"{pl['texts']}.{writer}.md", {**common_values(), **given})
@@ -489,9 +538,10 @@ def after():
 
 
 # ---------------------------------------------------------------------------------------------
-# The gate tables, by place: (name, command). Each runs in the checkout; exit 0 passes.
+# The gate tables, by place: (name, command) for the turn pick chose. Each runs in the checkout;
+# exit 0 passes.
 
-def table_architecture():
+def table_architecture(turn):
     kind = inp("kind")
     py = [sys.executable, "-B"]
     t = [("architecture.py --interview", py + [str(G / "architecture.py"), "--interview"]),
@@ -501,7 +551,7 @@ def table_architecture():
     return t
 
 
-def table_requirements():
+def table_requirements(turn):
     """The feature interview's check (rc.22's `check`): the requirements gate and that the feature
     fits a sprint and its budget; and, when `after` refused an `upward` entry, one failing line for
     each (its quote is not the owner's)."""
@@ -521,7 +571,23 @@ def table_requirements():
     return t
 
 
-TABLES = {"architecture": table_architecture, "requirements": table_requirements}
+def table_source(turn):
+    """The source loop's check of a correction (rc.23 S4): the requirements gate, and that the feature
+    still fits a sprint and its budget, run here where a failure has a writer (rc.22 ran feasibility.py
+    first at `result`); and that every example the correction unmarked is unmarked on the words of an
+    answer or a rule, word for word (look.py unmarked, on the reply `after` kept; it records each in
+    the parts). The first look's turn corrects nothing and runs none."""
+    if turn["kind"] != "author":
+        return []
+    f = inp("feature")
+    req = f"docs/requirements/{f}.yaml"
+    py = [sys.executable, "-B"]
+    return [("requirements.py", py + [str(G / "requirements.py"), req]),
+            ("feasibility.py", py + [str(G / "feasibility.py"), req]),
+            ("look.py unmarked", py + [str(G / "look.py"), "unmarked", f, str(state_dir() / "reply.json")])]
+
+
+TABLES = {"architecture": table_architecture, "requirements": table_requirements, "source": table_source}
 
 
 def gate():
@@ -530,7 +596,7 @@ def gate():
     turn = load(st / "turn.json", None)
     if turn is None:
         stop("gate", "no turn.json: pick did not run in this iteration")
-    table = TABLES[inp("gate") or PLACE]()
+    table = TABLES[inp("gate") or PLACE](turn)
     results = []
     for name, cmd in table:
         if callable(cmd):
@@ -555,7 +621,9 @@ def gate():
         room = max(GATE_BUDGET - len(heads) - 2, 0)
         output = heads + "\n\n" + (tails if len(tails) <= room else "[cut: the whole is gate.txt]\n" + tails[-room:])
     save(st / "gate.json", {"verdict": verdict, "output": output, "gates": [[n, ok] for n, ok, _ in results]})
-    record = "checkpoint" if not pl["commits"] else ""
+    if pl.get("parts"):
+        keep_copies(pl, refresh=True)  # look.py unmarked wrote into the parts
+    record = "checkpoint" if not pl["commits"] and pl.get("saves", True) else ""
     print(json.dumps({"verdict": verdict, "output": output, "save": bool(record), "record": record, "paths": ""},
                      ensure_ascii=False))
 
@@ -585,6 +653,10 @@ def commit():
                 stop("commit", "order.py ids printed no decisions: " + p.stdout[-300:])
         review = "checker"
         prompt = render(f"{pl['texts']}.review.md", values)
+    elif inp("review") == "source":
+        # The look at the source follows every turn of the source loop, the first included.
+        review = "source"
+        prompt = render(f"{pl['texts']}.review.md", common_values())
     # The marker last: a stop above leaves the turn unmarked, so a resume writes it again.
     mk = markers()
     if turn["marker"] not in mk:
@@ -622,7 +694,64 @@ def policy_interview(pl, c, turn, verdict, reply, review):
     return done, "\n\n".join(parts), note
 
 
-POLICIES = {"interview": policy_interview}
+def look_record(pl, c, raw, review):
+    """What the look at the source said, into the feature's parts by script, never by an agent
+    (rc.22's `source_record`): look.py record writes each verdict with what the source showed, and
+    an example the look left out as not seen; its counts and the look itself are kept in the run's
+    artifacts, where `sourced` reads them after the loop. Returns the look: its counts, the ids that
+    differ and each example's verdict."""
+    a = artifacts()
+    (a / "source-check.json").write_text(raw)
+    looks = sum(c["kinds"].values())  # this turn's look is counted already
+    p = subprocess.run([sys.executable, "-B", str(G / "look.py"), "record", inp("feature"), str(a / "source-check.json"),
+                        "--round", f"requirements {looks}"], capture_output=True, text=True)
+    sys.stderr.write(p.stderr)
+    try:
+        counts = json.loads(p.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        counts = None
+    if p.returncode or not isinstance(counts, dict):
+        stop("decide", "look.py record: " + (p.stdout + p.stderr).strip()[-600:])
+    keep_copies(pl, refresh=True)
+    verdicts = {str(e.get("id", "")): str(e.get("verdict", "")) for e in review["examples"] if isinstance(e, dict)}
+    return {"counts": counts, "verdicts": verdicts, "differs": sorted(i for i, v in verdicts.items() if v == "differs")}
+
+
+def policy_source(pl, c, turn, verdict, reply, review):
+    """rc.22's source loop (its `until_bash`: done when the look finds nothing that differs), with
+    the last correction looked at again (rc.23 S4, E47, E48): every turn ends with a look. Done when
+    the look saw no example at all (the record is not kept: a later run looks again), or when nothing
+    differs; another correction while the bound allows one; at the bound, done, with what still
+    differs named. A correction whose check fails is repaired by the next correction; when the bound
+    leaves none, the run stops, as rc.22's did on a correction its checks refused."""
+    look = c["look"]
+    bound = int(inp("bound") or 0)
+    made = c["kinds"].get("author", 0)  # corrections made, this one included
+    if turn["kind"] == "author":
+        for i in c["fixing"]:
+            c["corrected"] = {**c["corrected"], i: look["verdicts"].get(i, "not reported")}
+    c["fixing"] = []
+    if turn["kind"] == "author" and verdict != "pass":
+        if made >= bound:
+            g = load(state_dir() / "gate.json", {}).get("gates") or []
+            stop("decide", f"the correction of the source still fails its checks after {made} corrections "
+                           f"({', '.join(n for n, ok in g if not ok)}; the whole is {state_dir() / 'gate.txt'}), and the "
+                           "bound allows no more. Nothing of the source check is kept: start a fresh run, which looks "
+                           "at the source again")
+        c["fixing"] = look["differs"]
+        return False, "", "the correction's check fails: the next correction repairs it"
+    if not (look["counts"].get("holds", 0) + look["counts"].get("differs", 0)):
+        return True, "", "the look saw none of the examples: the record is not kept, and a later run looks again"
+    if not look["differs"]:
+        return True, "", ""
+    if made >= bound:
+        return True, "", (f"still differing after {made} corrections, the bound, and not corrected again: "
+                          + ", ".join(look["differs"]))
+    c["fixing"] = look["differs"]
+    return False, "", ""
+
+
+POLICIES = {"interview": policy_interview, "source": policy_source}
 
 
 def decide():
@@ -644,6 +773,9 @@ def decide():
             and not (isinstance(review, dict) and isinstance(review.get("findings"), list)):
         stop("decide", f"the review's reply has no list of findings: {raw[:300]!r}. Resume: the turn is "
                        "reviewed and decided again, not written again")
+    if inp("review") == "source" and not (isinstance(review, dict) and isinstance(review.get("examples"), list)):
+        stop("decide", f"the look at the source has no list of examples: {raw[:300]!r}. Resume: the turn is "
+                       "looked at and decided again, not written again")
     kind, n = turn["kind"], turn["n"]
     policy = POLICIES.get(inp("policy"))
     if policy is None:
@@ -656,7 +788,15 @@ def decide():
             c["review"] = raw
             if pl.get("last_review"):
                 (artifacts() / pl["last_review"]).write_text(raw)
+    if inp("review") == "source":
+        c["review"] = raw  # every turn's look, the first included: the next correction is given it
+        c["look"] = look_record(pl, c, raw, review)
     done, questions, note = policy(pl, c, turn, g["verdict"], reply, review)
+    if inp("review") == "source":
+        # The look's counts where `sourced` keeps them with the look, and with them each example a
+        # correction was given and what the next look saw of it, and why the loop ended.
+        save(artifacts() / "source-counts.json", {**c["look"]["counts"], "corrected": c["corrected"],
+                                                 "note": note if done else ""})
     out = {"done": done, "ask": bool(questions), "questions": "", "asks": "[]", "whom": "", "n": n, "kind": kind,
            "verdict": c["verdict"], "review": c["review"], "conflicts": "[]", "asked": bool(questions), "note": note,
            "turn": turn["marker"]}

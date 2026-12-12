@@ -1,4 +1,4 @@
-"""The shared round's script (.shared/gates/round.py, rc.23 S2, S3) at node level: its five steps run
+"""The shared round's script (.shared/gates/round.py, rc.23 S2 to S4) at node level: its five steps run
 as bdd-round/bdd-round.yaml runs them, in a scratch checkout with a bare remote, a function standing
 for each writer and reviewer, stand-in gates (fakes/round/gates.py) beside a copy of the script, and
 no Archon. The cases are the round stand's rows for the places switched so far, from
@@ -10,7 +10,9 @@ other role is the place's person's, an unused field of the reply, an unfilled pl
 answer saved at once, the `upward` quote held to the owner's answers); and the proof that the
 prompts moved: the rendered prompts of round 1 against rc.22's YAML text (fakes/round/rc22/) with
 its values filled in differ only by the texts of the plan's section 7 (23 for the architecture
-interview; 23, 28, 13 and 20 for the feature interview)."""
+interview; 23, 28, 13 and 20 for the feature interview; 29 and 23 for the source loop's correction).
+Column S, the source loop (rc.23 S4: H, E9, E11, E15, E17, E29w, E47, E47b, E47c, E48, E48b, E49,
+E50), runs on a two-page local reference with the pack's real look.py record and unmarked."""
 import difflib
 import json
 import os
@@ -25,14 +27,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 os.environ["GIT_CONFIG_GLOBAL"] = f"{FAKE_ROOT}/gitconfig"
 write(os.environ["GIT_CONFIG_GLOBAL"], "[user]\n\tname = fake\n\temail = fake@example.invalid\n[init]\n\tdefaultBranch = main\n")
 
-# The pack as the round sees it: round.py and its texts as they are, the gates stand-ins.
+# The pack as the round sees it: round.py, its texts and the pack's other gates as they are (the
+# source loop's look.py record and unmarked, upward.py), the five gates a place's table names
+# stand-ins.
 P = f"{FAKE_ROOT}/pack"
-os.makedirs(f"{P}/.shared/gates")
-shutil.copy(f"{G}/round.py", f"{P}/.shared/gates/round.py")
+shutil.copytree(G, f"{P}/.shared/gates", ignore=shutil.ignore_patterns("__pycache__"))
 shutil.copytree(f"{PACK}/bdd-round/texts", f"{P}/bdd-round/texts")
 for g in ("architecture.py", "launch.py", "order.py", "requirements.py", "feasibility.py"):
     shutil.copy(f"{HERE}/gates.py", f"{P}/.shared/gates/{g}")
-shutil.copy(f"{G}/upward.py", f"{P}/.shared/gates/upward.py")  # the round's own: an answer is known by its quote
 
 SUBJECT = "This sprint builds the features below on an architecture already decided (the base)."
 CONTEXT = "home: the home page\nabout: the about page"
@@ -128,18 +130,24 @@ class Interview:
 
     def iterate(self, writer, reviewer, kill=None):
         """One iteration, node by node as the block runs it. kill: the node at whose end the iteration
-        dies (its output lost: a resume runs the iteration again, with the same answer)."""
+        dies (its output lost: a resume runs the iteration again, with the same answer). `write` stands
+        for the writer node pick chose (`write` or `apply`), `review` for the reviewer commit chose
+        (`review` or `review_source`): a skipped one's output is empty."""
         it = {}
         for node in ("pick", "write", "after", "gate", "commit", "review", "decide"):
             if node == "write":
-                r = writer(it["pick"], it["pick"]["prompt"]) if it["pick"]["writer"] == "write" else ""
+                r = writer(it["pick"], it["pick"]["prompt"]) if it["pick"]["writer"] in ("write", "apply") else ""
                 it["reply"] = r if isinstance(r, str) else compact(r)  # a string: the output as the engine gives it
             elif node == "review":
-                r = reviewer(it["pick"]["n"], it["commit"]["review_prompt"]) if it["commit"]["review"] == "checker" else ""
+                r = reviewer(it["pick"]["n"], it["commit"]["review_prompt"]) if it["commit"]["review"] in ("checker", "source") else ""
                 it["review"] = r if isinstance(r, str) else compact(r)
             else:
-                env = {"pick": {"PREV_ASK": self.prev_ask, "PREV_DECIDE": self.prev_decide}, "after": {"THIS_WRITE": it.get("reply", ""), "THIS_APPLY": ""},
-                       "decide": {"THIS_REVIEW": it.get("review", ""), "THIS_REVIEW_SOURCE": "", "THIS_REVIEW_TESTS": ""}
+                wrote, looked = it.get("pick", {}).get("writer"), it.get("commit", {}).get("review")
+                env = {"pick": {"PREV_ASK": self.prev_ask, "PREV_DECIDE": self.prev_decide},
+                       "after": {"THIS_WRITE": it.get("reply", "") if wrote == "write" else "",
+                                 "THIS_APPLY": it.get("reply", "") if wrote == "apply" else ""},
+                       "decide": {"THIS_REVIEW": it.get("review", "") if looked == "checker" else "",
+                                  "THIS_REVIEW_SOURCE": it.get("review", "") if looked == "source" else "", "THIS_REVIEW_TESTS": ""}
                        }.get(node, {})
                 out, err = self.step(node, **env)
                 if out is None:
@@ -788,6 +796,336 @@ g2 = its[1]["gate"]
 check(json.loads(iv.file(FUP) or "null") == [dict(UP, quote="X1: yes")] and "== upward: FAIL: upward: an entry has no `what`" in g2["output"]
       and "not in the owner's log" not in g2["output"],
       "E46:F, Fable's F2: `X1: yes`, a whole line of an answer, is quoted; an entry with no `what` is refused as such", g2["output"][:400])
+
+# ---------------------------------------------------------------------------------------------
+# Column S: the source loop (rc.23 S4), the same block with the source's parameters. Its first turn
+# writes nothing and is looked at; each later turn is a correction on `apply`, checked by the stand-in
+# requirements and feasibility gates and the pack's real look.py unmarked, then looked at again;
+# decide writes every look into the parts with the pack's real look.py record. The source is a
+# two-page local reference (reference/index.html, reference/about.html); the look stand-in reads it.
+
+SREQ0 = """feature: home
+catalogue: home.questions.yaml
+rules:
+- id: R4
+  rule: When the page opens, the hero shall show the heading.
+  examples:
+  - id: R4.d
+    given: a 1280x800 window
+    when: / opens
+    then: the heading reads "Software that ships"
+    on_reference: true
+- id: R12
+  rule: When the about page opens, it shall name the team.
+  examples:
+  - id: R12.b
+    given: a 1280x800 window
+    when: /about opens
+    then: the heading reads "Our team"
+    on_reference: true
+- id: R13
+  rule: While the pointer is over the slider, the slider shall pause.
+  examples:
+  - id: R13.a
+    given: a 1280x800 window
+    when: the pointer rests on the slider for 6 s
+    then: the slider stays on its first slide
+    on_reference: true
+"""
+SPARTS0 = "# Parts\n\n- the hero: heading \"Software that lasts\", 48 px\n- the about page: heading \"Our team\"\n"
+Q4 = "Q4: the slider pauses while the pointer is over it"
+SLOG0 = FLOG0 + f"\n## Round 2\n\n### Asked\n\n**Q4** Does the slider pause on hover? — default: no\n\n### Answered\n\n{Q4}\n"
+SPARTS = "docs/requirements/home.parts.md"
+SPL = {"key": "source", "log": FLOG, "cat": FCAT, "own_file": FREQ,
+     "inputs": {"place": "source", "feature": "home", "own": FREQ, "gate": "source", "review": "source", "policy": "source",
+                "bound": "2", "reference": "local reference"},
+     "base": {"docs/requirements/product.brief.md": "The brief.\n", "docs/requirements/plan/rules.md": "Every page loads fast.\n",
+              "docs/requirements/home.brief.md": "The brief.\n\n## This feature\n\nthe home page\n",
+              "docs/architecture/app.yaml": "version: 1\nreference:\n  cwd: reference\n  start: [python3, -m, http.server]\n  ready: /\n",
+              "reference/index.html": "<h1>Software that lasts</h1>\n<div class=\"slider\">three slides, six seconds each, on hover too</div>\n",
+              "reference/about.html": "<h1>Our team</h1>\n"},
+     "work": {FREQ: SREQ0, FCAT: FCAT0, FLOG: SLOG0, SPARTS: SPARTS0}}
+
+
+def marked():
+    """The examples of home.yaml marked on_reference, as the look stand-in finds them: {id: (when, then)}."""
+    out, cur = {}, None
+    for line in read(f"{CUR.repo}/{FREQ}", "").splitlines():
+        m = re.match(r"\s*- id: (R\d+\.[a-z])$", line)
+        if m:
+            cur = {"id": m.group(1)}
+            continue
+        m = re.match(r"\s+(when|then): (.*)$", line)
+        if cur and m:
+            cur[m.group(1)] = m.group(2)
+        if cur and line.strip() == "on_reference: true":
+            out[cur["id"]] = (cur.get("when", ""), cur.get("then", ""))
+    return out
+
+
+def page_look(n, prompt, differs=None, not_seen=False):
+    """The look at the two-page local reference: each marked example on the page its `when` opens;
+    it holds when the words its `then` quotes are on that page. `differs` names ids the look finds
+    differing whatever the page says (a scenario's)."""
+    ex = []
+    for eid, (when, then) in marked().items():
+        page = "about.html" if "/about" in when else "index.html"
+        html = read(f"{CUR.repo}/reference/{page}")
+        h1 = re.search(r"<h1>(.*?)</h1>", html).group(1)
+        q = re.search(r'"(.*?)"', then)
+        v = "differs" if (differs is not None and eid in differs) or (differs is None and q and q.group(1) not in html) else "holds"
+        if not_seen:
+            v = "not_seen"
+        ex.append({"id": eid, "verdict": v, "seen": "" if not_seen else f"the heading reads \"{h1}\" at 120 px from the top",
+                   "at": f"1280x800 /{page.replace('index.html', '').replace('.html', '')}"})
+    return {"examples": ex}
+
+
+def looks(table):
+    """A look stand-in whose look number (the turn's corrections so far, plus one) is table[look]:
+    a list of ids that differ, "not_seen", or "" (a reply that is no look); else the page look."""
+    def look(n, prompt):
+        v = table.get(n + 1, None)
+        if v is None:
+            return page_look(n, prompt)
+        if v == "not_seen":
+            return page_look(n, prompt, not_seen=True)
+        if isinstance(v, str):
+            return v
+        return page_look(n, prompt, differs=v)
+    return look
+
+
+def then_to(eid, words):
+    """A correction: the example's `then` rewritten to the source's words."""
+    def w(pk, pr, **reply):
+        text = read(FREQ)
+        block = text.split(f"- id: {eid}\n", 1)
+        head, rest = block[0], block[1]
+        rest = re.sub(r"then: .*", f"then: the heading reads \"{words}\"", rest, count=1)
+        write(FREQ, f"{head}- id: {eid}\n{rest}")
+        return {**REPLY0, "rewritten": [eid], **reply}
+    return w
+
+
+def unmark(eid, quote):
+    """A correction: the example keeps its words and loses on_reference, by Q4's answer."""
+    def w(pk, pr, **reply):
+        head, rest = read(FREQ).split(f"- id: {eid}\n", 1)
+        rest = rest.replace("    on_reference: true\n", "", 1)
+        write(FREQ, f"{head}- id: {eid}\n{rest}")
+        return {**REPLY0, "unmarked": [{"id": eid, "by": "Q4", "quote": quote}], **reply}
+    return w
+
+
+def same_s(pk, pr):
+    return {**REPLY0}
+
+
+def scase(name, writer=None, reviewer=None, **kw):
+    return run_case(name, pl=SPL, writer=writer or same_s, reviewer=reviewer or page_look, **kw)
+
+
+def sstate(iv, f):
+    return f"{iv.art}/round/source/{f}"
+
+
+def kinds(its):
+    return [f"{it['pick']['kind']}{it['pick']['k']}" for it in its if "pick" in it]
+
+
+def counts(iv):
+    return jload(f"{iv.art}/source-counts.json")
+
+
+# The proof that the prompts moved (S4): the first look's prompt and the first correction's, as
+# rendered, against rc.22's source_check and source_fix with their values filled in (the reference
+# `local reference`, the look's whole reply where rc.22 had $source_check.output): the look's is rc.22's
+# word for word (whitespace aside: `{{reference}}` stands on one line); the correction's differs only by
+# text 29 (its {{gate}} empty: the checks refused nothing yet) and text 23.
+iv, its = scase("s-proof", writer=by_turn({1: then_to("R4.d", "Software that lasts")}, same_s))
+rcs = {k: read(f"{HERE}/rc22/source.{k}.txt") for k in ("review", "apply")}
+
+
+def sfilled(text, look=""):
+    for a, b in (("$reference.output.kind", "local"), ("$reference.output.where", "reference"), ("$INPUTS.feature", "home"),
+                 ("$source_check.output", look), ("$PACK_DIR", P), ("$ARTIFACTS_DIR", iv.art)):
+        text = text.replace(a, b)
+    return text
+
+
+look1 = its[0]["review"]
+check(fold(its[0]["commit"]["review_prompt"]) == fold(sfilled(rcs["review"])) and its[0]["commit"]["review"] == "source",
+      "the prompt move (S): the first look's prompt is rc.22's source_check with its values, word for word")
+check(its[1]["commit"]["review_prompt"] == its[0]["commit"]["review_prompt"], "S: every look is given the same prompt")
+T29 = "When this is a second attempt, the checks refused the first; what they said:"
+GIT_END = "Reading git (`git diff`, `git status`, `git log`, `git show`) is fine."
+why = only_plan_edits(sfilled(rcs["apply"], look1), its[1]["pick"]["prompt"],
+                      [("Correct each example that `differs`,", f"{T29} Correct each example that `differs`,"), (GIT_END, f"{GIT_END} {T23}")])
+check(not why, "the prompt move (S): the first correction's prompt is rc.22's source_fix with the look it follows, and only texts 29 and 23 added",
+      "; ".join(why))
+check(f"and here:\n\n{look1}\n\n{T29}\n\n\n\nCorrect each" in its[1]["pick"]["prompt"],
+      "text 29: its own paragraph after the look, the checks' words empty when they refused nothing")
+check("{{" not in its[1]["pick"]["prompt"] + its[0]["commit"]["review_prompt"] and "$" not in its[1]["pick"]["prompt"],
+      "S: every placeholder is filled, no node reference is left")
+
+# H:S: the first look finds R4.d differing from the source; one correction rewrites it from what the
+# source shows; the second look finds every example holding: done. Nobody asked, nothing committed or saved.
+check(done(its) and kinds(its) == ["none1", "author1"] and [it["pick"]["writer"] for it in its] == ["none", "apply"]
+      and not asks(its), "H:S: the first turn only looks; the correction runs on apply; the second look ends it", str(kinds(its)))
+check(git("log", "--format=%s", cwd=iv.repo).out.strip() == "base" and not any(it["gate"]["save"] for it in its)
+      and jload(sstate(iv, "turns.json")) == ["turn: run-s-proof none1", "turn: run-s-proof author1"],
+      "H:S: nothing committed and nothing saved into the ticket in the loop (as rc.22); each turn marked in the run's artifacts")
+check(its[0]["gate"]["output"] == "pass" and "== requirements.py: pass" not in its[0]["gate"]["output"]
+      and its[1]["gate"]["verdict"] == "pass", "H:S: the first look's turn runs no gate; the correction's runs the source table")
+parts = iv.file(SPARTS)
+check(parts.startswith(SPARTS0) and "## Examples checked on the source" in parts
+      and re.search(r"- R4\.d: differs, at 1280x800 /: the heading reads \"Software that lasts\".*check requirements 1\]", parts)
+      and re.search(r"- R4\.d: holds, .*check requirements 2\]", parts),
+      "H:S: both looks are in the parts by look.py record, each with its check's number; what the parts held stays", parts[-600:])
+c = counts(iv)
+check(c["holds"] == 3 and c["differs"] == 0 and c["corrected"] == {"R4.d": "holds"} and json.loads(read(f"{iv.art}/source-check.json"))
+      == json.loads(its[1]["review"]), "H:S: the last look and its counts where sourced keeps them, with the corrected example "
+      "and what the look after it saw", str(c))
+iv, its = scase("s-h0", reviewer=looks({1: []}))
+check(done(its) and kinds(its) == ["none1"] and counts(iv)["holds"] == 3, "H:S: a first look that finds nothing differing ends the loop with no writer")
+
+# E9:S, E47: the correction breaks the form; its check fails; the look still follows; the next
+# correction is given the checks' words (text 29) and repairs; the third look ends it.
+def breaks_s(pk, pr):
+    with open(FREQ, "a") as f:
+        f.write("# BROKEN\n")
+    return then_to("R4.d", "Software that lasts")(pk, pr)
+
+
+def repairs_s(pk, pr):
+    write(FREQ, read(FREQ).replace("# BROKEN\n", ""))
+    return {**REPLY0}
+
+
+iv, its = scase("s-e47", writer=by_turn({1: breaks_s, 2: repairs_s}, same_s))
+g2 = its[1]["gate"]
+check(g2["verdict"] == "fail" and g2["output"].startswith("== requirements.py: FAIL: docs/requirements/home.yaml: R999")
+      and "== feasibility.py: pass" in g2["output"] and "== look.py unmarked: pass" in g2["output"] and its[1]["commit"]["review"] == "source",
+      "E9:S, E47: a correction that breaks the form fails its check (one line per gate); the source is looked at anyway", g2["output"][:300])
+check(f"{T29}\n\n{g2['output']}\n\nCorrect each" in its[2]["pick"]["prompt"] and done(its) and kinds(its) == ["none1", "author1", "author2"],
+      "E47: the second correction is given the checks' words and repairs; the third look ends the loop", str(kinds(its)))
+iv, its = scase("s-e47b", writer=by_turn({1: lambda pk, pr: (open(FREQ, "a").write("# OVER\n"), then_to("R4.d", "Software that lasts")(pk, pr))[1],
+                                          2: lambda pk, pr: (write(FREQ, read(FREQ).replace("# OVER\n", "")), {**REPLY0})[1]}, same_s))
+check(its[1]["gate"]["verdict"] == "fail" and "== feasibility.py: FAIL" in its[1]["gate"]["output"] and done(its) and len(its) == 3,
+      "E47b: feasibility.py runs after the correction, where its failure has a writer, not first at result")
+
+# The bound with a failing check: both corrections refused; the run stops, naming the checks.
+iv, its = scase("s-bound-fail", writer=breaks_s)
+st = stopped(its)
+check(st and st[0] == "decide" and "still fails its checks after 2 corrections (requirements.py;" in st[1] and "start a fresh run" in st[1]
+      and len(its) == 3, "S: a correction still refused at the bound stops the run, as rc.22's did, saying what to do", str(st))
+
+# E11:S: a look whose reply has no list of examples is a technical stop at decide; the resume looks
+# again and decides, with no writer.
+iv, its = scase("s-e11", reviewer=looks({1: ""}))
+st = stopped(its)
+check(st and st[0] == "decide" and "the look at the source has no list of examples" in st[1] and not os.path.exists(f"{iv.art}/source-counts.json"),
+      "E11:S: a look with no list of examples stops at decide, nothing recorded of it", str(st))
+again = iv.iterate(in_repo(same_s), page_look)
+check(again.get("pick", {}).get("writer") == "none" and again.get("decide", {}).get("done") is False and counts(iv)["differs"] == 1,
+      "E11:S: the resume looks again and decides; the first look's turn needs no writer", str(again.get("stop")))
+
+# E15:S: a correction that writes outside the requirements file stops at after; a resume with the
+# path still there stops at pick; once it is put back, the correction is written again.
+iv, its = scase("s-e15", writer=by_turn({1: lambda pk, pr: (write("docs/x.md", "outside\n"), then_to("R4.d", "Software that lasts")(pk, pr))[1]},
+                                        same_s))
+st = stopped(its)
+check(st and st[0] == "after" and "changed paths outside its write-set: docs/x.md" in st[1]
+      and jload(sstate(iv, "turns.json")) == ["turn: run-s-e15 none1"], "E15:S: a path outside home.yaml stops the correction at after", str(st))
+again = iv.iterate(in_repo(then_to("R4.d", "Software that lasts")), page_look)
+check(again.get("stop", ("",))[0] == "pick" and "docs/x.md" in again["stop"][1], "E15:S: the resume stops at pick while the path is there")
+os.remove(f"{iv.repo}/docs/x.md")
+write(f"{iv.repo}/{FREQ}", SREQ0)  # the operator puts the turn's own file back too (as git would)
+again = iv.iterate(in_repo(then_to("R4.d", "Software that lasts")), page_look)
+check(again.get("pick", {}).get("writer") == "apply" and again.get("decide", {}).get("done"),
+      "E15:S: put back, the resume writes the correction again and the loop ends", str(again.get("stop")))
+
+# E47c: a correction that edits the parts, the catalogue and the owner's log: each is put back from
+# the loop's own copy (the parts as the last look wrote them), and the correction goes on.
+def e47c(pk, pr):
+    with open(SPARTS, "a") as f:
+        f.write("\nR4.d differs, says the writer\n")
+    with open(FLOG, "a") as f:
+        f.write("\nQ99: the writer's own answer\n")
+    write(FCAT, FCAT0.replace("- id: Q5\n", "- id: Q5-dropped\n"))
+    return then_to("R4.d", "Software that lasts")(pk, pr)
+
+
+iv, its = scase("s-e47c", writer=by_turn({1: e47c}, same_s))
+pb = its[1]["after"]["put_back"]
+check(sorted(pb) == sorted([SPARTS, FLOG, FCAT]) and "says the writer" not in iv.file(SPARTS) and iv.file(FLOG) == SLOG0
+      and iv.file(FCAT) == FCAT0 and "check requirements 1]" in iv.file(SPARTS) and done(its),
+      "E47c: the parts, the owner's log and the catalogue the correction changed are put back; the first look's lines stay", str(pb))
+
+# E17:S: a correction that commits by itself inside home.yaml: its commit is the turn's change.
+def selfc_s(pk, pr):
+    r = then_to("R4.d", "Software that lasts")(pk, pr)
+    git("add", FREQ, cwd=".")
+    git("commit", "-qm", "writer's own commit", cwd=".")
+    return r
+
+
+iv, its = scase("s-e17", writer=by_turn({1: selfc_s}, same_s))
+check(done(its) and its[1]["after"]["changed"] == [FREQ], "E17:S: a self-made commit inside the write-set is the correction's change; done")
+
+# E29w:S: the iteration dies after the correction's writer: the resume writes it again.
+iv, its = scase("s-e29w", writer=by_turn({1: then_to("R4.d", "Software that lasts")}, same_s), most=1)
+died = iv.iterate(in_repo(by_turn({1: then_to("R4.d", "Software that lasts")}, same_s)), page_look, kill="write")
+again = iv.loop(writer=in_repo(then_to("R4.d", "Software that lasts")), reviewer=page_look)
+check(died.get("killed") == "write" and [it["pick"]["writer"] for it in again] == ["apply"] and done(again)
+      and jload(sstate(iv, "turns.json")) == ["turn: run-s-e29w none1", "turn: run-s-e29w author1"],
+      "E29w:S: a correction that died before it was recorded is written again on resume", str(kinds(again)))
+
+# E48: the first look finds R4.d, the second R12.b (R4.d now holds): each corrected example is looked
+# at again, the last correction too; three looks, two corrections.
+iv, its = scase("s-e48", writer=by_turn({1: then_to("R4.d", "Software that lasts"), 2: then_to("R12.b", "Our team")}, same_s),
+                reviewer=looks({1: ["R4.d"], 2: ["R12.b"], 3: []}))
+c = counts(iv)
+check(done(its) and kinds(its) == ["none1", "author1", "author2"] and c["corrected"] == {"R4.d": "holds", "R12.b": "holds"}
+      and c["note"] == "" and "check requirements 3]" in iv.file(SPARTS),
+      "E48: the second correction is looked at once more; the kept counts say each corrected example holds", str(c))
+
+# E48b: still differing at the bound: done, and the record names what differs and was not corrected again.
+iv, its = scase("s-e48b", writer=by_turn({1: then_to("R4.d", "Software that lasts"), 2: then_to("R12.b", "Our team")}, same_s),
+                reviewer=looks({1: ["R4.d"], 2: ["R12.b"], 3: ["R13.a"]}))
+c = counts(iv)
+check(done(its) and len(its) == 3 and c["differs"] == 1 and c["corrected"] == {"R4.d": "holds", "R12.b": "holds"}
+      and c["note"] == "still differing after 2 corrections, the bound, and not corrected again: R13.a"
+      and its[-1]["decide"]["note"] == c["note"], "E48b: at the bound the loop ends and the kept record names what still differs", str(c))
+
+# E49: the source could not be looked at: nothing is corrected, and the counts say the record is not kept.
+iv, its = scase("s-e49", reviewer=looks({1: "not_seen"}))
+c = counts(iv)
+check(done(its) and kinds(its) == ["none1"] and c["holds"] + c["differs"] == 0 and c["not_seen"] == 3
+      and "not kept" in its[0]["decide"]["note"], "E49: every example not seen: no correction, and the record is not kept", str(c))
+
+# E50: a correction unmarks R13.a on Q4's answer with a quote one word off: the pack's real look.py
+# unmarked refuses it, a failing line of the check; the next correction reads it and quotes exactly.
+iv, its = scase("s-e50", writer=by_turn({1: unmark("R13.a", "the slider stops while the pointer is over it"),
+                                         2: lambda pk, pr: {**REPLY0, "unmarked": [{"id": "R13.a", "by": "Q4", "quote": Q4[4:]}]}}, same_s),
+                reviewer=looks({1: ["R13.a"], 2: [], 3: []}))
+g2 = its[1]["gate"]
+check(g2["verdict"] == "fail" and "== look.py unmarked: FAIL: R13.a: its quote is not, word for word, in the brief, the answers, an owner's log "
+      "or the product's rules: 'the slider stops while the pointer is over it'" in g2["output"] and "== requirements.py: pass" in g2["output"],
+      "E50: the real look.py unmarked refuses a quote one word off", g2["output"][:400])
+parts = iv.file(SPARTS)
+check(g2["output"] in its[2]["pick"]["prompt"] and done(its) and len(its) == 3 and its[2]["gate"]["verdict"] == "pass"
+      and parts.count("- R13.a: unmarked, the source's behaviour is not what it promises, by Q4: \"the slider pauses while the pointer is over it\"") == 1,
+      "E50: the next correction is given the refusal, quotes Q4 exactly, and look.py unmarked records it in the parts once", parts[-400:])
+
+# Text 23, open point 18: a correction that fills a field it does not use: left out, named, nothing stops.
+iv, its = scase("s-unused", writer=by_turn({1: lambda pk, pr: then_to("R4.d", "Software that lasts")(pk, pr, questions="Shall I?")}, same_s))
+check(done(its) and its[1]["after"]["note"] == "the reply filled fields this turn does not use, left out: questions"
+      and jload(sstate(iv, "reply.json")) == {"rewritten": ["R4.d"], "unmarked": []}, "S: an unused field filled is left out and named")
+iv, its = scase("s-lacks", writer=by_turn({1: lambda pk, pr: {"summary": "done"}}, same_s))
+st = stopped(its)
+check(st and st[0] == "after" and "the writer's reply lacks rewritten, unmarked" in st[1], "S, Fable's S2 F2: a correction's reply without its fields stops at after")
 
 # The round's ticket save (bdd-round/scripts/round-save.ts) against the fake forge host, as Archon
 # runs a script node: a checkpoint saves every changed file and the brief, keeping the ticket open
