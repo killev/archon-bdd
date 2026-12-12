@@ -67,7 +67,11 @@ questions: []
   from) and starts it, and an example it also shows is marked `on_reference: true`. Such an
   example says of the source only what `<feature>.parts.md` records of it, measured there
   (each position, order, alignment, size, text and state): a relation nobody measured is
-  not written. The feature's pages are measured on the reference before anyone asks
+  not written. A place or a size that depends on how long a text is holds only with that
+  text on the page: the example's `given` names the content, and the parts hold it whole, so
+  a test can set it up. Where the parts do not hold it, the example states what does not
+  depend on it (the gap from the part above, the alignment, the order), with the numbers the
+  parts give. The feature's pages are measured on the reference before anyone asks
   anything (`<pack>/.shared/gates/look.py`; every number with its unit, each relation an
   example could state as a fact of its own), and after the interview the checker of the other
   provider looks at every such example on the source; a script writes what it saw into the
@@ -113,6 +117,13 @@ questions: []
   Or it is restated, with the owner's words or a named standard as its source, as what a
   test observes. One answer may so make two rules: the part a test observes, with its
   examples, and the part review checks.
+- **A rule holds of the product as a commit has it.** A test, a reviewer reading the
+  repository or running the work on this computer, or a person looking at the deployment can
+  hold it. Work to be carried out on a running copy or on the deployment (content entered,
+  data moved, an account made) is no rule: a sprint's delivery carries out none. The brief's
+  sentence for it is traced by an `excluded` entry that quotes the owner's word on who does it
+  (the product's log, `Work outside the sprints`), or, where the owner has not said, by a
+  question. What the product must offer for that work is a rule like any other.
 - **A promise only a person can observe** (what a screen reader says when listened to, how
   it is on a physical device, a figure that exists only on the live deployment) is checked in
   two parts. What a test or the review can establish stays an example or a `verify: review`
