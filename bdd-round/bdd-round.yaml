@@ -14,7 +14,10 @@ description: |
 inputs:
   place:
     required: true
-    description: "The place: `architecture` (the places switched so far)."
+    description: "The place: `architecture` or `feature` (the places switched so far)."
+  feature:
+    default: ""
+    description: "The feature's id, in the feature interview."
   own:
     required: true
     description: "The author turn's write-set: paths and globs, space-separated (a folder ends with `/`)."

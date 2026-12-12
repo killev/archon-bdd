@@ -1,13 +1,17 @@
-"""The shared round's script (.shared/gates/round.py, rc.23 S2) at node level: its five steps run as
-bdd-round/bdd-round.yaml runs them, in a scratch checkout with a bare remote, a function standing for
-each writer and reviewer, stand-in gates (fakes/round/gates.py) beside a copy of the script, and no
-Archon. The cases are the round stand's rows for the places switched so far (the architecture
-interview, column A of tasks/v4-impl/round-edge-cases.md: H, E3, E4, E9, E11, E12, E14, E15, E17,
-E18, E19, E21, E23 as rc.22 has it, E29c, E29w, E32, E44, E45), what the pack adds beyond the stand
-(a checker's finding marked `owner` is the architect's, an unused field of the reply, an unfilled
-placeholder, the answer saved at once), and the proof that the prompts moved: the rendered prompts of
-round 1 against rc.22's YAML text (fakes/round/rc22/) with its values filled in differ only by
-text 23."""
+"""The shared round's script (.shared/gates/round.py, rc.23 S2, S3) at node level: its five steps run
+as bdd-round/bdd-round.yaml runs them, in a scratch checkout with a bare remote, a function standing
+for each writer and reviewer, stand-in gates (fakes/round/gates.py) beside a copy of the script, and
+no Archon. The cases are the round stand's rows for the places switched so far, from
+tasks/v4-impl/round-edge-cases.md: the architecture interview (column A: H, E3, E4, E9, E11, E12,
+E14, E15, E17, E18, E19, E21, E23 as rc.22 has it, E29c, E29w, E32, E44, E45) and the feature
+interview (column F: H, E3, E4, E9, E14, E15, E17, E18, E21, E23 as rc.22 has it, E29c, E29w, E32,
+E34, E43, E44, E45, E46); what the pack adds beyond the stand (a checker's finding marked for the
+other role is the place's person's, an unused field of the reply, an unfilled placeholder, the
+answer saved at once, the `upward` quote held to the owner's answers); and the proof that the
+prompts moved: the rendered prompts of round 1 against rc.22's YAML text (fakes/round/rc22/) with
+its values filled in differ only by the texts of the plan's section 7 (23 for the architecture
+interview; 23, 28, 13 and 20 for the feature interview)."""
+import difflib
 import json
 import os
 import re
@@ -26,7 +30,7 @@ P = f"{FAKE_ROOT}/pack"
 os.makedirs(f"{P}/.shared/gates")
 shutil.copy(f"{G}/round.py", f"{P}/.shared/gates/round.py")
 shutil.copytree(f"{PACK}/bdd-round/texts", f"{P}/bdd-round/texts")
-for g in ("architecture.py", "launch.py", "order.py"):
+for g in ("architecture.py", "launch.py", "order.py", "requirements.py", "feasibility.py"):
     shutil.copy(f"{HERE}/gates.py", f"{P}/.shared/gates/{g}")
 
 SUBJECT = "This sprint builds the features below on an architecture already decided (the base)."
@@ -57,32 +61,57 @@ def compact(v):
     return json.dumps(v, separators=(",", ":"), ensure_ascii=False)
 
 
-def new_repo(name):
+# The places: what a run of each interview's loop starts from. `base` is committed; `work` is the
+# interview's own work before the loop, not committed (the lenses' catalogue; in the feature
+# interview also the draft and the owner's log, restored from the ticket by the parent run).
+A = {"key": "architecture", "inputs": INPUTS, "log": LOG, "cat": CAT, "base": BASE, "own_file": "docs/architecture/data.yaml",
+     "work": {"docs/architecture/interview/lens-questions.yaml": "- id: L1\n"}}
+FLOG = "docs/requirements/home.owner.md"
+FCAT = "docs/requirements/home.questions.yaml"
+FREQ = "docs/requirements/home.yaml"
+FUP = "docs/requirements/home.upward.json"
+FLOG0 = ("# The product owner's answers\n\nWord for word, as given, written by the workflow and never by an agent.\n\n"
+         "## Round 1\n\n### Asked\n\n**Q1** Does the slider keep the source's order? — default: yes\n\n### Answered\n\nQ1: standard\n")
+FREQ0 = "feature: home\ncatalogue: home.questions.yaml\nrules: []\n"
+FCAT0 = "- id: Q1\n  ask: Keep the source's order?\n- id: Q5\n  ask: Pause on hover?\n- id: Q7\n  ask: How many photos?\n"
+F = {"key": "feature", "log": FLOG, "cat": FCAT, "own_file": FREQ,
+     "inputs": {"place": "feature", "feature": "home", "own": "docs/requirements/home.yaml docs/requirements/home.design/",
+                "gate": "requirements", "review": "checker", "policy": "interview", "whom": "owner", "number": "7"},
+     "base": {"docs/requirements/product.brief.md": "The brief.\n", "docs/requirements/plan/rules.md": "Every page loads fast.\n",
+              "docs/requirements/home.brief.md": "The brief.\n\n## This feature\n\nthe home page\n",
+              "docs/requirements/home.parts.md": "# Parts\n\n- the slider\n"},
+     "work": {FREQ: FREQ0, FCAT: FCAT0, FLOG: FLOG0}}
+
+
+def new_repo(name, pl=None):
+    pl = pl or A
     d = f"{FAKE_ROOT}/{name}"
     must(["git", "init", "-q", "--bare", f"{d}.git"])
     os.makedirs(d)
-    for p, t in BASE.items():
+    for p, t in pl["base"].items():
         write(f"{d}/{p}", t)
     git("init", "-q", cwd=d)
     git("remote", "add", "origin", f"file://{d}.git", cwd=d)
     git("add", "-A", cwd=d)
     git("commit", "-qm", "base", cwd=d)
     git("push", "-q", "origin", "main", cwd=d)
-    # The interview's own work before the loop, not committed (as the lenses' catalogue is).
-    write(f"{d}/docs/architecture/interview/lens-questions.yaml", "- id: L1\n")
+    for p, t in pl["work"].items():
+        write(f"{d}/{p}", t)
     return d
 
 
 class Interview:
-    """One run of the architecture interview's loop: its artifacts, its run id, its checkout."""
+    """One run of an interview's loop: its artifacts, its run id, its checkout, its place."""
 
-    def __init__(self, name, repo=None, rid=None):
+    def __init__(self, name, repo=None, rid=None, pl=None):
+        self.pl = pl or A
         self.name, self.rid = name, rid or f"run-{name}"
         self.art = f"{FAKE_ROOT}/art-{name}-{self.rid}"
         os.makedirs(self.art)
-        self.repo = repo or new_repo(name)
-        # The host's `baseline` and `asks`: the run's copies of the log and the catalogue.
-        for p, c in ((LOG, "owner.md"), (CAT, "questions.yaml")):
+        self.repo = repo or new_repo(name, self.pl)
+        # The host's `baseline` and `asks` (`catalogue_copy` in the feature interview): the run's
+        # copies of the log and the catalogue.
+        for p, c in ((self.pl["log"], "owner.md"), (self.pl["cat"], "questions.yaml")):
             if os.path.isfile(f"{self.repo}/{p}"):
                 shutil.copy(f"{self.repo}/{p}", f"{self.art}/{c}")
         self.prev_ask = ""
@@ -90,7 +119,7 @@ class Interview:
 
     def step(self, step, **env):
         e = {"ARTIFACTS_DIR": self.art, "ARCHON_NODE_EXECUTION": compact({"runId": self.rid}), "PACK_DIR": P,
-             **{f"INPUTS_{k.upper()}": v for k, v in INPUTS.items()}, **env}
+             **{f"INPUTS_{k.upper()}": v for k, v in self.pl["inputs"].items()}, **env}
         r = run(["python3", "-B", f"{P}/.shared/gates/round.py", step], cwd=self.repo, extra_env=e)
         if r.rc:
             return None, r.err
@@ -150,15 +179,15 @@ class Interview:
     def next_n(self, it=None):
         if it is not None:
             return it["pick"]["n"]
-        return jload(f"{self.art}/round/architecture/carry.json")["author_n"] + 1 \
-            if os.path.isfile(f"{self.art}/round/architecture/carry.json") else 1
+        c = f"{self.art}/round/{self.pl['key']}/carry.json"
+        return jload(c)["author_n"] + 1 if os.path.isfile(c) else 1
 
     def file(self, path):
         return read(f"{self.repo}/{path}", "")
 
 
 def good(pk, prompt, **reply):
-    p = "docs/architecture/data.yaml"
+    p = CUR.pl["own_file"]
     with open(p, "a") as f:
         f.write(f"# turn {pk['n']}\n")
     return {**REPLY0, **reply}
@@ -207,7 +236,7 @@ def in_repo(fn):
 
 def run_case(name, **kw):
     global CUR
-    CUR = Interview(name, repo=kw.pop("repo", None), rid=kw.pop("rid", None))
+    CUR = Interview(name, repo=kw.pop("repo", None), rid=kw.pop("rid", None), pl=kw.pop("pl", None))
     w = kw.pop("writer", None)
     its = CUR.loop(writer=in_repo(w or good), **kw)
     return CUR, its
@@ -475,6 +504,262 @@ iv, its = run_case("placeholder")
 shutil.copy(f"{FAKE_ROOT}/write.md", f"{P}/bdd-round/texts/architecture.write.md")
 st = stopped(its)
 check(st and st[0] == "pick" and "architecture.write.md: no value for {{nope}}" in st[1], "risk 2: a placeholder left unfilled stops pick by name")
+
+# ---------------------------------------------------------------------------------------------
+# Column F: the feature interview (rc.23 S3), the same block with the feature's parameters.
+
+def fold(t):
+    return " ".join(t.split())
+
+
+def only_plan_edits(old, new, edits):
+    """`new` is `old` with exactly the plan's edits made: (1) with whitespace folded, `old` with each
+    edit's old words replaced by its new ones (each found once) is `new`; (2) every line of `old`
+    that is not in `new` as it was lies inside an edit's old words, so nothing else moved."""
+    t, why = fold(old), []
+    for a, b in edits:
+        if fold(t).count(fold(a)) != 1:
+            why.append(f"edit's old words not found once: {a[:60]!r}")
+            continue
+        t = t.replace(fold(a), fold(b))
+    if t != fold(new):
+        i = next((k for k, (x, y) in enumerate(zip(t, fold(new))) if x != y), min(len(t), len(fold(new))))
+        why.append(f"differs at {i}: {t[i - 60:i + 60]!r} vs {fold(new)[i - 60:i + 60]!r}")
+    sm = difflib.SequenceMatcher(None, old.splitlines(), new.splitlines(), autojunk=False)
+    olds = [fold(a) for a, _ in edits]
+    for tag, i1, i2, _, _ in sm.get_opcodes():
+        for line in old.splitlines()[i1:i2] if tag != "equal" else []:
+            if line.strip() and not any(fold(line) in o for o in olds):
+                why.append(f"a line changed outside the plan's edits: {line!r}")
+    return why
+
+
+def good_f(pk, prompt, **reply):
+    with open(FREQ, "a") as f:
+        f.write(f"# turn {pk['n']}\n")
+    return {**REPLY0, **reply}
+
+
+def breaks_f(pk, pr):
+    with open(FREQ, "a") as f:
+        f.write("# BROKEN\n")
+    return good_f(pk, pr)
+
+
+def repairs_f(pk, pr):
+    write(FREQ, FREQ0)
+    return good_f(pk, pr)
+
+
+def fcase(name, writer=None, **kw):
+    return run_case(name, pl=F, writer=writer or good_f, **kw)
+
+
+def fstate(iv, f):
+    return f"{iv.art}/round/feature/{f}"
+
+
+# The proof that the prompts moved (S3): round 1's writer, review and wait texts as rendered, against
+# rc.22's YAML text with its values filled in, differ only by the plan's texts 28 and 23 (writer),
+# 13 and 20 (review), and nothing (the wait).
+FASK = "**Q5** Should the slider pause on hover? — default: no pause"
+iv, its = fcase("f-proof", writer=by_turn({1: lambda pk, pr: good_f(pk, pr, ask=True, questions=FASK)}, good_f),
+                answers=["Q5: standard"])
+rcf = {k: read(f"{HERE}/rc22/feature.{k}.txt") for k in ("write", "review", "ask")}
+
+
+def ffilled(text, gate=""):
+    for a, b in (("$INPUTS.feature", "home"), ("$LOOP_PREV.check.output", ""), ("$LOOP_PREV.review.output", ""),
+                 ("$check.output", gate), ("$PACK_DIR", P)):
+        text = text.replace(a, b)
+    return text
+
+
+T28 = ("5. When an answer of the owner decides something about the product and not about this feature (a part of it "
+       "becomes a feature of its own, a feature is dropped or joined, a rule of the product changes), write this feature "
+       "as the answer leaves it and name the rest in `upward`: `what`, in one sentence, and `quote`, the owner's words "
+       "from the log, copied exactly. The product's list is not yours to change: the workflow hands the entry to the "
+       "product's owner.")
+T23 = ("Your reply has more fields than this task uses. Leave every field not named above empty (`[]`, `\"\"`, `false`): "
+       "a script reads each of them.")
+STEP5 = f"5. Run `python3 {P}/.shared/gates/requirements.py docs/requirements/home.yaml`"
+WRITE_EDITS = [(STEP5, f"{T28} 6{STEP5[1:]}"),
+               ("`ask: false` when nothing is left to ask.",
+                f"`ask: false` when nothing is left to ask; and `upward`, as step 5 says (an empty list when there is none). {T23}")]
+T13 = ("A `given` that names content by pointing at the source (\"the content of its live page\") is such words, wherever "
+       "the parts do not hold that content whole and the `then` gives places or sizes that depend on it.")
+T20 = ("10. Does a rule, or the `how` of one checked by review, rest on work nobody builds: an act carried out on a "
+       "running copy or on the deployment, a record of such an act, or a credential a delivery is not given? Name the "
+       "rule and the words. The owner settles it (`fix_by: owner`), unless the owner's log already says who does that work.")
+FIXBY = "`fix_by` is `owner` only for what the owner alone can settle, as above; otherwise `writer`. No findings is a valid result."
+REVIEW_EDITS = [("a state? Name the words the parts do not record.", f"a state? {T13} Name the words the parts do not record."),
+                ("do not record. And hold to these:", f"do not record. {T20} And hold to these:"),
+                (FIXBY, FIXBY.replace("as above;", "as above and under question 10;"))]
+why = only_plan_edits(ffilled(rcf["write"]), its[0]["pick"]["prompt"], WRITE_EDITS)
+check(not why, "the prompt move (F): round 1's writer prompt is rc.22's text with its values, and only texts 28 and 23 added", "; ".join(why))
+why = only_plan_edits(ffilled(rcf["review"], "pass"), its[0]["commit"]["review_prompt"], REVIEW_EDITS)
+check(not why, "the prompt move (F): round 1's review prompt is rc.22's text with its values, and only texts 13 and 20 added", "; ".join(why))
+check(asks(its)[0] == ffilled(rcf["ask"]).replace("$tally.output.questions", FASK),
+      "the prompt move (F), text 25: the wait is rc.22's, word for word, with the questions", asks(its)[0][:200])
+check("{{" not in its[0]["pick"]["prompt"] + its[0]["commit"]["review_prompt"], "F: every placeholder is filled")
+check("$" not in its[0]["pick"]["prompt"].replace("$ARTIFACTS_DIR", ""), "F: no node reference is left in the writer's prompt")
+
+# H: one turn, the gates pass, the review finds nothing: done, nothing asked, nothing committed.
+iv, its = fcase("f-h")
+check(done(its) and turns(its) == [1] and not asks(its) and git("log", "--format=%s", cwd=iv.repo).out.strip() == "base"
+      and jload(fstate(iv, "turns.json")) == ["turn: run-f-h author1"],
+      "H:F: one author turn, done; nothing committed, the turn marked in the run's artifacts")
+check(its[0]["gate"]["output"] == "pass" and its[0]["gate"]["record"] == "checkpoint" and os.path.isfile(f"{iv.art}/last-review.json"),
+      "H:F: the check passes; the round is saved into the ticket; the last review where interviewed reads it")
+check(not os.path.exists(f"{iv.repo}/{FUP}"), "H:F: no answer went upward: no upward file")
+
+# E3, E32, E34 (save): the owner's answer into the feature's log, once, after its rounds; saved at once.
+iv, its = fcase("f-e3", writer=by_turn({1: lambda pk, pr: good_f(pk, pr, ask=True, questions=FASK)}, good_f),
+                answers=["Q5: standard\nrest: standard"])
+log = iv.file(FLOG)
+check(done(its) and turns(its) == [1, 2] and log.startswith(FLOG0) and "## Round 2\n\n<!-- answer " in log
+      and f"### Asked\n\n{FASK}\n\n### Answered\n\nQ5: standard\nrest: standard\n" in log and log == read(f"{iv.art}/owner.md"),
+      "E3:F, E32:F: asked at author turn 1, the answer logged word for word as round 2, done at author turn 2", log[-300:])
+check(its[1]["pick"]["logged"] and its[1]["pick"]["logs"] == FLOG and "Q5: standard" not in its[1]["pick"]["prompt"],
+      "E34:F: the turn after the answer saves the feature's log into the ticket at once; the prompt names the log, not the answer")
+
+# E4: a second ask in the next turn, with its own questions.
+iv, its = fcase("f-e4", writer=by_turn({1: lambda pk, pr: good_f(pk, pr, ask=True, questions="**Q5** pause on hover?"),
+                                        2: lambda pk, pr: good_f(pk, pr, ask=True, questions="**X1** Split home-editing out? — default: none")},
+                                       good_f), answers=["all: standard", "X1: keep it here"])
+check(done(its) and len(asks(its)) == 2 and "X1" in asks(its)[1] and "Q5" not in asks(its)[1] and iv.file(FLOG).count("<!-- answer ") == 2,
+      "E4:F: a second turn's question in its own wait; both answers logged once")
+
+# E9: a broken draft fails the check; the next turn is given the check's head and output.
+iv, its = fcase("f-e9", writer=by_turn({1: breaks_f, 2: repairs_f}, good_f))
+g1 = its[0]["gate"]
+check(g1["verdict"] == "fail" and g1["output"].startswith("== requirements.py: FAIL: docs/requirements/home.yaml: R999")
+      and "== feasibility.py: pass" in g1["output"] and its[0]["commit"]["review"] == "checker"
+      and f"passed):\n\n{g1['output']}\n\nWhat the last review" in its[1]["pick"]["prompt"] and done(its) and turns(its) == [1, 2],
+      "E9:F: the requirements gate fails, one line per gate; the turn is reviewed; turn 2 gets the check's words and repairs", g1["output"][:200])
+
+# E44: a question of the catalogue dropped from the file: the gate's refusal reaches the next turn.
+iv, its = fcase("f-e44", writer=by_turn({1: lambda pk, pr: (write(FREQ, FREQ0 + "# Q7-gone\n"), good_f(pk, pr))[1], 2: repairs_f}, good_f))
+check(its[0]["gate"]["verdict"] == "fail" and "Q7 was put to the owner" in its[0]["gate"]["output"] and done(its) and turns(its) == [1, 2],
+      "E44:F: a dropped question fails the check, and the next turn restores it")
+
+# E14: a check that keeps failing ends the loop after five rounds that asked nothing.
+iv, its = fcase("f-e14", writer=breaks_f)
+check(done(its) and turns(its) == [1, 2, 3, 4, 5] and its[-1]["decide"]["verdict"] == "fail" and "five rounds" in its[-1]["decide"]["note"],
+      "E14:F: five quiet rounds with a failing check end the loop, and say so (interviewed then fails the run)")
+
+# E15: a path outside the feature's own files stops the run at after; the parts too (E15:F).
+for out in ("docs/x.md", "docs/requirements/home.parts.md", FUP):
+    iv, its = fcase(f"f-e15-{out.replace('/', '-')}", writer=lambda pk, pr, o=out: (open(o, "a").write("outside\n"), good_f(pk, pr))[1])
+    st = stopped(its)
+    check(st and st[0] == "after" and f"changed paths outside its write-set: {out}" in st[1] and not os.path.exists(fstate(iv, "turns.json")),
+          f"E15:F: {out} changed by the writer stops the run at after, nothing of the turn recorded", str(st))
+iv, its = fcase("f-design", writer=lambda pk, pr: (write("docs/requirements/home.design/hero.png", "png\n"), good_f(pk, pr))[1])
+check(done(its) and "docs/requirements/home.design/hero.png" in its[0]["after"]["changed"], "F: a picture copied into the feature's .design/ is its own")
+
+# E17: a writer that commits by itself inside its own files: the commit is the turn's change.
+def selfc_f(pk, pr):
+    r = good_f(pk, pr)
+    git("add", FREQ, cwd=".")
+    git("commit", "-qm", "writer's own commit", cwd=".")
+    return r
+
+
+iv, its = fcase("f-e17", writer=selfc_f)
+check(done(its) and its[0]["after"]["changed"] == [FREQ], "E17:F: a self-made commit inside the write-set is the turn's change; done")
+
+# E18, E43: the log and the catalogue are put back as the run's copies hold them (no HEAD has them).
+def e43(pk, pr):
+    with open(FLOG, "a") as f:
+        f.write("\nQ99: the writer's own answer\n")
+    write(FCAT, FCAT0.replace("- id: Q5\n", "- id: Q5-dropped\n"))
+    return good_f(pk, pr)
+
+
+iv, its = fcase("f-e43", writer=e43)
+check(sorted(its[0]["after"]["put_back"]) == sorted([FLOG, FCAT]) and iv.file(FLOG) == FLOG0 and iv.file(FCAT) == FCAT0 and done(its),
+      "E18:F, E43: the log and the catalogue the writer changed are put back from the run's copies; done")
+
+# E21: a finding marked `owner` (or for the other role) is asked of the owner at once; the writer's not.
+for fix_by in ("owner", "architect"):
+    rv = reviews({1: {"findings": [{"where": "R1", "what": "R1 has no boundary", "fix_by": "writer"},
+                                   {"where": "R7.a", "what": "R7.a counts hidden photos: what should it read?", "fix_by": fix_by}], "notes": []}})
+    iv, its = fcase(f"f-e21-{fix_by}", reviewer=rv, answers=["F1: the shown slide"])
+    a = asks(its)
+    check(len(a) == 1 and "From the review, for the owner (answer `F1: <your answer>`):\n**F1** R7.a: R7.a counts hidden photos" in a[0]
+          and "no boundary" not in a[0] and its[0]["decide"]["whom"] == "owner" and done(its),
+          f"E21:F: a finding marked `{fix_by}` is asked of the owner at author turn 1", a[0] if a else "")
+
+# E23, as rc.22 has it: a finding the writer leaves stands; three quiet rounds end the loop.
+f7 = {"where": "R3", "what": "R3's rule names no boundary", "fix_by": "writer"}
+iv, its = fcase("f-e23", reviewer=reviews({n: {"findings": [f7], "notes": []} for n in (1, 2, 3, 4)}))
+check(done(its) and turns(its) == [1, 2, 3] and not asks(its) and json.loads(read(f"{iv.art}/last-review.json"))["findings"] == [f7],
+      "E23:F (rc.22's policy): done after three quiet rounds, nobody asked, the finding in last-review.json")
+
+# E29w, E29c: a turn that died before it was recorded is written again; one recorded is not.
+iv, its = fcase("f-e29w", kills={1: "write"})
+check(done(its) and [it["pick"]["writer"] for it in its] == ["write", "write"], "E29w:F: written again on resume")
+iv, its = fcase("f-e29c", writer=by_turn({1: lambda pk, pr: good_f(pk, pr, ask=True, questions=FASK)}, good_f),
+                answers=["Q5: standard"], kills={2: "decide"})
+check(done(its) and turns(its) == [1, 2, 2] and its[2]["pick"]["writer"] == "none" and iv.file(FLOG).count("<!-- answer ") == 1
+      and jload(fstate(iv, "carry.json"))["kinds"] == {"author": 2}, "E29c:F: the recorded turn is not written again; the answer logged once")
+
+# E34: the run dies in the writer's turn after an answer; a new run replaces it: the answer is in the
+# log (and was saved into the ticket at once), and the new run goes on from it.
+iv, its = fcase("f-e34", writer=by_turn({1: lambda pk, pr: good_f(pk, pr, ask=True, questions=FASK)}, good_f), answers=[], most=1)
+iv.prev_ask = compact({"text": "Q5: standard"})
+died = iv.iterate(in_repo(good_f), clean, kill="write")
+iv2 = Interview("f-e34", repo=iv.repo, rid="run-f-e34-new", pl=F)
+CUR = iv2
+its2 = iv2.loop(writer=in_repo(good_f))
+log = iv2.file(FLOG)
+check(died.get("pick", {}).get("logged") and died["pick"]["logs"] == FLOG and log.count("### Answered\n\nQ5: standard") == 1
+      and done(its2) and not its2[0]["pick"]["logged"] and log == read(f"{iv2.art}/owner.md"),
+      "E34:F: the answer survives a run that died in the writer's turn (saved at once), and the new run continues from it")
+
+# E45: a new run after a failed one keeps the catalogue as the lenses made it, whatever the writers did.
+def cat_f(pk, pr):
+    with open(FCAT, "a") as f:
+        f.write(f"- id: Q{90 + pk['n']}\n")
+    return good_f(pk, pr, ask=pk["n"] == 1, questions=FASK if pk["n"] == 1 else "")
+
+
+iv, its = fcase("f-e45", writer=cat_f, most=1)
+iv.prev_ask = compact({"text": "Q5: standard"})
+died = iv.iterate(in_repo(cat_f), clean, kill="commit")
+iv2 = Interview("f-e45", repo=iv.repo, rid="run-f-e45-new", pl=F)
+CUR = iv2
+its2 = iv2.loop(writer=in_repo(cat_f), answers=["Q5: standard"])
+check(done(its2) and iv2.file(FCAT) == FCAT0, "E45:F: the catalogue is put back every turn and kept across a new run")
+
+# E46 (rc23-plan.md 5.2): the owner's answer splits the feature. The writer writes home as the answer
+# leaves it and names the rest in `upward`, quoting the owner; after writes the entry by script. A
+# quote one word off, or the writer's own question, is refused: a failing line of the turn's gate,
+# read by the next turn, which costs one author turn and stops nothing.
+SPLIT = "X1: Split it: \"home-editing\" becomes its own feature with R21, R36, R37 and R38"
+XASK = "**X1** Split the edit loop into home-editing? — default: none"
+UP = {"what": "home-editing becomes a feature of its own, with the rules R21, R36, R37 and R38",
+      "quote": "Split it: \"home-editing\" becomes its own feature with R21, R36, R37 and R38"}
+asker_x = lambda pk, pr: good_f(pk, pr, ask=True, questions=XASK)  # noqa: E731
+iv, its = fcase("f-e46", writer=by_turn({1: asker_x, 2: lambda pk, pr: good_f(pk, pr, upward=[UP])}, good_f), answers=[SPLIT],
+                kills={2: "gate"})
+check(done(its) and turns(its) == [1, 2, 2] and its[1]["after"]["note"] == "" and its[-1]["gate"]["verdict"] == "pass",
+      "E46:F: the turn after the split names it in `upward`; the field is the turn's own (no note); the gate passes",
+      str([it.get("stop") for it in its]))
+check(json.loads(iv.file(FUP) or "null") == [UP], "E46:F: the entry is in docs/requirements/home.upward.json, written once, also after a stop "
+      "between after and the record (the upward file is the workflow's: pick does not take it for a stray path)", iv.file(FUP))
+off = dict(UP, quote="Split it: home-editing becomes a feature of its own")
+own_q = dict(UP, quote="Split the edit loop into home-editing")
+iv, its = fcase("f-e46-off", writer=by_turn({1: asker_x, 2: lambda pk, pr: good_f(pk, pr, upward=[off, own_q]),
+                                             3: lambda pk, pr: good_f(pk, pr, upward=[UP])}, good_f), answers=[SPLIT])
+g2 = its[1]["gate"]
+check(g2["verdict"] == "fail" and "== upward: FAIL: upward: the quote is not in the owner's log" in g2["output"]
+      and f"\"{off['quote']}\", in the entry \"{off['what']}\"" in g2["output"] and f"\"{own_q['quote']}\"" in g2["output"]
+      and "== requirements.py: pass" in g2["output"],
+      "E46:F: a quote one word off, and one from what was asked (not the owner's answer), are refused: a failing line of the gate", g2["output"][:400])
+check(g2["output"] in its[2]["pick"]["prompt"] and done(its) and turns(its) == [1, 2, 3] and json.loads(iv.file(FUP) or "null") == [UP]
+      and jload(fstate(iv, "upward.json")) == {"refused": []},
+      "E46:F: the next turn reads the refusal in its prompt, quotes the owner exactly, and only that entry is written")
 
 # The round's ticket save (bdd-round/scripts/round-save.ts) against the fake forge host, as Archon
 # runs a script node: a checkpoint saves every changed file and the brief, keeping the ticket open

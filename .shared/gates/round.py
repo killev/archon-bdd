@@ -25,10 +25,20 @@ logs, git, and the place's folder in the run's artifacts, `$ARTIFACTS_DIR/round/
                hash): pick stops when the checkout differs from it outside the place's own files
   start.json   the checkout when the turn began: after compares the writer's work with it
   gate.json, gate.txt, reply.json   this turn's gate result (whole), and the writer's reply as kept
+  upward.json  the feature interview's `upward` entries this turn's quote check refused (gate reads it)
 
-The places (PLACES) switched to the round so far: the architecture interview (rc.23 S2). A place's
-row names its writers' texts (bdd-round/texts/<place>.<what>.md), its log and the inputs a writer
-may not change (put back, as rc.22 did); its gate table is in TABLES and its policy in POLICIES.
+The places (PLACES) switched to the round so far: the architecture interview (rc.23 S2) and the
+feature interview (S3). A place's row names its writers' texts (bdd-round/texts/<place>.<what>.md),
+its log and the inputs a writer may not change (put back, as rc.22 did); its gate table is in
+TABLES and its policy in POLICIES.
+
+The feature interview hands upward what the owner decided about the product and not about the
+feature (rc23-plan.md 5.2, E46): the writer names it in the reply's `upward` ({what, quote}); `after`
+holds each quote to the owner's answers in the log, word for word, and writes the entries that hold
+to docs/requirements/<feature>.upward.json, by script (JSON, as the feature's other
+records the workflow writes: every docs/requirements/*.yaml but a catalogue is read as a feature); an entry whose quote is not there is not
+written and is a failing line of the turn's gate. bdd-sprint-requirements' publish carries the file
+to the product ticket.
 """
 import fnmatch
 import hashlib
@@ -67,15 +77,39 @@ PLACES = {
         "used": {"author": ["questions", "ask"]},
         "last_review": "last-review.json",
         "commits": False,
+        "decisions": True,  # the reviewer's prompt names this sprint's decisions (order.py ids)
     },
 }
+
+
+def feature_place(f):
+    """The feature interview of feature `f` (rc.23 S3): its paths depend on the feature."""
+    base = f"docs/requirements/{f}"
+    return {
+        "log": f"{base}.owner.md",
+        "log_copy": "owner.md",
+        "log_header": "# The product owner's answers\n\nWord for word, as given, written by the workflow and never by an agent.\n",
+        "protected": [(f"{base}.owner.md", "owner.md"), (f"{base}.questions.yaml", "questions.yaml")],
+        "lint_left": False,
+        "texts": "feature",
+        "writer": {"author": "write"},
+        "used": {"author": ["questions", "ask", "upward"]},
+        "last_review": "last-review.json",
+        "commits": False,
+        "upward": f"{base}.upward.json",  # written by after, from the reply's `upward`
+    }
 REPLY_FIELDS = ["replies", "unchecked", "blocked", "upward", "rewritten", "unmarked", "questions", "ask", "summary"]
 GATE_BUDGET = 20000
 
 
 def place():
+    if PLACE == "feature":
+        f = inp("feature")
+        if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", f):
+            stop("place", f"the feature interview needs the feature's id, not {f!r}")
+        return feature_place(f)
     if PLACE not in PLACES:
-        stop("place", f"{PLACE!r} is not a place of the round (the places so far: {', '.join(PLACES)})")
+        stop("place", f"{PLACE!r} is not a place of the round (the places so far: {', '.join([*PLACES, 'feature'])})")
     return PLACES[PLACE]
 
 
@@ -285,7 +319,47 @@ def render(name, values):
 
 def common_values():
     return {"subject": inp("subject"), "context": inp("context"), "kind": inp("kind"), "number": inp("number"),
-            "pack": str(PACK)}
+            "feature": inp("feature"), "pack": str(PACK)}
+
+
+# ---------------------------------------------------------------------------------------------
+# The feature interview's `upward` (rc23-plan.md 5.2): each quote held to the owner's answers.
+
+def norm(s):
+    """A quote as look.py unmarked compares it: quotes, backticks and stars dropped, case and
+    whitespace folded."""
+    return " ".join(re.sub(r"[`*\"“”‘’']", "", str(s)).lower().split())
+
+
+def answered(log):
+    """The owner's words in the log: every `### Answered` part, never what was asked."""
+    text = Path(log).read_text() if os.path.isfile(log) else ""
+    return [m.group(1) for m in re.finditer(r"^### Answered\s*\n(.*?)(?=^## Round |\Z)", text, re.M | re.S)]
+
+
+def upward(pl, entries):
+    """The reply's `upward` entries: those whose quote is the owner's, word for word, are added to
+    the feature's upward file (once each); the others are returned, refused."""
+    said = [norm(a) for a in answered(pl["log"])]
+    good, bad = [], []
+    for e in entries if isinstance(entries, list) else [entries]:
+        what = str(e.get("what", "")).strip() if isinstance(e, dict) else ""
+        quote = str(e.get("quote", "")).strip() if isinstance(e, dict) else ""
+        q = norm(quote)
+        if what and len(q) >= 12 and any(q in a for a in said):
+            good.append({"what": what, "quote": quote})
+        else:
+            bad.append({"what": what, "quote": quote})
+    if good:
+        path = Path(pl["upward"])
+        have = load(path, [])
+        have = [h for h in have if isinstance(h, dict)] if isinstance(have, list) else []
+        new = [g for g in good if g not in have]
+        if new:
+            save(path, have + new)
+            print(f"round after: {len(new)} upward entr{'y' if len(new) == 1 else 'ies'} for the product's owner, in {path}",
+                  file=sys.stderr)
+    return bad
 
 
 # ---------------------------------------------------------------------------------------------
@@ -324,7 +398,7 @@ def pick():
     # is still there, or the checkout changed between the iterations).
     base = load(st / "base.json", None)
     if base is not None:
-        protected = {p for p, _ in pl["protected"]}
+        protected = {p for p, _ in pl["protected"]} | ({pl["upward"]} if pl.get("upward") else set())
         stray = [p for p in differs(base) if not match(p, own()) and p not in protected]
         if stray:
             stop("pick", f"the checkout differs from what the pack recorded at {', '.join(stray)}, outside this "
@@ -399,6 +473,8 @@ def after():
         stop("after", f"the {turn['kind']} writer changed paths outside its write-set: {', '.join(outside)}; nothing "
                       "of the turn is recorded. Put each back as it was when the turn began (a file git tracks: "
                       "\"git checkout -- <path>\"; a new file: remove it), then resume: the turn is written again.")
+    if pl.get("upward"):
+        save(st / "upward.json", {"refused": upward(pl, kept.get("upward") or [])})
     note = f"the reply filled fields this turn does not use, left out: {', '.join(extra)}" if extra else ""
     print(json.dumps({"ok": True, "changed": changed, "put_back": back, "note": note}, ensure_ascii=False))
 
@@ -416,7 +492,23 @@ def table_architecture():
     return t
 
 
-TABLES = {"architecture": table_architecture}
+def table_requirements():
+    """The feature interview's check (rc.22's `check`): the requirements gate and that the feature
+    fits a sprint and its budget; and, when `after` refused an `upward` entry, one failing line for
+    each (its quote is not the owner's)."""
+    f = f"docs/requirements/{inp('feature')}.yaml"
+    py = [sys.executable, "-B"]
+    t = [("requirements.py", py + [str(G / "requirements.py"), f]),
+         ("feasibility.py", py + [str(G / "feasibility.py"), f])]
+    refused = load(state_dir() / "upward.json", {}).get("refused") or []
+    if refused:
+        lines = "\n".join(f"upward: the quote is not in the owner's log: \"{r['quote']}\", in the entry \"{r['what']}\""
+                          for r in refused)
+        t.append(("upward", lambda: (False, lines)))
+    return t
+
+
+TABLES = {"architecture": table_architecture, "requirements": table_requirements}
 
 
 def gate():
@@ -428,6 +520,10 @@ def gate():
     table = TABLES[inp("gate") or PLACE]()
     results = []
     for name, cmd in table:
+        if callable(cmd):
+            ok, out = cmd()
+            results.append((name, ok, out))
+            continue
         try:
             p = subprocess.run(cmd, capture_output=True, text=True)
         except OSError as e:
@@ -465,16 +561,17 @@ def commit():
     save(st / "base.json", tree())
     review, prompt = "none", ""
     if turn["kind"] == "author" and inp("review") == "checker":
-        p = subprocess.run([sys.executable, "-B", str(G / "order.py"), "ids"], capture_output=True, text=True)
-        if p.returncode:
-            stop("commit", "order.py ids: " + (p.stdout + p.stderr).strip()[-600:])
-        try:
-            decisions = json.loads(p.stdout)["decisions"]
-        except (ValueError, KeyError, TypeError):
-            stop("commit", "order.py ids printed no decisions: " + p.stdout[-300:])
+        values = {**common_values(), "gate": g["output"], "review": carry()["review"]}
+        if pl.get("decisions"):
+            p = subprocess.run([sys.executable, "-B", str(G / "order.py"), "ids"], capture_output=True, text=True)
+            if p.returncode:
+                stop("commit", "order.py ids: " + (p.stdout + p.stderr).strip()[-600:])
+            try:
+                values["decisions"] = compact(json.loads(p.stdout)["decisions"])
+            except (ValueError, KeyError, TypeError):
+                stop("commit", "order.py ids printed no decisions: " + p.stdout[-300:])
         review = "checker"
-        prompt = render(f"{pl['texts']}.review.md", {**common_values(), "decisions": compact(decisions),
-                                                     "gate": g["output"], "review": carry()["review"]})
+        prompt = render(f"{pl['texts']}.review.md", values)
     # The marker last: a stop above leaves the turn unmarked, so a resume writes it again.
     mk = markers()
     if turn["marker"] not in mk:
@@ -554,7 +651,7 @@ def decide():
         whom = inp("whom") or "owner"
         asks = [{"role": whom, "ids": [], "question": questions}]
         c.update({"questions": questions, "asks": asks, "answers": c["answers"] + 1, "asked": True})
-        out.update({"questions": render(f"{pl['texts']}.ask.md", {"questions": questions}), "asks": compact(asks),
+        out.update({"questions": render(f"{pl['texts']}.ask.md", {**common_values(), "questions": questions}), "asks": compact(asks),
                     "whom": whom})
     else:
         c["asked"] = False
