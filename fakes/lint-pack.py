@@ -18,7 +18,13 @@ Fails on, anywhere in the pack outside fakes/ and the allow-list (fakes/lint-all
   node of W is in a workflow of the role table, holds its role's sentence exactly once (whitespace
   folded), neither of the other two, and declares exactly
   `mcp: { path: /etc/bdd/mcp/context7.json, optional: true }`. No node outside W declares `mcp`
-  or holds any of the three; no `loop:` node declares `mcp` (Archon drops it there).
+  or holds any of the three; no `loop:` node declares `mcp` (Archon drops it there). The shared
+  round (rc.23) renders its writers' prompts from `bdd-round/texts/<place>.<what>.md`: a text that
+  holds the git sentence is a writer's, its role the place's (architecture: A; feature, source,
+  product: R; tests, deliver: C); a `*.write.md` text is the block's `write` node's and holds its
+  role's sentence exactly once and no other; any other writer text is `apply`'s and holds none;
+  a text without the git sentence holds none. In the block, `write` declares exactly that `mcp`
+  and no other node declares one.
 
 The allow-list holds one entry per line: `<path> | <rule> | <what> | <reason>`, where <what> is
 the node id. An entry that no longer matches anything is reported, so the list only shrinks.
@@ -178,6 +184,8 @@ def context7_findings():
             folded = _fold(text)
             counts = {r: folded.count(_fold(t)) for r, t in CONTEXT7.items()}
             where = f"{wf}: {nid}"
+            if wf == ROUND_WF:
+                continue  # its prompts are texts of bdd-round/texts/ (round_text_findings)
             if "mcp" in node and "loop" in node:
                 out.append((p, "context7: mcp on a loop: node (Archon drops it)", where, 0))
             if GIT_SENTENCE not in folded:
@@ -200,8 +208,50 @@ def context7_findings():
     return out
 
 
+TEXT_ROLES = {"architecture": "A", "feature": "R", "source": "R", "product": "R", "tests": "C", "deliver": "C"}
+ROUND_WF = "bdd-round"
+
+
+def round_text_findings():
+    """The shared round's texts (bdd-round/texts/) and the block's writer nodes."""
+    out = []
+    texts = os.path.join(PACK, ROUND_WF, "texts")
+    for f in sorted(os.listdir(texts)) if os.path.isdir(texts) else []:
+        if not f.endswith(".md"):
+            continue
+        rel = f"{ROUND_WF}/texts/{f}"
+        folded = _fold(open(os.path.join(texts, f), encoding="utf-8").read())
+        counts = {r: folded.count(_fold(t)) for r, t in CONTEXT7.items()}
+        place, what = (f[:-3].split(".", 1) + [""])[:2]
+        if GIT_SENTENCE not in folded:
+            if any(counts.values()):
+                out.append((rel, "context7: a context7 sentence in a text that is no writer's", f, 0))
+            continue
+        role = TEXT_ROLES.get(place)
+        if role is None:
+            out.append((rel, "context7: a writer's text of a place with no role", f, 0))
+        elif what == "write":
+            if counts[role] != 1 or any(n for r, n in counts.items() if r != role):
+                out.append((rel, f"context7: a writer's text without its role's sentence ({role}) exactly once, or with another's",
+                            f"{f} {counts}", 0))
+        elif any(counts.values()):
+            out.append((rel, "context7: an apply text (no context7) holds a context7 sentence", f, 0))
+    path = os.path.join(PACK, ROUND_WF, f"{ROUND_WF}.yaml")
+    doc = yaml.safe_load(open(path, encoding="utf-8")) if os.path.isfile(path) else {}
+    rel = f"{ROUND_WF}/{ROUND_WF}.yaml"
+    for node in (doc or {}).get("nodes") or []:
+        nid = node.get("id") if isinstance(node, dict) else None
+        if not isinstance(nid, str):
+            continue
+        if nid == "write" and node.get("mcp") != MCP:
+            out.append((rel, "context7: the round's write node does not declare exactly the optional context7 config", nid, 0))
+        if nid != "write" and "mcp" in node:
+            out.append((rel, "context7: a node of the round other than write declares mcp", nid, 0))
+    return out
+
+
 def findings():
-    out = provider_findings() + context7_findings()
+    out = provider_findings() + context7_findings() + round_text_findings()
     for p in files():
         text = open(os.path.join(PACK, p), encoding="utf-8", errors="replace").read()
         if p.endswith((".ts", ".mjs", ".cjs", ".js")) and p != FORGE_WRAPPER and imports_forge(text):

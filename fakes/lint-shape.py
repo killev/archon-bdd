@@ -11,7 +11,10 @@ Fails on:
   written out in bdd-deliver and in bdd-tests, have the same ids in the same order and call the
   same scripts (the same script node, or the same `<gate>.py <command>` from bash);
 - **waits**: every wait for a person is a loop's last step: inside a `loop_group`, and no step of
-  that loop depends on it;
+  that loop depends on it; or, in a workflow that is only ever included as the single node of a
+  `loop_group` (the shared round, bdd-round), a step of that workflow no other step depends on;
+- **the round**: a `loop_group` whose body includes bdd-round has no other node (rc.23: the
+  block's wait must be the body's only terminal node);
 - **child runs**: `workflow:` (a child run per item) only for the feature interviews: a step
   named `features`, fanning out `bdd-interview-feature`;
 - **layering**: no `archon-*` workflow includes a `bdd-*` one (the copied blocks know nothing of
@@ -33,6 +36,7 @@ sys.dont_write_bytecode = True
 FAKES = os.path.dirname(os.path.abspath(__file__))
 PACK = os.path.dirname(FAKES)
 
+ROUND = "bdd-round"
 PAIRS = [("bdd-foundation-requirements", "bdd-sprint-requirements"), ("bdd-foundation-ship", "bdd-sprint-ship")]
 AMENDMENT = ("record", "apply", "check", "reorder", "save", "commit")
 AMENDED = ("bdd-deliver", "bdd-tests")
@@ -80,6 +84,18 @@ def main():
     pack_yaml = yaml.safe_load(open(os.path.join(PACK, ".pack", "pack.yaml"))) or {}
     bound = {b.get("workflow") for b in (pack_yaml.get("bindings") or {}).values()}
     edges = {}
+    # Where each workflow is included: (host file, whether the include is a loop body's only node).
+    sites = {}
+    for name, (rel, doc) in wfs.items():
+        for n in doc["nodes"]:
+            for m, loop in walk([n]):
+                if "include" in m:
+                    sites.setdefault(m["include"], []).append((rel, loop is not None and len(loop) == 1))
+                if "loop_group" in m:
+                    body = m["loop_group"].get("nodes") or []
+                    if any(b.get("include") == ROUND for b in body) and len(body) != 1:
+                        problems.append(f"{rel}: {m['id']}: a loop whose body includes {ROUND} has other nodes too "
+                                        f"({', '.join(b['id'] for b in body)}); the block is the body's only node")
     for name, (rel, doc) in wfs.items():
         targets = set()
         for n, loop in walk(doc["nodes"]):
@@ -99,7 +115,13 @@ def main():
                         problems.append(f"{rel}: {n['id']}: its {key} is not valid bash: {p.stderr.strip()[:200]}")
             if "wait" in n:
                 if loop is None:
-                    problems.append(f"{rel}: {n['id']}: a wait outside a loop; a person is asked as a loop's last step")
+                    after = [m["id"] for m, _ in walk(doc["nodes"]) if n["id"] in (m.get("depends_on") or [])]
+                    where = sites.get(name, [])
+                    if not where or not all(single for _, single in where):
+                        problems.append(f"{rel}: {n['id']}: a wait outside a loop; a person is asked as a loop's last step "
+                                        "(or in a workflow only ever included as a loop's single node)")
+                    elif after:
+                        problems.append(f"{rel}: {n['id']}: a wait that {', '.join(after)} depend on; it must be the loop's last step")
                 else:
                     after = [m["id"] for m in loop if n["id"] in (m.get("depends_on") or [])]
                     if after:
