@@ -544,6 +544,16 @@ def deploy_offline(args):
     if unseals_none(args, files, refused):
         print("launch deploy-offline: the order unseals no deploy script: pass")
         return 0
+    try:
+        probe = subprocess.run(["unshare", "--map-current-user", "--net", "--", "true"],
+                               capture_output=True, text=True, timeout=30)
+        cannot = "" if probe.returncode == 0 else (probe.stderr.strip() or f"exit {probe.returncode}")
+    except (OSError, subprocess.TimeoutExpired) as e:
+        cannot = str(e)
+    if cannot:
+        print("launch deploy-offline: NOT CHECKED: this machine cannot run a command with no network "
+              f"({cannot[-300:]}); no deploy script was run and no file is at fault: pass")
+        return 0
     import run
     deploy = doc["deploy"]
     limit = int((SETTINGS.get("deploy") or {}).get("offline_seconds", 60))
@@ -574,17 +584,19 @@ def deploy_offline(args):
                 failed.append(f"FAIL deploy.{key} was not run: {e}")
                 continue
             except subprocess.TimeoutExpired:
-                failed.append(f"FAIL deploy.{key} ran past {limit} s with no network: with nothing to reach, it "
-                              "must say so at once, exit 2")
+                failed.append(f"FAIL deploy.{key} ran past {limit} s with no network (an empty $BDD_STATE_DIR, "
+                              "stand-in values for the credentials): with nothing to reach, it must say so at once "
+                              "and exit 2")
                 continue
             if p.returncode == OFFLINE_EXIT:
                 print(f"ok   deploy.{key} exits 2 with no network")
                 continue
             said = (p.stdout + p.stderr).strip()[-1500:] or "(it printed nothing)"
-            failed.append(f"FAIL deploy.{key} exited {p.returncode} with no network, not 2: a script that cannot reach "
-                          f"its provider, or that the provider answers with a failure of its own, exits 2 "
-                          f"(architecture-format.md, `deploy`); any other exit says the files are at fault. It "
-                          f"printed:\n{said}")
+            failed.append(f"FAIL deploy.{key} exited {p.returncode} with no network, not 2. The gate ran it with no "
+                          "network, an empty $BDD_STATE_DIR and stand-in values for the credentials (no real one is "
+                          "read). A script that cannot reach its provider, or whose provider answers with a failure "
+                          "of its own, exits 2 (architecture-format.md, `deploy`); any other exit says the files are "
+                          f"at fault. It printed:\n{said}")
     finally:
         safe.discard_quietly(root)
     for line in failed:

@@ -1120,14 +1120,14 @@ else:
     fail(f"deploy-offline, good scripts: online rc {online.rc} {online.out!r} | rc {r.rc}: {r.out}")
 O = offline_tree("bad", {**reach, "provision": "#!/usr/bin/env bash\npython3 ops/deploy/reach.py 1\n"})
 r = offline(O)
-if (r.rc == 1 and "FAIL deploy.provision exited 1 with no network, not 2" in r.out and "does not answer" in r.out
+if (r.rc == 1 and "FAIL deploy.provision exited 1 with no network, not 2. The gate ran it with no network, an empty $BDD_STATE_DIR" in r.out and "does not answer" in r.out
         and "ok   deploy.deploy exits 2 with no network" in r.out and r.out.endswith("launch deploy-offline: FAIL")):
     ok("deploy-offline: a provision that exits 1 when the provider does not answer fails the gate, with what it printed")
 else:
     fail(f"deploy-offline, exit 1: rc {r.rc}: {r.out}")
 O = offline_tree("slow", {**reach, "deploy": "#!/usr/bin/env bash\nsleep 30\n"})
 r = offline(O)
-if r.rc == 1 and "FAIL deploy.deploy ran past 4 s with no network" in r.out:
+if r.rc == 1 and "FAIL deploy.deploy ran past 4 s with no network (an empty $BDD_STATE_DIR" in r.out:
     ok("deploy-offline: a command that waits past deploy.offline_seconds fails the gate")
 else:
     fail(f"deploy-offline, a wait: rc {r.rc}: {r.out}")
@@ -1145,6 +1145,19 @@ if (r.rc == 0 and "launch deploy-offline: pass" in r.out and r2.rc == 0 and "no 
        "whose order unseals no deploy script is not held to it")
 else:
     fail(f"deploy-offline, the tool: rc {r.rc} {r.out} | none rc {r2.rc} {r2.out} | unsealed rc {r3.rc} {r3.out}")
+# A machine that cannot make a network namespace: the gate is not checked, said aloud, and no
+# script runs (no writer is blamed for the machine).
+write(f"{FAKE_ROOT}/no-netns/unshare", "#!/usr/bin/env bash\necho 'unshare: unshare failed: Operation not permitted' >&2\nexit 1\n",
+      mode=0o755)
+O_ran = offline_tree("no-netns", {c: f"#!/usr/bin/env bash\ntouch {FAKE_ROOT}/no-netns/ran-{c}\nexit 1\n"
+                                  for c in ("provision", "deploy", "promote")})
+r = run(["python3", f"{AP}/.shared/gates/launch.py", "deploy-offline"], cwd=O_ran, merge=True,
+        extra_env={"PATH": f"{FAKE_ROOT}/no-netns:{os.environ['PATH']}"})
+if (r.rc == 0 and "launch deploy-offline: NOT CHECKED: this machine cannot run a command with no network" in r.out
+        and "Operation not permitted" in r.out and not any(f.startswith("ran-") for f in os.listdir(f"{FAKE_ROOT}/no-netns"))):
+    ok("deploy-offline on a machine that cannot make a network namespace: NOT CHECKED, exit 0, no script run")
+else:
+    fail(f"deploy-offline without a namespace: rc {r.rc}: {r.out}")
 
 # N. rc.23: the stand-in provider down. Its tool exits 2, naming the provider, as a real script does
 #    when its provider does not answer (the stand's E56:DR got exit 1, a repair for the code writer).
