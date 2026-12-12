@@ -81,7 +81,7 @@ scripts against them. The provider's account holds other people's projects: a sc
 and afterwards updates, only what its record holds, and deletes nothing. A word gate
 (`launch.py deploy-words`, in `validate.sh foundation`, and in `all` when the order unseals a
 deploy script) refuses `delete`, `remove`, `destroy`, `purge`, `prune` and `rm` in the scripts
-and what they source.
+and what they source, and runs each with no network (`launch.py deploy-offline`).
 
 ## Pushes — `.shared/gates/publish.py`
 
