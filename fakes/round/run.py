@@ -1457,6 +1457,15 @@ r = run(["python3", "-B", f"{P}/.shared/gates/upward.py", "settle", f"{iv.repo}/
 check(r.rc == 0 and json.loads(r.out)[0]["quote"] == QUOTE and "settled: true" in iv.file(PUP),
       "E46:P: what the interview leaves, bdd-requirements' publish settles (upward.py settle)", r.both[-300:])
 
+# Fable's S5 F4: the run's copy of plan/upward.yaml is made at the loop's first turn only. A writer that
+# creates the file in a first product interview, its iteration dying before after, does not have it taken
+# for the workflow's on resume: after removes it (HEAD has none) and names it.
+iv, its = pcase("p-f4", writer=by_turn({1: lambda pk, pr: (write(PUP, UPYAML), good_p(pk, pr))[1]}, good_p), answers=["approve"],
+                kills={1: "write"})
+check(done(its) and [it["pick"]["writer"] for it in its] == ["write", "write", "none"] and PUP in its[1]["after"]["put_back"]
+      and not os.path.exists(f"{iv.repo}/{PUP}") and not os.path.exists(pstate(iv, "upward.yaml")),
+      "Fable's S5 F4: a plan/upward.yaml the writer created before a stop is not adopted on resume: removed, named", str(its[1].get("after")))
+
 # E21:P: a finding for the owner waits until the writer's own are fixed, then is shown with the list.
 f1 = {"where": "home", "what": "home's scope names the blog's list", "fix_by": "writer"}
 f2 = {"where": "blog", "what": "the brief does not say whether the blog has comments", "fix_by": "owner"}

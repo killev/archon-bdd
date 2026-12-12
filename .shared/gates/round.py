@@ -528,7 +528,8 @@ def pick():
     resumed = marker in markers()
     writer = "none" if resumed else pl["writer"].get(kind, "none")
     given = {"gate": c["gate_output"], "review": c["review"]}
-    keep_copies(pl)
+    if base is None:  # the loop's first turn: a resumed pick must not take a writer's file for the workflow's
+        keep_copies(pl)
     if pl.get("first"):
         # The source's correction is told what the checks said only when they refused the last one
         # (text 29: "When this is a second attempt, the checks refused the first").
