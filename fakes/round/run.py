@@ -476,4 +476,45 @@ shutil.copy(f"{FAKE_ROOT}/write.md", f"{P}/bdd-round/texts/architecture.write.md
 st = stopped(its)
 check(st and st[0] == "pick" and "architecture.write.md: no value for {{nope}}" in st[1], "risk 2: a placeholder left unfilled stops pick by name")
 
+# The round's ticket save (bdd-round/scripts/round-save.ts) against the fake forge host, as Archon
+# runs a script node: a checkpoint saves every changed file and the brief, keeping the ticket open
+# for this run; an amend saves only the named paths and keeps `complete` and `progress`.
+from fake import host  # noqa: E402
+
+def forge(name, complete):
+    d = f"{FAKE_ROOT}/forge-{name}"
+    os.makedirs(d)
+    manifest = json.dumps({"version": 1, "complete": complete, "progress": ["requirements"], "entries": []}, indent=1)
+    jdump(f"{d}/state.json", {"repos": [{"host": "github.com", "path": "acme/shop", "default_branch": "main", "branches": {},
+                                         "issues": [{"number": 7, "title": "Sprint 2", "state": "open", "labels": [], "author": "owner",
+                                                     "comments": [], "body": "<!-- bdd:sprint -->\n\n<!-- bdd:manifest -->\n"
+                                                     "## bdd: what this ticket carries\n\n~~~~json\n" + manifest + "\n~~~~\n"}]}],
+                              "items": [{"key": "issue-7", "projectKey": "acme/shop", "runs": ["fake-run"]}]})
+    return f"{d}/state.json"
+
+
+def manifest_of(state):
+    body = jload(state)["repos"][0]["issues"][0]["body"]
+    return json.loads(body.split("~~~~json\n", 1)[1].split("\n~~~~", 1)[0])
+
+
+repo = new_repo("save")
+with open(f"{repo}/docs/architecture/data.yaml", "a") as f:
+    f.write("# a turn\n")
+REPO = {"repo_host": "github.com", "repo_path": "acme/shop", "number": "7"}
+st = forge("checkpoint", True)
+r = host("bdd-round/scripts/round-save.ts", state=st, cwd=repo, inputs={**REPO, "mode": "checkpoint", "paths": ""})
+m = manifest_of(st)
+check(r.rc == 0 and json.loads(r.out.strip().splitlines()[-1])["saved"] == 3 and m["complete"] is False
+      and sorted(e["path"] for e in m["entries"]) == sorted(["docs/architecture/data.yaml", "docs/architecture/interview/lens-questions.yaml",
+                                                             "docs/requirements/product.brief.md"]),
+      "round-save checkpoint: every changed file and the brief into the ticket, which reads open while the run saves", (r.rc, r.err[-500:], m))
+st = forge("amend", True)
+r = host("bdd-round/scripts/round-save.ts", state=st, cwd=repo, inputs={**REPO, "mode": "amend", "paths": "docs/architecture/data.yaml"})
+m = manifest_of(st)
+check(r.rc == 0 and m["complete"] is True and m["progress"] == ["requirements"] and [e["path"] for e in m["entries"]] == ["docs/architecture/data.yaml"],
+      "round-save amend: only the named paths, the ticket's complete and progress kept", (r.rc, r.err[-500:], m))
+r = host("bdd-round/scripts/round-save.ts", state=forge("bad", True), cwd=repo, inputs={**REPO, "mode": "nope", "paths": ""})
+check(r.rc != 0 and "mode is checkpoint or amend" in r.both, "round-save refuses a mode it does not know")
+
 finish()
