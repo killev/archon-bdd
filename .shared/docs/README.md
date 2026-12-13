@@ -120,9 +120,13 @@ docs/requirements/product.brief.md        the product's brief, word for word
 docs/requirements/product.parts.md        what was learnt of what the brief points to
 docs/requirements/product.owner.md        the owner's answers on the feature list, word for word
 docs/requirements/plan/features.yaml      the feature list; plan/rules.md, the rules every feature holds
+docs/requirements/plan/upward.yaml        those answers on the product ticket, each settled once the
+                                          list took it in
 docs/requirements/<feature>.yaml          behaviour: rules and examples (requirements-format.md)
 docs/requirements/<feature>.brief.md      the feature's brief, word for word
 docs/requirements/<feature>.owner.md      the owner's answers, word for word, written by the workflow
+docs/requirements/<feature>.upward.json   an answer of the owner that changes the product, written by
+                                          the workflow
 docs/requirements/<feature>.questions.yaml the feature's question catalogue
 docs/requirements/<feature>.parts.md      what was learnt of an existing source, if any; with a reference,
                                           its pages measured on it and the section "Examples checked

@@ -11,8 +11,9 @@ Copied from coleam00/Archon v0.17.1 (commit 4bc397da7dd503be5de8822a6d868f394cac
   `commands/implement.md` keeps its name; changed (below);
 - `archon-pr/` (was `pr/`): the folder renamed to its workflow's name; the files as before the
   rename (below);
-- `bdd-deliver/commands/settle-threads.md` and `update-pr-body.md` (were
-  `deliver/commands/settle-threads.md` and `update-pr-body.md`), changed (below);
+- `bdd-round/commands/settle-threads.md` (in `bdd-deliver/commands/` until rc.23) and
+  `bdd-deliver/commands/update-pr-body.md` (were `deliver/commands/settle-threads.md` and
+  `update-pr-body.md`), changed (below);
 - in `.shared/`: the modules checkout, git, identity, inputs, issue, pr, push, remote,
   review-comment and review-head, and the policy default ui-check (`.shared/policy/ui-check.md`).
 
@@ -20,11 +21,11 @@ Changed from the original:
 - the project's policy folder is `.archon/bdd/policy/` instead of `.archon/sdlc/policy/`, in
   `.shared/policy/ui-check.md`; its "Browser tool" section is replaced by the project's own
   Playwright;
-- `bdd-implement/commands/implement.md` names the bdd pack's engineering.md beside the
-  project's, and (rc.19) makes no commit and no push: the writer leaves its work in the files,
-  a merge it starts is left for the pack, and bdd-deliver's `commit_round` commits and pushes the
-  round's work after it (step 7, the sessions and the seam, "Not your job", the verdict, the
-  merges); `bdd-implement.yaml`'s description and comment say so;
+- `bdd-implement/commands/implement.md` names the bdd pack's engineering.md beside the project's,
+  and (rc.19) makes no commit and no push: the writer leaves its work in the files, a merge it
+  starts is left for the pack, and the shared round's `commit` (rc.19 to rc.22: bdd-deliver's
+  `commit_round`) commits and pushes the round's work after it (step 7, the sessions and the seam,
+  "Not your job", the verdict, the merges); `bdd-implement.yaml`'s description and comment say so;
 - `settle-threads.md` takes the sprint's task text and order in place of the work order, and a
   thread whose check no agent can make is settled with a reply naming who checks it and when,
   instead of becoming a question; `update-pr-body.md` no longer reads the review's coverage

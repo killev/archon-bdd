@@ -2,22 +2,24 @@
 
 ## Unreleased
 
-- **One round for every loop (rc.23).** Six places wrote the same loop of a writer and its
-  reviewer out by hand (the product, architecture and feature interviews, the feature interview's
-  source loop, `bdd-tests`, `bdd-deliver`: 68 nodes). Each is now a `loop_group` whose only node
-  includes `bdd-round` (22 nodes) with the place's parameters, and every step of it is a command of
+- **One round for every loop (rc.23).** Six places wrote the same loop of a writer and its reviewer
+  out by hand (the product, architecture and feature interviews, the feature interview's source
+  loop, `bdd-tests`, `bdd-deliver`). Each is now a `loop_group` whose only node includes `bdd-round`
+  (22 nodes) with the place's parameters, and every step of it is a command of
   `.shared/gates/round.py` (`pick`, `after`, `gate`, `commit`, `decide`). One iteration is one
   writer turn: `author`, `amend` (an answer), `tests` (in the delivery, the tests an answer
   invalidated) or `none`, chosen from state (the answer logs, git, `$ARTIFACTS_DIR/round/<place>/`)
   and never from the iteration's number, and marked `turn: <run> <place> <kind><k>`, so a turn
   recorded before a stop is not written again on a resume. `after` holds every turn to its
-  write-set: an answer log or a catalogue the writer changed is put back, any other path outside
-  the set stops the run with nothing of the turn recorded. The place's gate table runs before the
-  record; the person is asked last, every question at once. The policies are rc.22's, moved
-  (`tests_round.py`'s for the tests, `round.ts`'s for the delivery). The prompts move word for word
-  into `bdd-round/texts/<place>.<what>.md`, with the texts the plan names added; `fakes/round`
-  runs every place's cells and proves the move against rc.22's rendered prompts. The round was
-  built first on a model-free stand in the workshop, whose cases the pack's block now runs.
+  write-set: an answer log or a catalogue the writer changed is put back, any other path outside the
+  set stops the run with nothing of the turn recorded. A writer that committed by itself has its
+  commits taken back into the checkout first, so a turn's only commit is the pack's. The place's
+  gate table runs before the record; the person is asked last, every question at once. The policies
+  are rc.22's, moved (`tests_round.py`'s for the tests, `round.ts`'s for the delivery). The prompts
+  move word for word into `bdd-round/texts/<place>.<what>.md`, with the texts the plan names added;
+  `fakes/round` runs every place's cells and proves the move against rc.22's rendered prompts. The
+  round was built first on a model-free stand in the workshop, whose cases the pack's block now
+  runs.
 - **An answer is a turn of its own (rc.23).** In the tests and the delivery an answer is applied
   on `apply`, held to the requirements of the features it is about, checked (`amend.py`, and only
   the ids asked about changed, or new ones), written into the order again, saved into the sprint
@@ -52,7 +54,11 @@
   page, and a rule holds of the product as a commit has it (C1, C4, requirements format); the
   architecture lenses' default says what is used and rules a platform's way out only where the
   brief does (C3); the product's writer lists the work outside the sprints in its reply, and the
-  owner approves with the one word `approve`.
+  owner approves with the one word `approve`; an example the tests' writer cannot check as written
+  is listed in `unchecked` and asked of the owner at once (A4); the tests format says how a check
+  read from pixels compares, that a platform's own screen is met by what the example states, and
+  that a resting value is read once the part rests; the feature reviewer asks whether a rule rests
+  on work nobody builds.
 - **No watching tool for the writers (rc.23, A3).** The seven writer nodes (the round's `write`
   and `apply`, `bdd-implement`'s `turn`, `bdd-requirements`' and the feature interview's `learn`,
   `bdd-mutate`'s `write_mutants` and `harden`) declare `denied_tools: [Monitor]`, and

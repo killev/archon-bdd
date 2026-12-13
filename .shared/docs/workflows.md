@@ -82,20 +82,22 @@ round's state in `$ARTIFACTS_DIR/round/<place>/` and reads what survives the ite
 
 - **`pick`** chooses the turn: `author` (the writer's work), `amend` (an answer applied, recorded
   word for word in its log first), `tests` (in the delivery: the tests an answer invalidated,
-  rewritten before the next code) or `none` (nothing to write: the product owner's `approve`). It
-  renders the whole prompt from `bdd-round/texts/<place>.<what>.md` (the delivery's code writer:
-  `first.md`, `again.md`). A turn already recorded (its marker `turn: <run> <place> <kind><k>` in
-  git or in `turns.json`) is not written again after a stop.
+  rewritten before the next code) or `none` (no writer: the product owner's `approve`, the source
+  loop's first look). It renders the whole prompt from `bdd-round/texts/<place>.<what>.md` (the
+  delivery's code writer: `first.md`, `again.md`). A turn already recorded (its marker
+  `turn: <run> <place> <kind><k>` in git or in `turns.json`) is not written again after a stop (but
+  a code turn whose writer reported a machine failure, which is written again).
 - **One writer node** runs it: `write` (an author turn, with context7), `apply` (an answer, the
   source's correction, the delivery's tests turn; no context7), or in the delivery `code`
   (`bdd-implement`). No writer has the watching tool (`denied_tools: [Monitor]`).
 - **`after`** holds the turn to its write-set: a protected input (an answer log, a catalogue) is
   put back from the run's copy; any other path outside the set stops the run with nothing of the
-  turn recorded. **`gate`** runs the place's gate table; **`save`** and **`commit`** record the
-  turn (the ticket; in the tests and the delivery a commit, pushed).
-- **The reviewer** of the place reads an author turn; in the delivery, after the commit, the
-  mutation step (a feature sprint), the validation at that head (`deliver_check.py`) and, when it
-  passes, the pull request, the reviewer of the order's kind, the review threads and `ready`.
+  turn recorded. A writer that committed by itself has its commits taken back into the checkout
+  first, so a turn's only commit is the pack's. **`gate`** runs the place's gate table; **`save`**
+  and **`commit`** record the turn (the ticket; in the tests and the delivery a commit, pushed).
+- **The reviewer** of the place reads an author turn (the source's look, every turn); in the
+  delivery, after the commit, the mutation step (a feature sprint), the validation at that head
+  (`deliver_check.py`) and, when it passes, the pull request, the reviewer of the order's kind, the review threads and `ready`.
 - **`decide`** applies the place's policy: fixable findings before a question, every question
   of the turn at once, a bound on author turns where the place has one; **`ask`**, the wait, is
   last and runs only when there is a question.
