@@ -439,7 +439,10 @@ CARRY0 = {"author_n": 0, "kinds": {}, "review": "", "verdict": "", "gate_output"
           # validation (E56), the logs of an answer applied since the last author turn, the tests turns
           # that failed their checks since the answer
           "report": "", "report_json": "", "validation_red": "", "pr_url": "", "threads_open": 0, "conflicts": [],
-          "last_validation": None, "last_logged": [], "tests_fails": 0}
+          "last_validation": None, "last_logged": [], "tests_fails": 0,
+          # a tests turn passed since the last answer or author turn (Fable's S7 check, F1): one that
+          # changed no test makes no commit, so git alone would give the same turn again
+          "tests_done": False}
 
 
 def carry():
@@ -839,8 +842,9 @@ def pending_reopened(st):
     return [str(i) for i in v] if isinstance(v, list) else []
 
 
-def left_text(report, validation, reopened, logged):
-    """What the last round left, for again.md (brief.ts's `left`, word for word)."""
+def left_text(report, validation, reopened, logged, tests_failed=None):
+    """What the last round left, for again.md (brief.ts's `left`, word for word); and, new (Fable's S7
+    check, F6), the tests turn's rewrite that failed its checks twice and is left uncommitted."""
     parts = []
     if validation:
         parts.append(f"- The pack's validation failed at the last head; its output is `{validation}`. A round whose "
@@ -858,6 +862,12 @@ def left_text(report, validation, reopened, logged):
     elif logged:
         parts.append(f"- A person answered a question this delivery asked; the answer is in {', '.join(f'`{l}`' for l in logged)}, "
                      "word for word. It changed no id of the order; where it settles a finding, it is settled.")
+    if tests_failed:
+        due, where = tests_failed
+        parts.append(f"- An answer changed rules the tests check ({', '.join(due)}), and the step that rewrites those tests "
+                     f"failed its checks twice; what the checks said is `{where}`. Its changes under `tests/` are in the "
+                     "checkout, not committed: finish them as the tests format says (\"After the code\"), each changed test "
+                     "with its line in `tests/changes.md`.")
     return "\n".join(parts) if parts else "- Nothing: the last round left no finding and no failing validation."
 
 
@@ -871,7 +881,8 @@ def brief_values(c, n, folder, reopened):
             "pack": pack, "docs": ", ".join(f"`{pack}/.shared/docs/{d}`" for d in FIXED_DOCS[kind]),
             "engineering": f"{pack}/.shared/docs/engineering.md", "repo": inp("repo"), "writer": str(folder / "writer.json"),
             "threads": str(artifacts() / "threads.json"), "round": str(n),
-            "left": left_text(c["report"], c["validation_red"], reopened, c["last_logged"])}
+            "left": left_text(c["report"], c["validation_red"], reopened, c["last_logged"],
+                              (tests_due(), str(state_dir() / "gate-tests.txt")) if c["tests_fails"] >= 2 else None)}
 
 
 def pick_order(pl, st, c, prev, ask, answer):
@@ -919,12 +930,15 @@ def pick_order(pl, st, c, prev, ask, answer):
     if deliver and not pending:
         # A tests turn (plan 2.2, E52): one this run recorded is that turn again; else git says one is due.
         due = tests_due()
-        if found(turn_marker("tests", c["kinds"].get("tests", 0) + 1)) or (due and c["tests_fails"] < 2):
+        if found(turn_marker("tests", c["kinds"].get("tests", 0) + 1)) or (due and c["tests_fails"] < 2 and not c["tests_done"]):
             kind = "tests"
     k = c["kinds"].get(kind, 0) + 1
     n = c["author_n"] + (1 if kind == "author" else 0)
     marker = turn_marker(kind, k)
     resumed = found(marker)
+    if resumed and deliver and kind == "author" and load(st / "turn.json", {}).get("marker") == marker \
+            and load(st / "reply.json", {}).get("machine"):
+        resumed = False  # a machine failure was reported: mended, the turn is written again (rc.22's resume; S7 check, F2)
     writer = "none" if resumed else pl["writer"][kind]
     if base is not None:
         # What the pack last recorded; an amend turn resumed before its commit finds its own work too.
@@ -1005,9 +1019,13 @@ def delivery_fields(**kw):
 
 def code_held(p):
     """A path the code writer may not change (plan 2.3, the stand's set): anything under docs/ (the
-    order and its files, the answer logs, the pack's records), and every sealed file the record at
-    HEAD holds that the order does not unseal."""
+    order and its files, the answer logs, the pack's records), every path the order lists with a hash,
+    and every sealed file the record at HEAD holds that the order does not unseal."""
     if p.startswith("docs/"):
+        return True
+    if "hashed" not in HELD:
+        HELD["hashed"] = {str(f.get("path")) for f in order_doc().get("files") or [] if isinstance(f, dict) and "sha256" in f}
+    if p in HELD["hashed"]:
         return True
     if "record" not in HELD:
         rec = jload_text(git("show", f"HEAD:{FROZEN}", check=False)) or {}
@@ -1848,13 +1866,18 @@ def answerer(turn):
 def order_ids(ids):
     """Ids a writer named, in the form the script reads (Fable's S6 check, F3): an id without its
     feature (`R5`, `R7.a`) gets the feature whose requirements hold its rule; an id of a feature
-    outside the order, or of no rule the order's features hold, is left out (it stays in the reason)."""
+    outside the order, or of no rule the order's features hold, is left out (it stays in the reason); in the
+    delivery, a decision's id is kept."""
     owners, feats, out = rule_owners(), set(features()), []
     for i in ids:
         i = str(i).strip()
         if "/" not in i:
             f = owners.get(i.split(".")[0])
             if not f:
+                # In the delivery a decision's id (`A3`) is kept as written: the architect's answer may
+                # change it (Fable's S7 check, F4).
+                if PLACE == "deliver" and re.fullmatch(r"[A-Z]+\d+", i):
+                    out.append(i)
                 continue
             i = f"{f}/{i}"
         if i.split("/")[0] in feats:
@@ -1990,11 +2013,11 @@ def policy_deliver(pl, c, turn, verdict, reply, review):
     if turn["kind"] == "amend":
         out = amend_decision(pl, c, turn, verdict, reply)
         if verdict == "pass" and not c.get("reask"):
-            c["last_logged"], c["tests_fails"] = list(turn.get("logs") or []), 0
+            c["last_logged"], c["tests_fails"], c["tests_done"] = list(turn.get("logs") or []), 0, False
         return out
     if turn["kind"] == "tests":
         if verdict == "pass":
-            c["tests_fails"] = 0
+            c["tests_fails"], c["tests_done"] = 0, True
             return False, "", ""
         c["tests_fails"] = int(c.get("tests_fails") or 0) + 1
         c["gate_output"] = GATE_NOW.get("output", "")
@@ -2026,7 +2049,7 @@ def policy_deliver(pl, c, turn, verdict, reply, review):
     changed = bool(turn.get("resumed")) or load(st / "commit.json", {}).get("head", turn["head"]) != turn["head"] \
         or bool(after_out.get("changed"))
     c.update(carried)
-    c["last_logged"], c["tests_fails"] = [], 0
+    c["last_logged"], c["tests_fails"], c["tests_done"] = [], 0, False
     last_validation = c.get("last_validation")
     c["last_validation"] = {k: v.get(k, "") for k in ("verdict", "stage", "class", "command")}
 
@@ -2063,9 +2086,7 @@ def policy_deliver(pl, c, turn, verdict, reply, review):
                           "question": f"A review thread needs a decision this run cannot make: {settle.get('summary', '')}"})
     if review:
         # The ids an answer changed wait until a review has read them: those it was given leave.
-        given = set(turn.get("reopened") or [])
-        if given and (st / "reopened.json").is_file():
-            save(st / "reopened.json", [i for i in pending_reopened(st) if i not in given])
+        c["_read"] = sorted(set(turn.get("reopened") or []))  # cut from reopened.json beside the carry's save (F7)
 
     fixable = validation == "repair" or review == "correct" or c["threads_open"] > 0
     stuck = not changed and not reply.get("answered") and not amended
@@ -2191,7 +2212,11 @@ def decide():
         c["asked"] = keep_asked
     if pl["commits"]:
         save(st / "base.json", tree())  # a failed amendment's files may have been put back
+    read_ids = set(c.pop("_read", []) or [])
     c["decided"], c["before"] = turn["marker"], before
+    if read_ids and (st / "reopened.json").is_file():
+        # The ids a review read leave the file only once the decision is kept (Fable's S7 check, F7).
+        save(st / "reopened.json", [i for i in pending_reopened(st) if i not in read_ids])
     save(st / "carry.json", c)
     print(json.dumps(out, ensure_ascii=False))
 

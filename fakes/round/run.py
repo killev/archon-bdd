@@ -2813,6 +2813,49 @@ iv, its = dcase("d-e53", writer=lambda pk, pr: (write(DSPEC, read(DSPEC) + "// c
 check(done(its) and not asks(its), "E53:D: the code writer corrects a test; nobody asked; committed with the code")
 
 
+# Fable's S7 check, F1: an answer that changes a rule's words and no example a test checks: the tests turn
+# rightly changes nothing and passes; it makes no commit, and the next turn is the code's, not the same
+# tests turn again to the fuse.
+R7_RULE_OLD, R7_RULE_NEW = "shall show 8 testimonial photos.", "shall show 8 testimonial photos, each with its caption."
+iv, its = dcase("d-f1", writer=by_kind({"amend1": in_place(lambda: write(DREQ, read(DREQ).replace(R7_RULE_OLD, R7_RULE_NEW))),
+                                        "tests1": lambda pk, pr: {**REPLY0, "summary": "no test checks an example whose words changed"}},
+                                       default=code_good), reviewer=review_d({1: ASK_R7}), answers=[ANS_D])
+check(done(its) and kinds(its) == ["author1", "amend1", "tests1", "author2"] and its[2]["gate"]["verdict"] == "pass"
+      and not any(x.startswith("tests: the answer's tests") for x in subjects(iv)),
+      "F1:D: a tests turn that passes and changes no test is not chosen again; the code turn follows", str(kinds(its)))
+
+# F2: a machine failure the writer reported stops the run; mended, a resume writes the turn again.
+calls = []
+
+
+def machine_once(pk, pr):
+    calls.append(pk["kind"])
+    return code_good(pk, pr, **({"machine": ["Docker is not running"]} if len(calls) == 1 else {}))
+
+
+iv, its = dcase("d-f2", writer=machine_once)
+st = stopped(its)
+again = iv.iterate(in_repo(machine_once), ready_r)
+check(st and st[0] == "decide" and "machine failed it" in st[1] and again.get("pick", {}).get("writer") == "code"
+      and again.get("decide", {}).get("done") and len(calls) == 2,
+      "F2, E11b:D: the machine's stop; resumed, the code writer writes the turn again", str((st, again.get("stop"))))
+
+# F4: an owner's answer the writer cannot apply without a decision: `blocked` names A22, which joins the ids
+# asked; the second answer's turn may change the architecture.
+iv, its = dcase("d-f4", writer=by_kind({"amend1": lambda pk, pr: {**REPLY0, "blocked": [{"ids": ["A22"], "why": "it needs A22 changed"}]},
+                                        "amend2": in_place(lambda: write(DARCH, read(DARCH).replace("TypeScript 7.", "TypeScript 5.9.")))},
+                                       default=code_good), reviewer=review_d({1: ASK_R7}),
+                answers=[ANS_D, "B1: A22: keep TypeScript 5.9"])
+check(len(asks(its)) == 2 and json.loads(its[1]["decide"]["asks"])[0]["ids"] == ["A22", "home/R7"] and done(its)
+      and kinds(its)[:3] == ["author1", "amend1", "amend2"] and "TypeScript 5.9" in git("show", f"HEAD:{DARCH}", cwd=iv.repo).out,
+      "F4:D: a decision named in `blocked` joins the ids asked; the second answer changes the architecture", str((kinds(its), stopped(its))))
+
+# F7: a stop in the decision after a review read the reopened ids leaves them for the resumed review.
+iv, its = dcase("d-f7", reviewer=review_d({1: ASK_R7, 2: {"verdict": "unknown", "findings": [], "asks": []}}), answers=[ANS_D])
+st = stopped(its)
+check(st and st[0] == "decide" and "nothing to fix, nothing to ask" in st[1] and jload(dstate(iv, "reopened.json")) == ["home/R7"],
+      "F7:D: a stop at the decision keeps the reopened ids for the resumed review", str((st, read(dstate(iv, "reopened.json")))))
+
 # The round's ticket save (bdd-round/scripts/round-save.ts) against the fake forge host, as Archon
 # runs a script node: a checkpoint saves every changed file and the brief, keeping the ticket open
 # for this run; an amend saves only the named paths and keeps `complete` and `progress`.
