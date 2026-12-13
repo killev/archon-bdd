@@ -972,6 +972,8 @@ ok("architecture-base.yaml: the fifteen base questions, in the standards' order,
     else fail(f"architecture-base.yaml: {list(BASES)}")
 ok("D1's limit is in its ask, which the architect reads word for word") \
     if "another answer cannot be built yet" in BASES["D1"]["ask"] else fail(f"D1 ask: {BASES['D1']['ask']}")
+ok("D3's limit is in its ask too: no fixed host port in the copies the gates start") \
+    if "a fixed host port cannot be used there" in BASES["D3"]["ask"] else fail(f"D3 ask: {BASES['D3']['ask']}")
 T3, C1, S1 = BASES["T3"], BASES["C1"], BASES["S1"]
 BR = f"{FAKE_ROOT}/base-rule"
 CAT = [{"id": "Q1", "sprint": "2", "from": [], "lenses": ["tests"], "base": "T3", "ask": T3["ask"], "why": T3["why"],
@@ -984,7 +986,9 @@ CAT = [{"id": "Q1", "sprint": "2", "from": [], "lenses": ["tests"], "base": "T3"
         "default": None, "standard": None},
        {"id": "Q5", "sprint": "2", "from": [], "lenses": ["security"], "base": "S1", "ask": S1["ask"], "why": S1["why"],
         "default": S1["default"], "standard": S1["standard"]}]
-ASKED = "### Asked\n\n" + "\n".join(f"**{q['id']}** {q['ask']} — default: {q['default'] or 'none'}" for q in CAT) + "\n\n"
+# The asked lines as the writer is told to write them: a base question marked `(base <item>)`.
+ASKED = "### Asked\n\n" + "\n".join(f"**{q['id']}**" + (f" (base {q['base']})" if q.get("base") else "")
+                                     + f" {q['ask']} — default: {q['default'] or 'none'}" for q in CAT) + "\n\n"
 
 
 def round_(n, answer, asked=ASKED):
@@ -1062,13 +1066,23 @@ base_case("(c) a question the log does not leave to its default is refused",
           log=round_(1, "Q2: no linter at all\nQ3: standard\nQ4: one web service and one database\nQ5: standard"))
 base_case("(c) each question left one by one ('Qn: standard') passes", "BASE-OK",
           log=round_(1, "Q1: standard\nQ2: no linter at all\nQ3: standard\nQ4: one web service and one database\nQ5: standard"))
-base_case("(c) a question answered in words beside 'rest: standard' is not left to its default (S0, P8)",
-          "decision A2: by: standard, but the architect has not left Q2 to its default",
+base_case("(c) a question answered in words beside 'rest: standard' is not left to its default (S0, P8): write it by: architect",
+          "decision A2: by: standard, but the architect answered Q2 in words: write the decision `by: architect`, quoting them",
           change=lambda f: f["code"]["decisions"].__setitem__(0, std("A2", "Q2", C1["default"], C1["standard"])))
 base_case("(c) a question answered in words in a round after 'all: standard' is not left to its default (S0, P8)",
-          "decision A3: by: standard, but the architect has not left Q3 to its default",
+          "decision A3: by: standard, but the architect answered Q3 in words: write the decision `by: architect`, quoting them",
           log=round_(1, "Q2: no linter at all\nQ4: one web service and one database\nall: standard")
           + round_(2, "Q3: one module per feature", asked="### Asked\n\n**Q3** How is the code split again?\n\n"))
+base_case("(c) a question the architect answered 'Q1: none' is no default: it goes to no-decision.yaml",
+          "decision A1: by: standard, but the architect answered 'Q1: none': it makes no decision; list Q1 in "
+          "docs/architecture/interview/no-decision.yaml with those words",
+          log=round_(1, "Q1: none\nQ2: no linter at all\nQ4: one web service and one database\nrest: standard"))
+base_case("(c) 'all: standard' in the foundation's round does not leave a later sprint's question to its default",
+          "decision A3: by: standard, but the architect has not left Q3 to its default",
+          cat=[{**q, "sprint": "5"} if q["id"] == "Q3" else q for q in CAT],
+          log=round_(1, "Q2: no linter at all\nQ4: one web service and one database\nall: standard",
+                     asked="### Asked\n\n" + "\n".join(l for l in ASKED.split("\n") if l.startswith("**") and not l.startswith("**Q3**")) + "\n\n")
+          + round_(2, "nothing more", asked="### Asked\n\n**Q3** How is the code split?\n\n"))
 base_case("(c) a later 'Qn: standard' after words in an earlier round leaves it to its default", "BASE-OK",
           log=round_(1, "Q2: no linter at all\nQ3: one module per feature\nQ4: one web service and one database\nrest: standard")
           + round_(2, "Q3: standard", asked="### Asked\n\n**Q3** Again?\n\n"))

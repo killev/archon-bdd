@@ -14,7 +14,7 @@
   standard: 'bdd pack: .shared/docs/architecture-standards.md, T2'
 - base: T3
   area: tests.yaml
-  ask: May the started work call a host outside this computer while the examples run?
+  ask: May the app, as the tests start it, call a host outside this computer while the examples run?
   why: A test that calls an outside host fails when that host is slow or gone, and may change real data.
   default: 'No: each outside service and store has a local stand-in, named in `tests.yaml`''s `environment`.'
   standard: 'bdd pack: .shared/docs/architecture-standards.md, T3'
@@ -74,8 +74,8 @@
   ask: How are packages installed and pinned?
   why: An install that is not frozen builds a different app from the same commit.
   default: The package manager that ships with the runtime; one committed lock file; every install from
-    it, frozen; direct dependencies at exact versions; the runtime version the brief names, pinned; stable
-    releases only.
+    it, frozen; direct dependencies at exact versions; the runtime's version pinned (the one the brief
+    names, when it names one); stable releases only.
   standard: 'bdd pack: .shared/docs/architecture-standards.md, C5'
 - base: S1
   area: security.yaml
@@ -94,7 +94,9 @@
   standard: 'bdd pack: .shared/docs/architecture-standards.md, D1'
 - base: D3
   area: security.yaml
-  ask: What does the app publish on this computer, and to whom?
+  ask: What does the app publish on this computer, and to whom? In the copies the gates start, Docker
+    chooses every host port (two copies run side by side) and the gates reach the web service on `127.0.0.1`;
+    a fixed host port cannot be used there.
   why: What is published on this computer can be reached by whatever else runs on it, or on its network.
   default: Only the web service publishes a port, on `127.0.0.1` only.
   standard: 'bdd pack: .shared/docs/architecture-standards.md, D3'

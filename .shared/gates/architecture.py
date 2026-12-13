@@ -22,7 +22,7 @@ Every docs/architecture/<area>.yaml but app.yaml (format:
   .shared/docs/architecture-base.yaml), hold every `by: standard` decision to the architect's
   word: (a) it settles at least one question; (b) each has a `default`; (c) the architect's log
   leaves each to its default (`Qn: standard`, `rest: standard` after it was asked, or
-  `all: standard`), and no `Qn:` line answers it in the architect's own words (the last `Qn:`
+  `all: standard` in a round that asked its sprint's questions), and no `Qn:` line answers it in the architect's own words (the last `Qn:`
   line of the log counts; `rest:` and `all:` never cover a question answered in words); (d) for
   a base question, the decision holds the default's words and `source.standard` is the
   question's; and (e) a base question is in no-decision.yaml only after the architect's
@@ -411,13 +411,15 @@ class Log:
     default, and which are answered `none`. A `Qn:` line is the architect's word on Qn, and the
     last one in the log counts: `Qn: standard` leaves it to its default, `Qn: none` decides
     nothing, any other words answer it. `rest: standard` (every question asked so far) and
-    `all: standard` (every question) cover only a question no `Qn:` line answers: a question
-    answered in words beside them, or in a later round, is not left to its default (rc.24 S0,
-    P8: requirements.py's reading counts it, a gap kept there for now)."""
+    `all: standard` (every question of the sprints whose questions that round asked: an earlier
+    sprint's `all:` never answers a later sprint's questions) cover only a question no `Qn:` line
+    answers: a question answered in words beside them, or in a later round, is not left to its
+    default (rc.24 S0, P8: requirements.py's reading counts it, a gap kept there for now)."""
 
-    def __init__(self, path):
+    def __init__(self, path, entries):
         rounds = owner_rounds(open(path).read()) if os.path.isfile(path) else []
-        self.own, self.covered, asked = {}, set(), set()
+        self.entries = entries
+        self.own, self.covered, self.all_sprints, asked = {}, set(), set(), set()
         for ids, answer in rounds:
             asked |= ids
             for m in ANSWER_LINE.finditer(answer):
@@ -426,12 +428,17 @@ class Log:
                                "none" if re.fullmatch(r"none\W*", said, re.I) else "words")
             for m in DELEGATE.finditer(answer):
                 who = m.group(1).upper()
-                if who in ("REST", "ALL"):
-                    self.covered |= {"ALL"} if who == "ALL" else set(asked)
+                if who == "ALL":
+                    self.all_sprints |= {str(entries[i].get("sprint")) for i in ids if i in entries}
+                elif who == "REST":
+                    self.covered |= set(asked)
 
     def left(self, q):
         q = q.upper()
-        return self.own.get(q) == "standard" or (q not in self.own and bool({q, "ALL"} & self.covered))
+        if self.own.get(q) == "standard":
+            return True
+        return q not in self.own and (q in self.covered
+                                      or str(self.entries.get(q, {}).get("sprint")) in self.all_sprints)
 
     def none(self, q):
         return self.own.get(q.upper()) == "none"
@@ -456,7 +463,12 @@ def base_rule(entries, standards, log, problems):
             if not text(default):
                 p(f"by: standard, but {q} has no default: only the brief or the architect answers it")
             elif not log.left(q):
-                p(f"by: standard, but the architect has not left {q} to its default ('{q}: standard', "
+                own = log.own.get(q.upper())
+                p(f"by: standard, but the architect answered {q} in words: write the decision `by: architect`, quoting them"
+                  if own == "words" else
+                  f"by: standard, but the architect answered '{q}: none': it makes no decision; list {q} in {NO_DECISION} "
+                  "with those words" if own == "none" else
+                  f"by: standard, but the architect has not left {q} to its default ('{q}: standard', "
                   f"'rest: standard' after it was asked, or 'all: standard'): ask it")
             elif entry.get("base") and not (norm(default) in norm(d.get("decision", ""))
                                             and norm((d.get("source") or {}).get("standard", "")) == norm(entry.get("standard", ""))):
@@ -493,7 +505,7 @@ def settled_check(settled, standards, problems):
     entries = catalogue_entries()
     log = None
     if any(q.get("base") for q in entries.values()):  # rc.24: no decision enters without the architect's word
-        log = Log(os.path.join(ARCH, LOG))
+        log = Log(os.path.join(ARCH, LOG), entries)
         base_rule(entries, standards, log, problems)
     coverage(settled, problems, entries, log)
 

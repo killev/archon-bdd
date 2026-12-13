@@ -754,8 +754,9 @@ class Stack:
                 for cp, binds in ((c.get("HostConfig") or {}).get("PortBindings") or {}).items():
                     for b in binds or []:
                         if (b.get("HostPort") or "0") != "0":
-                            problems.append(f"service {svc} asks for host port {b['HostPort']} for {cp}: "
-                                            "let Docker choose it (127.0.0.1::<port>)")
+                            problems.append(f"service {svc} asks for host port {b['HostPort']} for {cp}: in the copies "
+                                            "the gates start Docker chooses it (leave the host port empty, as in "
+                                            "`127.0.0.1::<port>`): two copies run side by side")
             if not problems or not waiting or time.monotonic() >= deadline:
                 return problems
             time.sleep(1)
