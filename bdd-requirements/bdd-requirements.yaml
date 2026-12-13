@@ -68,6 +68,7 @@ nodes:
 
   - id: learn
     mcp: { path: /etc/bdd/mcp/context7.json, optional: true }
+    denied_tools: [Monitor]
     depends_on: [restore]
     when: "$restore.output.learnt != 'true'"
     prompt: |

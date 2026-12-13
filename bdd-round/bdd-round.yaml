@@ -129,12 +129,13 @@ nodes:
 
   # The writers. One reply form for every turn: each text names the fields its task uses and
   # asks for the others empty. `write` has context7; `apply` (an answer applied, the source's
-  # correction) has none (rc.20).
+  # correction) has none (rc.20). Neither has the watching tool (rc.23 S8: fakes/lint-pack.py).
   - id: write
     depends_on: [pick]
     when: "$pick.output.writer == 'write'"
     model: ['@bdd-writer', large]
     mcp: { path: /etc/bdd/mcp/context7.json, optional: true }
+    denied_tools: [Monitor]
     output_format: &reply
       type: object
       required: [replies, unchecked, blocked, upward, rewritten, unmarked, questions, ask, summary]
@@ -191,6 +192,7 @@ nodes:
     depends_on: [pick]
     when: "$pick.output.writer == 'apply'"
     model: ['@bdd-writer', large]
+    denied_tools: [Monitor]
     output_format: *reply
     prompt: "$pick.output.prompt"
 

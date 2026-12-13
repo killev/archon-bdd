@@ -26,7 +26,13 @@ Fails on, anywhere in the pack outside fakes/ and the allow-list (fakes/lint-all
   `first.md` and `again.md` are the delivery's code writer's (rc.23 S7: the block's `code`, an
   include of bdd-implement, whose `turn` holds the role's sentence and the `mcp`) and hold none;
   a text without the git sentence holds none. In the block, `write` declares exactly that `mcp`
-  and no other node declares one.
+  and no other node declares one;
+- the watching tool for the writers (rc.23 S8, plan A3): W here is every node whose prompt or
+  `command:` file holds the git sentence, the round's `write` and `apply` (their texts hold it), and
+  bdd-mutate's `write_mutants` (it writes the mutants outside the checkout and runs their gate). A
+  node of W without `Monitor` in `denied_tools` is a finding; no node outside W declares
+  `denied_tools`. A writer waited 21 minutes on its own monitor in snf-site-5; without the tool a
+  command past the ten-minute cap goes to the background and its end wakes the writer.
 
 The allow-list holds one entry per line: `<path> | <rule> | <what> | <reason>`, where <what> is
 the node id. An entry that no longer matches anything is reported, so the list only shrinks.
@@ -253,8 +259,46 @@ def round_text_findings():
     return out
 
 
+# rc.23 S8: the writers that hold no git sentence in their own node, by workflow.
+MONITOR_W = {ROUND_WF: {"write", "apply"}, "bdd-mutate": {"write_mutants"}}
+
+
+def monitor_findings():
+    """W's nodes deny the watching tool (`denied_tools: [Monitor]`); no other node denies a tool."""
+    out = []
+    for p in files():
+        if not p.endswith((".yaml", ".yml")) or "/" not in p:
+            continue
+        try:
+            doc = yaml.safe_load(open(os.path.join(PACK, p), encoding="utf-8"))
+        except (OSError, yaml.YAMLError):
+            continue
+        if not isinstance(doc, dict) or not isinstance(doc.get("nodes"), list):
+            continue
+        wf = doc.get("name")
+        for nid, node in nodes(doc["nodes"]):
+            if not isinstance(node, dict) or node.get("id") != nid or not isinstance(nid, str):
+                continue  # an output form's `id` property, not a node
+            text = node.get("prompt") if isinstance(node.get("prompt"), str) else ""
+            cmd = node.get("command")
+            if cmd is None and isinstance(node.get("loop"), dict):
+                cmd = node["loop"].get("command")
+            if isinstance(cmd, str):
+                f = os.path.join(PACK, os.path.dirname(p), "commands", f"{cmd}.md")
+                if os.path.isfile(f):
+                    text += "\n" + open(f, encoding="utf-8").read()
+            writer = GIT_SENTENCE in _fold(text) or nid in MONITOR_W.get(wf, ())
+            denied = node.get("denied_tools")
+            where = f"{wf}: {nid}"
+            if writer and not (isinstance(denied, list) and "Monitor" in denied):
+                out.append((p, "monitor: a writer without Monitor in denied_tools", where, 0))
+            if not writer and "denied_tools" in node:
+                out.append((p, "monitor: denied_tools on a node that is no writer", where, 0))
+    return out
+
+
 def findings():
-    out = provider_findings() + context7_findings() + round_text_findings()
+    out = provider_findings() + context7_findings() + round_text_findings() + monitor_findings()
     for p in files():
         text = open(os.path.join(PACK, p), encoding="utf-8", errors="replace").read()
         if p.endswith((".ts", ".mjs", ".cjs", ".js")) and p != FORGE_WRAPPER and imports_forge(text):

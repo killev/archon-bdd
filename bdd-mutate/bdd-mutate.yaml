@@ -86,6 +86,7 @@ nodes:
     when: "$needed.output.run == true"
     mutates_checkout: false
     model: ['@bdd-mutator', '@bdd-writer', large]
+    denied_tools: [Monitor]
     output_format:
       type: object
       properties:
@@ -161,6 +162,7 @@ nodes:
 
   - id: harden
     mcp: { path: /etc/bdd/mcp/context7.json, optional: true }
+    denied_tools: [Monitor]
     depends_on: [needed, run_mutants]
     when: "$needed.output.run == true && $run_mutants.output.survived > 0"
     output_format:
