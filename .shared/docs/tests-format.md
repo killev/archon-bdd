@@ -58,12 +58,24 @@ them; its source is not to be read: what it checks is here.
   devtools protocol's CSS, DOM, DOMSnapshot, Runtime or Debugger calls (its accessibility
   tree and storage are a visitor's), a changed or intercepted request, a file read, or a
   fixed wait (wait for what the example expects instead).
+- A check read from pixels compares a part with the ground right beside it, never with one
+  value taken for a whole region: a ground may be graded, grained or a picture, and a line or
+  a fill may be a gradient itself.
+- A place, a size or a colour that an example gives for a part at rest is read once the part
+  rests: after its entrance and any fade have ended. A test that reads it while the part still
+  moves checks the motion, which is another example's.
 - An example whose `given` is a page of someone else's (another site that frames or links
   the app) may have the test build that page itself (`setContent`); the test never changes
   the app, and shows that its page works (it shows what it may show).
 - It checks what the example's `then` says, at the boundaries the example states, with an
   assertion that fails on a check (`expect(...)`), not by timing out. It asks for nothing
-  the example does not say: a page that keeps every example passes it.
+  the example does not say: a page that keeps every example passes it. A screen the product
+  does not write (a platform's own admin) is met the same way, and its sentences are not the
+  example's: the test checks what the example states (the list has no row), never the
+  platform's own words for it (an empty list's message, a notice), which differ from release
+  to release. Where a test must name such a control to use it, it says in its reply which
+  release's wording it took and from where; a name it could not find for the release the
+  repository pins is reported, never guessed.
 - An example a test cannot check as written (it states nothing a check could hold, or a
   visitor cannot meet it) is reported as such, never bent to fit.
 - It stays within `test_seconds` of `docs/architecture/tests.yaml`, and the feature's suite

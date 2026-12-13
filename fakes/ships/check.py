@@ -16,18 +16,17 @@ What must hold:
 - the amendment in bdd-tests: the tests in progress are the writer's, not the answer's: neither
   refused nor carried; its record carries a key of its own (`bdd-tests-amendment`), apart from
   bdd-deliver's;
-- bdd-tests commits every round (rc.19), its nodes' own bash on a scratch product: the placeholder
-  test removed in four ways (`rm`, `git rm`, `git mv`, `rm` then `git add -A tests`) ends in the
-  same tests/ at HEAD, with no answer (round 1's commit_round, commit_tests) and with one (round
-  2's amendment, the writer again, its commit_round); the amendment's commit passes and holds no
-  test (at rc.18 the round's tests stayed uncommitted, and `git rm` staged the deletion, so the
-  amendment's commit refused it: S18-1); its key line is the one amend-record.ts finds (F1); the
-  review's note names the range since the last round's commit; a round run again commits nothing,
-  and pushes a commit left unpushed; commit_tests without a done round fails, and nothing after it
-  runs; the writer's contract (contract.py, before_write and after_write): the pack's checkout is
-  clean outside tests/ before the writer; after it nothing changed outside tests/, the same with
-  and without an answer, and the writer changed the tests, follows an answer, declined every finding
-  with a reason after passing gates, or had no browser-checked example to test;
+- bdd-tests commits every round (rc.19), since rc.23 S6 by the shared round's script (round.py's
+  steps as the block runs them) on a scratch product: the placeholder test removed in four ways
+  (`rm`, `git rm`, `git mv`, `rm` then `git add -A tests`) ends in the same tests/ at HEAD, with no
+  answer (author turn 1's commit, `result`) and with one (the answer's own turn, then author turn
+  2); the answer's commit passes, holds the log and the order's files and no test (at rc.18 the
+  round's tests stayed uncommitted, and `git rm` staged the deletion, so the amendment's commit
+  refused it: S18-1), and carries its key (`bdd-round-amendment`); the review's range runs from the
+  last round's commit; a commit run again commits nothing, and a turn pushes a commit left
+  unpushed; `result` without a done round fails, and nothing after it runs; the writer's contract
+  (contract.py alone, rc.22's); after the writer, a path changed, deleted or staged outside tests/
+  stops the run, the same with and without an answer;
 - an `unseal` file of the order is code for the history gate (no `requirements:` line needed);
 - the delivery's validation reads the history from the ship's own base, the `unseal` files
   allowed; with a deploy target, the rehearsal of the ship's pull request follows it in a feature
@@ -499,8 +498,10 @@ rc, out, err = py(R, os.path.join(GATES, "order.py"), *WARGS, "--previous", PREV
 check(rc == 0 and json.loads(out)["revision"] == 1, "another sprint's order is no previous one", (rc, out, err))
 
 # ------------------------------------------------------------------ bdd-tests commits every round (rc.19)
-# The nodes' own bash, taken from bdd-tests.yaml, on a scratch product with a bare remote as GitHub;
-# a script stands for the writer. Archon single-quotes a node output it substitutes into bash.
+# Since rc.23 S6 the rounds are the shared round's: round.py's steps (pick, after, gate, commit, decide)
+# run as the block runs them, on a scratch product with a bare remote as GitHub, a pack copy whose
+# validate.sh is a stand-in (the gates pass), and a function standing for the writer; `result`'s own
+# bash after the loop. Archon single-quotes a node output it substitutes into bash.
 import shlex  # noqa: E402
 
 TESTS_YAML = yaml.safe_load(open(os.path.join(PACK, "bdd-tests", "bdd-tests.yaml")))
@@ -577,127 +578,146 @@ def clean(d):
     return git(d, "status", "--porcelain", "--untracked-files=all") == ""
 
 
-REPLIES0 = json.dumps({"replies": [], "summary": "s"})
+# The pack as the round sees it here: .shared with a stand-in validate.sh, and the round's texts.
+STAND_A = os.path.join(ROOT, "tw-standin")
+shutil.copytree(os.path.join(PACK, ".shared"), os.path.join(STAND_A, ".shared"), ignore=shutil.ignore_patterns("node_modules", "__pycache__"))
+shutil.copytree(os.path.join(PACK, "bdd-round", "texts"), os.path.join(STAND_A, "bdd-round", "texts"))
+open(os.path.join(STAND_A, ".shared", "gates", "validate.sh"), "w").write("#!/usr/bin/env bash\necho \"stand-in gates: $*\"\nexit 0\n")
+REPLY0 = {"replies": [], "unchecked": [], "blocked": [], "upward": [], "rewritten": [], "unmarked": [], "questions": "",
+          "ask": False, "summary": "s"}
+CLEAN = {"reviewed": True, "not_reviewed_reason": "", "findings": []}
+EXAMPLE = {"reviewed": True, "not_reviewed_reason": "",
+           "findings": [{"id": "T1", "kind": "example", "example_id": "R1.a", "example": "it shows 0", "test": "", "what": "how large?"}]}
 
 
-def vals(d, bare, b, n, prev="", **more):
-    v = {"$INPUTS.repo": f"file:{bare}", "$INPUTS.features": "counter", "$INPUTS.base": b, "$start.output.round": str(n),
-         "$LOOP_PREV.commit_round.output.head": prev, "$LOOP_PREV.round.output.ask": "", "$LOOP_PREV.validate.output.verdict": "",
-         "$LOOP_PREV.review.output": "", "$write.output": REPLIES0, "$validate.output.verdict": "fail",
-         "$rounds.output.done": "true"}
-    v.update(more)
-    return v
+class Rounds:
+    """bdd-tests' loop on the shared round, node by node: the engine's outputs passed as the block passes them."""
+
+    def __init__(self, d, bare, b, art):
+        self.d, self.art, self.prev_ask, self.prev_decide = d, art, "", ""
+        self.env = {**GITENV, "ARTIFACTS_DIR": art, "ARCHON_NODE_EXECUTION": json.dumps({"runId": "run-ship-1"}), "PACK_DIR": STAND_A,
+                    **{f"INPUTS_{k.upper()}": v for k, v in {
+                        "place": "tests", "own": "tests/", "upstream": "order", "gate": "tests", "review": "tests", "policy": "tests",
+                        "whom": "owner", "bound": "3", "features": "counter", "base": b, "repo": f"file:{bare}"}.items()}}
+
+    def step(self, node, **env):
+        p = subprocess.run([sys.executable, "-B", os.path.join(STAND_A, ".shared", "gates", "round.py"), node], cwd=self.d,
+                           capture_output=True, text=True, env={**self.env, **env}, timeout=120)
+        return (json.loads(p.stdout) if p.returncode == 0 else None), p.stderr
+
+    def turn(self, writer, review=CLEAN, until=None):
+        """One iteration; `until` stops it after that node (its output kept), as a stop would."""
+        it = {}
+        it["pick"], err = self.step("pick", PREV_ASK=self.prev_ask, PREV_DECIDE=self.prev_decide)
+        if it["pick"] is None or until == "pick":
+            return {**it, "err": err}
+        got = writer(it["pick"]) if it["pick"]["writer"] != "none" else None
+        reply = json.dumps({**REPLY0, **(got if isinstance(got, dict) else {})})
+        w = {"THIS_WRITE": reply, "THIS_APPLY": ""} if it["pick"]["writer"] == "write" else \
+            {"THIS_WRITE": "", "THIS_APPLY": reply} if it["pick"]["writer"] == "apply" else {"THIS_WRITE": "", "THIS_APPLY": ""}
+        for node, env in (("after", w), ("gate", {}), ("commit", {}), ("decide", {})):
+            if node in ("commit", "decide"):
+                env = {"THIS_GATE": json.dumps(it["gate"])}
+            if node == "decide":
+                env["THIS_REVIEW_TESTS"] = json.dumps(review) if it["commit"]["review"] == "tests" else ""
+            it[node], err = self.step(node, **env)
+            if it[node] is None or until == node:
+                return {**it, "err": err}
+        self.prev_decide = json.dumps(it["decide"])
+        self.prev_ask = ""
+        return it
 
 
-def round_one(d, bare, b, art, way):
-    """Round 1: the check before, the writer, the check after, the round's commit."""
-    rc, out, err = run_node(d, "before_write", art, vals(d, bare, b, 1))
-    check(rc == 0 and json.loads(out).get("head") == git(d, "rev-parse", "HEAD"), f"{way}: before_write passes on the pack's checkout",
-          (rc, out, err))
-    the_writer(d, way)
-    rc, out, err = run_node(d, "after_write", art, vals(d, bare, b, 1))
-    check(rc == 0 and json.loads(out) == {"ok": True}, f"{way}: after_write passes a change under tests/", (rc, out, err))
-    rc, out, err = run_node(d, "commit_round", art, vals(d, bare, b, 1))
-    got = json.loads(out) if rc == 0 else {}
-    return rc, got, err
+def first_round(d, bare, b, art, way, review=CLEAN):
+    r = Rounds(d, bare, b, art)
+    it = r.turn(lambda pk: the_writer(d, way), review)
+    return r, it
 
 
 TREES, AMEND_COMMITS = {"1": {}, "2": {}}, {}
 WAYS = ("rm", "git rm", "git mv", "rm, git add -A tests")
-STAND_A = os.path.join(ROOT, "tw-standin")
-shutil.copytree(os.path.join(PACK, ".shared"), os.path.join(STAND_A, ".shared"), ignore=shutil.ignore_patterns("node_modules", "__pycache__"))
-open(os.path.join(STAND_A, ".shared", "gates", "validate.sh"), "w").write("#!/usr/bin/env bash\necho \"stand-in gates: $*\"\nexit 0\n")
+DONE = {"$INPUTS.repo": "", "$INPUTS.base": "", "$rounds.output.done": "true"}
 for way in WAYS:
-    # Path 1: no answer. Round 1's commit, then commit_tests.
+    # Path 1: no answer. Author turn 1's commit, then `result`.
     d, bare, b, art = tests_product(f"p1-{way.replace(' ', '_').replace(',', '')}")
-    rc, got, err = round_one(d, bare, b, art, way)
-    check(rc == 0 and got.get("committed") is True and got.get("note") == "Round 1: review every test."
-          and git(d, "log", "-1", "--format=%s") == "tests: round 1" and remote_head(bare) == got.get("head") and clean(d),
-          f"path 1, {way}: commit_round commits round 1's tests and pushes them; the checkout equals HEAD", (rc, got, err))
-    rc, out, err = run_node(d, "commit_tests", art, vals(d, bare, b, 1))
+    r, it = first_round(d, bare, b, art, way)
+    c1 = it.get("commit") or {}
+    check(it.get("decide", {}).get("done") is True and c1.get("committed") is True and "Round 1: review every test." in c1.get("review_prompt", "")
+          and git(d, "log", "-1", "--format=%s") == "tests: round 1" and remote_head(bare) == c1.get("head") and clean(d),
+          f"path 1, {way}: author turn 1's tests committed and pushed; the review is told round 1; the checkout equals HEAD", (it, ))
+    rc, out, err = run_node(d, "result", art, {**DONE, "$INPUTS.repo": f"file:{bare}", "$INPUTS.base": b})
     check(rc == 0 and json.loads(out).get("outcome") == "committed" and json.loads(out).get("head") == git(d, "rev-parse", "HEAD")
           and git(d, "log", "-1", "--format=%s") == "tests: round 1",
-          f"path 1, {way}: commit_tests commits nothing and passes", (rc, out, err))
+          f"path 1, {way}: result commits nothing and passes (E1)", (rc, out, err))
     TREES["1"][way] = git(d, "ls-tree", "-r", "HEAD", "--", "tests")
     check(clean(d) and remote_head(bare) == git(d, "rev-parse", "HEAD"), f"path 1, {way}: index and tree equal HEAD; the remote holds HEAD")
 
-    # Path 2: an answer. Round 1's commit; round 2: the amendment, the writer again, its commit; commit_tests.
+    # Path 2: an answer. Author turn 1 asks; the answer's own turn (amend) commits the order's file;
+    # author turn 2 changes the test; `result`.
     d, bare, b, art = tests_product(f"p2-{way.replace(' ', '_').replace(',', '')}")
-    rc, r1, err = round_one(d, bare, b, art, way)
-    check(rc == 0 and r1.get("committed") is True, f"path 2, {way}: round 1's tests committed", (rc, r1, err))
-    answer2 = dict(answer="T1: change", questions="**T1** (test)", asks=json.dumps([{"role": "owner", "ids": ["counter/R1.a"], "question": "q"}]),
-                   kind="coding", features="counter", round="2")
-    rc, rec, err = _bun(os.path.join(PACK, ".shared", "scripts", "amend-record.ts"), d, art, stage="tests", **answer2)
-    check(rc == 0 and rec["committed"] is False, f"path 2, {way}: the answer recorded", (rc, rec, err))
-    write(d, "docs/requirements/counter.yaml", REQ.replace("it shows 0", "it shows 0, in large digits"))
-    rc, out, err = py(d, os.path.join(STAND_A, ".shared", "gates", "amend.py"), "check", "--kind", "coding", "--round", "2", "--stage", "tests")
-    check(rc == 0, f"path 2, {way}: the amendment's check passes", (rc, out, err[-400:]))
-    rc, out, err = py(d, os.path.join(GATES, "amend.py"), "order", "--round", "2", "--stage", "tests")
-    ro = json.loads(out) if rc == 0 else {}
-    check(rc == 0 and ro.get("amended") is True, f"path 2, {way}: the order written again", (rc, out, err))
-    rc, out, err = run_node(d, "commit", art, vals(d, bare, b, 2, r1.get("head", ""), **{
-        "$record.output.key": rec["key"], "$reorder.output.paths_text": ro.get("paths_text", "")}))
+    r, it1 = first_round(d, bare, b, art, way, review=EXAMPLE)
+    check(it1.get("decide", {}).get("ask") is True and it1["commit"]["committed"], f"path 2, {way}: round 1's tests committed; the owner asked",
+          it1)
+    r.prev_ask = json.dumps({"text": "T1: in large digits"})
+    it2 = r.turn(lambda pk: write(d, "docs/requirements/counter.yaml", REQ.replace("it shows 0", "it shows 0, in large digits")))
     amended = git(d, "show", "--name-only", "--format=", "HEAD").split()
     AMEND_COMMITS[way] = amended
-    check(rc == 0 and amended and not any(p.startswith("tests/") for p in amended) and remote_head(bare) == git(d, "rev-parse", "HEAD"),
-          f"path 2, {way}: the amendment's commit passes, holds no path under tests/ and is pushed (at rc.18 `git rm` failed here)",
-          (rc, out, err, amended))
-    rc, rec2, err = _bun(os.path.join(PACK, ".shared", "scripts", "amend-record.ts"), d, art, stage="tests", **answer2)
-    check(rc == 0 and rec2["committed"] is True,
-          f"path 2, {way}: after the amendment's commit, amend-record finds it (F1: the key line is bdd-tests-amendment)", (rc, rec2, err))
-    prev_round = vals(d, bare, b, 2, r1.get("head", ""), **{"$LOOP_PREV.round.output.ask": "true"})
-    rc, out, err = run_node(d, "before_write", art, prev_round)
-    check(rc == 0, f"path 2, {way}: before_write passes after the amendment", (rc, out, err))
-    with open(os.path.join(d, "tests/counter.spec.ts"), "a") as f:
-        f.write("// large digits\n")
-    write(d, "tests/test-results/last-run.json", "{}\n")  # what the runner writes: ignored, in no commit
-    rc, out, err = run_node(d, "after_write", art, prev_round)
-    check(rc == 0, f"path 2, {way}: after_write passes round 2's change", (rc, out, err))
-    rc, out, err = run_node(d, "commit_round", art, prev_round)
-    r2 = json.loads(out) if rc == 0 else {}
-    rng = r2.get("note", "").split("`git diff ")[-1].split(" -- ")[0].split()
+    body = git(d, "log", "-1", "--format=%B")
+    check(it2.get("pick", {}).get("kind") == "amend" and it2.get("gate", {}).get("verdict") == "pass" and amended
+          and not any(p.startswith("tests/") for p in amended) and "docs/requirements/counter.owner.md" in amended
+          and git(d, "log", "-1", "--format=%s").startswith("clarification:") and f"bdd-round-amendment: {it2['pick']['key']}" in body
+          and remote_head(bare) == git(d, "rev-parse", "HEAD"),
+          f"path 2, {way}: the answer's commit passes, holds the log and the order's files and no path under tests/, carries its key "
+          "and is pushed (at rc.18 `git rm` failed here)", (it2.get("err"), amended, body))
+    it3 = r.turn(lambda pk: (open(os.path.join(d, "tests/counter.spec.ts"), "a").write("// large digits\n"),
+                             write(d, "tests/test-results/last-run.json", "{}\n")))  # what the runner writes: ignored, in no commit
+    rv = (it3.get("commit") or {}).get("review_prompt", "")
+    rng = rv.split("`git diff ")[-1].split(" -- ")[0].split()
     shown = git(d, "diff", "--name-only", *rng, "--", "tests", "docs/requirements/*.yaml").split() if len(rng) == 2 else []
-    check(rc == 0 and r2.get("committed") is True and git(d, "log", "-1", "--format=%s") == "tests: round 2"
-          and rng == [r1.get("head"), r2.get("head")]
-          and shown == ["docs/requirements/counter.yaml", "tests/counter.spec.ts"],
-          f"path 2, {way}: round 2's commit; the review's note names the range since round 1's commit, whose diff shows the "
-          "changed test and the changed requirement and nothing the runner wrote", (rc, r2, err, shown))
-    rc, out, err = run_node(d, "commit_tests", art, prev_round)
-    check(rc == 0 and json.loads(out).get("head") == git(d, "rev-parse", "HEAD"), f"path 2, {way}: commit_tests passes", (rc, out, err))
+    check(it3.get("decide", {}).get("done") and git(d, "log", "-1", "--format=%s") == "tests: round 2"
+          and rng == [it1["commit"]["head"], it3["commit"]["head"]] and shown == ["docs/requirements/counter.yaml", "tests/counter.spec.ts"],
+          f"path 2, {way}: round 2's commit; the review's range runs from round 1's commit, its diff the changed test and the "
+          "changed requirement and nothing the runner wrote", (it3.get("err"), shown, rng))
+    rc, out, err = run_node(d, "result", art, {**DONE, "$INPUTS.repo": f"file:{bare}", "$INPUTS.base": b})
+    check(rc == 0 and json.loads(out).get("head") == git(d, "rev-parse", "HEAD"), f"path 2, {way}: result passes", (rc, out, err))
     TREES["2"][way] = git(d, "ls-tree", "-r", "HEAD", "--", "tests")
     check(clean(d) and remote_head(bare) == git(d, "rev-parse", "HEAD"), f"path 2, {way}: index and tree equal HEAD; the remote holds HEAD",
           git(d, "status", "--porcelain"))
-    # A resumed round: commit_round again, nothing changed between: no second commit.
+    # A resumed turn: commit again, nothing changed between: no second commit.
     count = git(d, "rev-list", "--count", "HEAD")
-    rc, out, err = run_node(d, "commit_round", art, prev_round)
-    again = json.loads(out) if rc == 0 else {}
-    check(rc == 0 and git(d, "rev-list", "--count", "HEAD") == count and again.get("committed") is False and "nothing to commit" in err
-          and again.get("head") == r2.get("head"),
-          f"path 2, {way}: commit_round run again with nothing changed commits nothing", (rc, again, err[-300:]))
+    again, err = r.step("commit", THIS_GATE=json.dumps(it3["gate"]))
+    check(again is not None and git(d, "rev-list", "--count", "HEAD") == count and again.get("committed") is False
+          and "nothing to commit" in err and again.get("head") == it3["commit"]["head"],
+          f"path 2, {way}: commit run again with nothing changed commits nothing", (again, err[-300:]))
 for p_ in ("1", "2"):
     trees = set(TREES[p_].values())
     check(len(TREES[p_]) == 4 and len(trees) == 1 and "foundation.spec.ts" not in next(iter(trees)) and "counter.spec.ts" in next(iter(trees)),
           f"path {p_}: the four ways of removing the placeholder end in the same tests/ at HEAD", TREES[p_])
 
-# A commit made and not pushed (the push failed): the next commit_round pushes it and makes no new one.
+# A commit made and not pushed (the push failed): the next turn's commit pushes it and makes no new one.
 d, bare, b, art = tests_product("unpushed")
-rc, r1, err = round_one(d, bare, b, art, "rm")
-with open(os.path.join(d, "tests/counter.spec.ts"), "a") as f:
-    f.write("// round 2\n")
-git(d, "add", "-A", "tests")
-git(d, "commit", "-qm", "tests: round 2")
-count = git(d, "rev-list", "--count", "HEAD")
-rc, out, err = run_node(d, "commit_round", art, vals(d, bare, b, 2, r1.get("head", "")))
-check(rc == 0 and git(d, "rev-list", "--count", "HEAD") == count and remote_head(bare) == git(d, "rev-parse", "HEAD"),
-      "a commit made and not pushed: the next commit_round pushes it, and makes no new one", (rc, out, err[-300:]))
-rc, out, err = run_node(d, "commit_round", art, vals(d, bare, b, 3, git(d, "rev-parse", "HEAD")))
-check(rc == 0 and json.loads(out).get("note") == "Round 3. Nothing changed in tests/ or in the requirements since your last review.",
-      "nothing changed since the last round's commit: the note says so", (rc, out, err[-300:]))
-# A loop that ends without done carries nothing forward.
-rc, out, err = run_node(d, "commit_tests", art, vals(d, bare, b, 3, **{"$rounds.output.done": "false"}))
-check(rc == 1 and out == "" and "without a done round" in err, "commit_tests after rounds without a done one: exit 1, no result", (rc, out, err))
+r, it1 = first_round(d, bare, b, art, "rm", review={"reviewed": False, "not_reviewed_reason": "x", "findings": []})
 
-# The writer's contract: contract.py alone, then through the nodes.
+
+def own_commit(pk):
+    with open(os.path.join(d, "tests/counter.spec.ts"), "a") as f:
+        f.write("// round 2\n")
+    git(d, "add", "-A", "tests")
+    git(d, "commit", "-qm", "tests: round 2")
+
+
+it2 = r.turn(own_commit, review={"reviewed": False, "not_reviewed_reason": "x", "findings": []})
+check(it2.get("commit", {}).get("committed") is False and remote_head(bare) == git(d, "rev-parse", "HEAD")
+      and git(d, "log", "-1", "--format=%s") == "tests: round 2",
+      "a commit made and not pushed (the writer's own): the turn's commit pushes it, and makes no new one", (it2.get("err"),))
+it3 = r.turn(lambda pk: {"replies": []}, review=CLEAN, until="commit")
+check("Round 3. Nothing changed in tests/ or in the requirements since your last review." in (it3.get("commit") or {}).get("review_prompt", ""),
+      "nothing changed since the last round's commit: the review's range says so", it3.get("err"))
+# A loop that ends without done carries nothing forward.
+rc, out, err = run_node(d, "result", art, {**DONE, "$INPUTS.repo": f"file:{bare}", "$INPUTS.base": b, "$rounds.output.done": "false"})
+check(rc == 1 and out == "" and "without a done round" in err, "result after rounds without a done one: exit 1, no result", (rc, out, err))
+
+# The writer's contract: contract.py alone (rc.22's; since rc.23 S6 round.py's `after` holds the tests writer to it, and S9 removes it).
 CT = os.path.join(GATES, "contract.py")
 d, bare, b, art = tests_product("contract")
 RV, RP = os.path.join(art, "review.json"), os.path.join(art, "replies.json")
@@ -755,43 +775,47 @@ rc, out, err = contract_after(2, findings=[T1_], since=git(d, "rev-parse", "HEAD
 check(rc == 0, "contract after: a change under tests/ since the last round's commit passes (a resumed round, or a writer's own commit)",
       (rc, err))
 
-# The contract after the writer, on both paths of the first fake: a file changed, deleted or staged
-# outside tests/ fails, with the same message.
+# The write-set after the writer, on both paths of the first fake: a file changed, deleted or staged
+# outside tests/ stops the run at `after` (round.py, plan 2.3, as rc.22's contract did), with and without
+# an answer, with the same message, and nothing of the turn is committed.
 MSGS = {}
 for p_ in ("1", "2"):
     for what in ("changed", "deleted", "staged"):
         d, bare, b, art = tests_product(f"outside-{p_}-{what}")
-        rc, r1, err = round_one(d, bare, b, art, "rm")
-        prev = vals(d, bare, b, 1)
+        r, it1 = first_round(d, bare, b, art, "rm", review=EXAMPLE if p_ == "2" else {"reviewed": False, "not_reviewed_reason": "x",
+                                                                                         "findings": []})
         if p_ == "2":
-            write(d, "docs/requirements/counter.owner.md", "# The answers\n")
-            git(d, "add", "-A")
-            git(d, "commit", "-qm", "clarification", "-m", "bdd-tests-amendment: run-ship-1:tests:round-1")
-            prev = vals(d, bare, b, 2, r1.get("head", ""), **{"$LOOP_PREV.round.output.ask": "true"})
-        with open(os.path.join(d, "tests/counter.spec.ts"), "a") as f:
-            f.write("// again\n")
-        if what == "changed":
-            write(d, "README.md", "the writer changed it\n")
-        elif what == "deleted":
-            os.remove(os.path.join(d, "README.md"))
-        else:
-            write(d, "README.md", "staged\n")
-            git(d, "add", "README.md")
-        rc, out, err = run_node(d, "after_write", art, prev)
-        MSGS[(p_, what)] = (rc, err)
-for what in ("changed", "deleted", "staged"):
-    (rc1, e1), (rc2, e2) = MSGS[("1", what)], MSGS[("2", what)]
-    check(rc1 == 1 and rc2 == 1 and e1 == e2 and "outside tests/: README.md" in e1,
-          f"contract after: a file {what} outside tests/ fails, with and without an answer, with the same message", (rc1, e1, rc2, e2))
+            r.prev_ask = json.dumps({"text": "T1: keep the test"})
+            r.turn(lambda pk: None)
 
-# ------------------------------------------------------------------ the shape lint holds the amendment's two copies together
+        def outside(pk, what=what, d=d):
+            with open(os.path.join(d, "tests/counter.spec.ts"), "a") as f:
+                f.write("// again\n")
+            if what == "changed":
+                write(d, "README.md", "the writer changed it\n")
+            elif what == "deleted":
+                os.remove(os.path.join(d, "README.md"))
+            else:
+                write(d, "README.md", "staged\n")
+                git(d, "add", "README.md")
+        head = git(d, "rev-parse", "HEAD")
+        it = r.turn(outside)
+        MSGS[(p_, what)] = (it.get("after") is None, it.get("err", "").replace(art, "<art>"), git(d, "rev-parse", "HEAD") == head)
+for what in ("changed", "deleted", "staged"):
+    (s1, e1, h1), (s2, e2, h2) = MSGS[("1", what)], MSGS[("2", what)]
+    check(s1 and s2 and h1 and h2 and e1 == e2 and "the author writer changed paths outside its write-set: README.md" in e1,
+          f"the writer's set: a file {what} outside tests/ stops the run at after, with and without an answer, with the same "
+          "message; nothing committed", (e1[-300:], e2[-300:]))
+
+# ------------------------------------------------------------------ the shape lint holds bdd-deliver's amendment
+# rc.23 S6: bdd-tests' answers are the shared round's, so the rule is held for bdd-deliver alone until S7.
 LP = os.path.join(ROOT, "lintpack")
 shutil.copytree(PACK, LP, ignore=shutil.ignore_patterns(".git", ".archon", "node_modules", "__pycache__"))
-tests_yaml = os.path.join(LP, "bdd-tests", "bdd-tests.yaml")
-text = open(tests_yaml).read()
-open(tests_yaml, "w").write(text.replace("script: amend-save", "script: checkpoint", 1))
+deliver_yaml = os.path.join(LP, "bdd-deliver", "bdd-deliver.yaml")
+text = open(deliver_yaml).read()
+open(deliver_yaml, "w").write(text.replace("- id: reorder\n", "- id: reorder_order\n", 1))
 p = subprocess.run([sys.executable, "-B", os.path.join(LP, "fakes", "lint-shape.py")], capture_output=True, text=True)
-check(p.returncode == 1 and "amendment: step save runs" in p.stdout, "lint-shape refuses the two amendments drifting apart", p.stdout[-400:])
+check(p.returncode == 1 and "amendment: bdd-deliver has" in p.stdout, "lint-shape refuses bdd-deliver's amendment losing a step", p.stdout[-400:])
 
 # ------------------------------------------------------------------ the dry runs
 sys.path.insert(0, os.path.join(FAKES, "lib"))
@@ -845,12 +869,14 @@ C_STUBS = {**F_STUBS,
            "take": {**TAKE_F, "number": 6, "features": ["counter"], "feature_list": "counter", "kind": "coding", "mutate": "Sprint #6"},
            "start": {**DELIVER["start"], "kind": "coding", "features": "counter"},
            "validate": {**DELIVER["validate"], "verdict": "pass"},
-           "write": {"replies": [], "summary": "s"},
-           "review": {"reviewed": True, "not_reviewed_reason": "", "findings": []},
-           "before_write": {"head": H40["1"]},
-           "after_write": {"ok": True},
+           # bdd-tests on the shared round (rc.23 S6): the block's nodes, by their ids.
+           "write": {"replies": [], "unchecked": [], "blocked": [], "upward": [], "rewritten": [], "unmarked": [],
+                     "questions": "", "ask": False, "summary": "s"},
+           "review_tests": {"reviewed": True, "not_reviewed_reason": "", "findings": []},
+           "decide": {"done": True, "ask": False, "questions": "", "asks": "[]", "whom": "", "n": 1, "kind": "author", "verdict": "pass",
+                      "review": "", "conflicts": "[]", "asked": False, "note": "", "turn": "turn: dry author1"},
            "commit_round": {"head": H40["5"], "committed": True, "note": "Round 1: review every test."},
-           "tests__commit_tests": {"outcome": "committed", "head": H40["5"], "summary": "s"},
+           "tests__result": {"outcome": "committed", "head": H40["5"], "summary": "s"},
            "review_sprint__publish": REVIEW, "seal": {"sealed": False, "why": "w"},
            "snapshot__target": {**SNAP["snapshot__target"], "kind": "coding"}}
 del C_STUBS["tests"], C_STUBS["review_foundation__publish"]
@@ -893,7 +919,7 @@ d, s, o = dry("c-pass", "bdd-sprint-ship", C_STUBS)
 if d:
     check(d["outcome"] == "completed" and d.get("completedOutcome") == "merged", "bdd-sprint-ship reaches `merged`",
           (d["outcome"], d.get("completedOutcome"), d.get("nodeFailures")))
-    steps = [n if n != "tests" else "tests__commit_tests" for n in STEPS]
+    steps = [n if n != "tests" else "tests__result" for n in STEPS]
     idx = [o.index(n) if n in o else -1 for n in steps]
     check(-1 not in idx and idx == sorted(idx), "the feature sprint's steps in order, the UI tests committed before the delivery",
           list(zip(steps, idx)))
@@ -910,12 +936,12 @@ d, s, o = dry("c-undelivered", "bdd-sprint-ship", {**C_STUBS, "deliver__report":
 if d:
     check(d["outcome"] == "failed" and not ran(s, "seal") and not ran(s, "merge"), "the same in a feature sprint (E3)",
           (d["outcome"], {k: s.get(k) for k in ("seal", "merge")}))
-# E3 in bdd-tests: rounds that end without a done one fail commit_tests; nothing after it runs.
-d, s, o = dry("c-tests-undone", "bdd-sprint-ship", {**C_STUBS, "tests__commit_tests": {"outcome": "not-done"}})
+# E3 in bdd-tests: rounds that end without a done one fail result; nothing after it runs.
+d, s, o = dry("c-tests-undone", "bdd-sprint-ship", {**C_STUBS, "tests__result": {"outcome": "not-done"}})
 if d:
     check(d["outcome"] == "failed" and not ran(s, "deliver__report") and not ran(s, "implement__implement") and not ran(s, "seal")
-          and not ran(s, "merge"), "commit_tests failing (no done round): neither the delivery nor a later step runs (E3)",
-          (d["outcome"], {k: s.get(k) for k in ("tests__commit_tests", "implement__implement", "deliver__report", "seal", "merge")}))
+          and not ran(s, "merge"), "result failing (no done round): neither the delivery nor a later step runs (E3)",
+          (d["outcome"], {k: s.get(k) for k in ("tests__result", "implement__implement", "deliver__report", "seal", "merge")}))
 
 # E3, the pieces a dry run does not execute: the rounds end only on a delivered round, and the
 # delivery's report refuses rounds that did not deliver.

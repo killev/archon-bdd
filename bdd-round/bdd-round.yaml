@@ -14,7 +14,7 @@ description: |
 inputs:
   place:
     required: true
-    description: "The place: `architecture`, `feature`, `source` or `product` (the places switched so far)."
+    description: "The place: `architecture`, `feature`, `source`, `product` or `tests` (the places switched so far)."
   feature:
     default: ""
     description: "The feature's id, in the feature interview and the source loop."
@@ -29,7 +29,7 @@ inputs:
     description: "The reviewer of an author turn: `checker`, `source` or `tests`."
   policy:
     required: true
-    description: "What a turn's result decides (round.py's POLICIES): `interview`, `source` or `product`."
+    description: "What a turn's result decides (round.py's POLICIES): `interview`, `source`, `product` or `tests`."
   whom:
     default: owner
     description: "Who is asked: `owner` or `architect`."
@@ -47,10 +47,22 @@ inputs:
     description: "The issue's number (the sprint's, or the product's), for saving into it as the round goes."
   bound:
     default: ""
-    description: "The most author turns the policy allows (the source loop: its corrections)."
+    description: "The most author turns the policy allows (the source loop: its corrections; the tests: one more per answer)."
   reference:
     default: ""
     description: "The source the work copies, as look.py kind gives it (`<kind> <where>`), in the source loop."
+  upstream:
+    default: ""
+    description: "`order` in a place upstream of a sprint order (the tests): an answer is an amend turn on the order's files."
+  features:
+    default: ""
+    description: "The order's features, comma-separated (the tests)."
+  base:
+    default: ""
+    description: "The commit the sprint is pinned to (the tests: each new or changed test fails first there)."
+  repo:
+    default: ""
+    description: "The sprint's repository, `<host>/<owner>/<name>`: a place that commits pushes there at once (publish.py)."
 
 returns: decide
 
@@ -207,13 +219,16 @@ nodes:
       paths: "$gate.output.paths"
       number: $INPUTS.number
 
-  # The one record of the turn; it renders the reviewer's prompt.
+  # The one record of the turn; it renders the reviewer's prompt. `gate` always runs, so its
+  # output is read whole.
   - id: commit
     depends_on: [gate, save]
     trigger_rule: none_failed_min_one_success
     bash: |
       exec 3>&1 1>&2
       set -euo pipefail
+      g=$gate.output
+      export THIS_GATE="$g"
       python3 -B "$PACK_DIR/.shared/gates/round.py" commit >&3
     output_format:
       type: object
@@ -295,15 +310,16 @@ nodes:
   # What comes next: done, another turn, or a question. A skipped reviewer's output is empty. In
   # the source loop it first writes what the look saw into the feature's parts (look.py record).
   - id: decide
-    depends_on: [commit, review, review_source, review_tests]
+    depends_on: [gate, commit, review, review_source, review_tests]
     trigger_rule: none_failed_min_one_success
     bash: |
       exec 3>&1 1>&2
       set -euo pipefail
+      g=$gate.output
       r=$review.output
       s=$review_source.output
       t=$review_tests.output
-      export THIS_REVIEW="$r" THIS_REVIEW_SOURCE="$s" THIS_REVIEW_TESTS="$t"
+      export THIS_GATE="$g" THIS_REVIEW="$r" THIS_REVIEW_SOURCE="$s" THIS_REVIEW_TESTS="$t"
       python3 -B "$PACK_DIR/.shared/gates/round.py" decide >&3
     output_format:
       type: object

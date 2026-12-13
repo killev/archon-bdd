@@ -926,71 +926,7 @@ export interface WorkflowOutputs {
     };
   };
   'bdd-tests': {
-    start: {
-      readonly round: number;
-    };
-    record: {
-      readonly key: string;
-      readonly committed: boolean;
-      readonly logged: ReadonlyArray<string>;
-    };
-    apply: {
-      readonly summary: string;
-    };
-    check: {
-      readonly changed: ReadonlyArray<string>;
-      readonly reopened: ReadonlyArray<string>;
-    };
-    reorder: {
-      readonly amended: boolean;
-      readonly revision: number;
-      readonly reopened: ReadonlyArray<string>;
-      readonly paths: ReadonlyArray<string>;
-      readonly paths_text: string;
-    };
-    before_write: {
-      readonly head: string;
-    };
-    write: {
-      readonly replies: ReadonlyArray<{
-        readonly id: string;
-        readonly done: 'fixed' | 'declined';
-        readonly why: string;
-      }>;
-      readonly summary: string;
-    };
-    after_write: {
-      readonly ok: boolean;
-    };
-    validate: {
-      readonly verdict: 'pass' | 'fail';
-      readonly output: string;
-    };
-    commit_round: {
-      readonly head: string;
-      readonly committed: boolean;
-      readonly note: string;
-    };
-    review: {
-      readonly reviewed: boolean;
-      readonly not_reviewed_reason: string;
-      readonly findings: ReadonlyArray<{
-        readonly id: string;
-        readonly kind: 'test' | 'example';
-        readonly example_id: string;
-        readonly example: string;
-        readonly test: string;
-        readonly what: string;
-      }>;
-    };
-    round: {
-      readonly done: boolean;
-      readonly ask: boolean;
-      readonly open_count: number;
-      readonly questions: string;
-      readonly asks: string;
-    };
-    commit_tests: {
+    result: {
       readonly outcome: 'committed';
       readonly head: string;
       readonly summary: string;
@@ -1169,16 +1105,7 @@ export const OUTPUT_ENUMS = {
     },
   },
   'bdd-tests': {
-    write: {
-      'replies[].done': ['fixed', 'declined'],
-    },
-    validate: {
-      verdict: ['pass', 'fail'],
-    },
-    review: {
-      'findings[].kind': ['test', 'example'],
-    },
-    commit_tests: {
+    result: {
       outcome: ['committed'],
     },
   },

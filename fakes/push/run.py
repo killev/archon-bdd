@@ -1,5 +1,6 @@
 """Every commit of a sprint is pushed right after it, by a direct command (publish.py), never a hook:
 the owner's rule. Runs inside fakes/run's wall, with a bare repository as GitHub."""
+import json
 import os
 import sys
 
@@ -175,7 +176,7 @@ body = walk(doc)
 repo = "'file:" + sys.argv[4] + "'"
 print(body.replace("$PACK_DIR", sys.argv[3]).replace("$take.output.title", "'Sprint fake'").replace("$INPUTS.features", "'Sprint fake'")
       .replace("$take.output.repo", repo).replace("$INPUTS.repo", repo)
-      # bdd-tests' commit_tests reads its loop's end (rc.6): a done round, as a delivered run has.
+      # bdd-tests' result reads its loop's end (rc.6): a done round, as a delivered run has.
       .replace("$rounds.output.done", "'true'"))
 '''
 
@@ -206,22 +207,31 @@ if r.rc == 0 and "nothing to commit" in r.out:
 else:
     fail(f"freeze again: exit {r.rc}: {r.out.rstrip()}")
 put("tests/a.spec.ts", "test\n")
-# bdd-tests commits each round's tests (commit_round, rc.19); commit_tests after it commits nothing.
-ROUND = {"$start.output.round": "'1'", "$validate.output.verdict": "'pass'", "$LOOP_PREV.commit_round.output.head": "''",
-         "$INPUTS.base": "'" + g("rev-list", "--max-parents=0", "HEAD") + "'"}
-node_bash(f"{PACK}/bdd-tests/bdd-tests.yaml", "commit_round", f"{W}/commit_round.sh", ROUND)
-r = run(["bash", f"{W}/commit_round.sh"], cwd=CO, merge=True)
+# bdd-tests commits each author turn's tests (rc.19), since rc.23 S6 by the shared round's `commit`
+# (round.py): its pick, then its commit with the gate's result as the block passes it; `result`
+# after the loop commits nothing.
+RART = f"{W}/round-art"
+os.makedirs(RART)
+RENV = {"ARTIFACTS_DIR": RART, "ARCHON_NODE_EXECUTION": json.dumps({"runId": "run-push"}), "PACK_DIR": PACK,
+        "THIS_GATE": json.dumps({"verdict": "pass", "output": "pass", "save": False, "record": "", "paths": ""}),
+        **{f"INPUTS_{k.upper()}": v for k, v in {"place": "tests", "own": "tests/", "upstream": "order", "gate": "tests",
+                                                  "review": "tests", "policy": "tests", "whom": "owner", "bound": "3", "features": "f",
+                                                  "base": g("rev-list", "--max-parents=0", "HEAD"),
+                                                  "repo": "file:" + f"{W}/remote.git"}.items()}}
+r = run(["python3", "-B", f"{PACK}/.shared/gates/round.py", "pick"], cwd=CO, extra_env=RENV)
+r = run(["python3", "-B", f"{PACK}/.shared/gates/round.py", "commit"], cwd=CO, extra_env=RENV) if r.rc == 0 else r
 if r.rc == 0 and there() == head() and subject() == "tests: round 1":
-    ok("commit_round commits and pushes the round's tests")
+    ok("the round's commit commits and pushes an author turn's tests")
 else:
-    fail(f"commit_round: exit {r.rc}: {r.out.rstrip()}")
+    fail(f"the round's commit: exit {r.rc}: {r.out.rstrip()} {r.err.rstrip()[-600:]}")
 held = head()
-node_bash(f"{PACK}/bdd-tests/bdd-tests.yaml", "commit_tests", f"{W}/commit_tests.sh", ROUND)
-r = run(["bash", f"{W}/commit_tests.sh"], cwd=CO, merge=True)
+ROUND = {"$INPUTS.base": "'" + g("rev-list", "--max-parents=0", "HEAD") + "'"}
+node_bash(f"{PACK}/bdd-tests/bdd-tests.yaml", "result", f"{W}/result.sh", ROUND)
+r = run(["bash", f"{W}/result.sh"], cwd=CO, merge=True)
 if r.rc == 0 and head() == held and there() == head() and '"outcome": "committed"' in r.out:
-    ok("commit_tests after it commits nothing and passes")
+    ok("result after it commits nothing and passes")
 else:
-    fail(f"commit_tests: exit {r.rc}: {r.out.rstrip()}")
+    fail(f"result: exit {r.rc}: {r.out.rstrip()}")
 # bdd-deliver's commit_round (rc.19): the writer's files committed and pushed by the pack.
 put("src/e.txt", "e\n")
 node_bash(f"{PACK}/bdd-deliver/bdd-deliver.yaml", "commit_round", f"{W}/commit_round_code.sh",
