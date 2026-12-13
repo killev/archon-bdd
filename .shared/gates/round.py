@@ -897,7 +897,7 @@ def tests_writer_did(turn, reply):
     examples = examples_of(feats)
     again = "; nothing of the turn is recorded. Resume: the turn is written again"
     bad = [str(u.get("example_id", "")) if isinstance(u, dict) else str(u) for u in reply.get("unchecked") or []
-           if not isinstance(u, dict) or str(u.get("example_id", "")) not in examples]
+           if not isinstance(u, dict) or example_id(u) not in examples]
     if bad:
         stop("after", f"the writer's `unchecked` names {', '.join(bad)}, which is no browser-checked example of this sprint's "
                       f"features ({', '.join(feats)}){again}")
@@ -924,6 +924,12 @@ def tests_writer_did(turn, reply):
     if missing:
         stop("after", f"the writer changed nothing under tests/ and did not decline, with a reason, the findings "
                       f"{', '.join(missing)}{again}")
+
+
+def example_id(u):
+    """An `unchecked` entry's example id as the requirements write it (`R3.a`): a feature prefix the
+    writer added (`home/R3.a`) is dropped (Fable's S6 check, F3)."""
+    return str(u.get("example_id", "")).split("/")[-1] if isinstance(u, dict) else ""
 
 
 def jload_text(text):
@@ -1381,7 +1387,7 @@ def policy_tests(pl, c, turn, verdict, reply, review):
     examples, answered = examples_of(features()), answered_ids(pl)
     new, old = [], []
     for u in reply.get("unchecked") or []:
-        eid = str(u.get("example_id", ""))
+        eid = example_id(u)
         fid = f"{examples.get(eid, ('', ''))[0]}/{eid}"
         (old if fid in answered else new).append((u, eid, fid))
     for i, (u, eid, fid) in enumerate(new, 1):
@@ -1437,7 +1443,7 @@ def amend_decision(pl, c, turn, verdict, reply):
                        "the run is resumed.")
     lines, asks, every = [], [], set(ids)
     for i, b in enumerate(blocked, 1):
-        joined = sorted(set(ids) | {str(x) for x in b.get("ids") or []})
+        joined = sorted(set(ids) | set(order_ids(b.get("ids") or [])))
         every |= set(joined)
         q = f"- **B{i}** (answer) {', '.join(joined)}: your answer cannot be applied as given: {b.get('why', '')}"
         lines.append(q)
@@ -1445,6 +1451,23 @@ def amend_decision(pl, c, turn, verdict, reply):
     c["reask"] = {"ids": sorted(every), "why": why, "logs": turn.get("logs") or []}
     c["_asks"] = asks
     return False, "\n".join(lines), ""
+
+
+def order_ids(ids):
+    """Ids a writer named, in the form the script reads (Fable's S6 check, F3): an id without its
+    feature (`R5`, `R7.a`) gets the feature whose requirements hold its rule; an id of a feature
+    outside the order, or of no rule the order's features hold, is left out (it stays in the reason)."""
+    owners, feats, out = rule_owners(), set(features()), []
+    for i in ids:
+        i = str(i).strip()
+        if "/" not in i:
+            f = owners.get(i.split(".")[0])
+            if not f:
+                continue
+            i = f"{f}/{i}"
+        if i.split("/")[0] in feats:
+            out.append(i)
+    return out
 
 
 def put_back_answer(pl):

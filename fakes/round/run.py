@@ -2121,6 +2121,36 @@ st = stopped(its)
 check(st and st[0] == "after" and "names R9.a, which is no browser-checked example of this sprint's features (home, about)" in st[1],
       "A4: an `unchecked` entry that names no browser-checked example of the sprint stops at after", str(st))
 
+# Fable's S6 check, F3: ids a writer names are read in the script's form. A `blocked` id without its
+# feature (`R5`) gets it and is made answerable; one of a feature outside the order is not joined (it
+# stays in the reason); an `unchecked` id with a feature prefix is the example's id and is asked.
+iv, its = tcase("t-f3-blocked", writer=by_kind({"amend1": lambda pk, pr: {**REPLY0, "blocked": [{"ids": ["R5", "shop/R1"], "why": "it contradicts R5"}]},
+                                                "amend2": in_place(lambda: write(TREQ, read(TREQ).replace("the next slide shows",
+                                                                                                            "the next slide shows, unless a photo is shown")))}),
+                reviewer=review_t({1: {"reviewed": True, "not_reviewed_reason": "", "findings": [F_R7]}}),
+                answers=[ANS_R7, "B1: then R5 waits while a photo is shown"])
+a = asks(its)
+check(len(a) == 2 and json.loads(its[1]["decide"]["asks"])[0]["ids"] == ["home/R5", "home/R7.a"] and "it contradicts R5" in a[1]
+      and done(its) and its[2]["gate"]["verdict"] == "pass",
+      "F3: a bare blocked id gets its feature and the second answer may change it; a feature outside the order is not joined",
+      str((its[1].get("decide", {}).get("asks"), kinds(its))))
+iv, its = tcase("t-f3-unchecked", writer=by_kind({1: lambda pk, pr: good_t(pk, pr, unchecked=[dict(UNC, example_id="about/R20.a")])}),
+                answers=["U1: R20.a checks that a list of names shows"])
+a = asks(its)
+check(a and "- **U1** (example) R20.a: the tests' writer cannot check it as written" in a[0]
+      and json.loads(its[0]["decide"]["asks"])[0]["ids"] == ["about/R20.a"], "F3: an `unchecked` id with its feature's prefix is asked",
+      str(stopped(its)))
+
+# Fable's S6 check, F5 (as rc.22): a run that dies in the answer's turn, before its commit, is replaced by
+# a new run: the first turn stops at pick on the log, which holds an answer no commit carries.
+iv, its = tcase("t-f5", reviewer=review_t({1: {"reviewed": True, "not_reviewed_reason": "", "findings": [F_R7]}}), answers=[ANS_R7],
+                kills={"amend1": "write"}, most=2)
+iv2 = TestsRun("t-f5", repo=iv.repo, rid="run-t-f5-2")
+its2 = iv2.loop(writer=in_repo(good_t), reviewer=clean_t)
+st = stopped(its2)
+check(st and st[0] == "pick" and TLOG in st[1] and "before the first writer" in st[1],
+      "F5: a new run after a death before the answer's commit stops at pick, naming the log", str(st))
+
 # E29w, E29c, E30:T: a turn that died before its record is written again; one recorded (in git or in
 # turns.json) is not: the answer logged once, one clarification, the order's revision moved once.
 iv, its = tcase("t-e29w", kills={"author1": "write"})
