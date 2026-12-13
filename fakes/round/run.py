@@ -2124,6 +2124,16 @@ check(done(its) and "killed" in its[0] and "taken back" in its[1]["err"]["pick"]
       "E17k:T, A1, Codex Q1a: a dead writer's commit is taken back by the next pick; one `tests: round 1` is pushed",
       str((kinds(its), remote_subjects(iv)[:4], stopped(its))))
 
+# A2 of the re-review's triage: as t-e17k, with the turn's marker inside the writer's own commit subject. A message
+# that only contains the marker is no record: the next pick takes the commit back and the turn is written again.
+iv, its = tcase("t-e17s", writer=lambda pk, pr: (good_t(pk, pr), git("add", "-A", cwd="."),
+                                                  git("commit", "-qm", "writer's own commit (turn: run-t-e17s tests author1 done)", cwd="."))[0],
+                kills={"author1": "write"})
+check(done(its) and "killed" in its[0] and "taken back" in its[1]["err"]["pick"] and its[1]["pick"]["writer"] == "write"
+      and remote_subjects(iv).count("tests: round 1") == 1 and not any(x.startswith("writer's own commit") for x in remote_subjects(iv)),
+      "E17s:T, A2: a writer's commit whose subject contains the turn's marker is no record; taken back by the next pick",
+      str((kinds(its), remote_subjects(iv)[:4], stopped(its))))
+
 # A1, the guard: a writer that pushed its own commit is not undone (nothing is forced); the turn as at 8a5e7bf.
 iv, its = tcase("t-e17p", writer=lambda pk, pr: (good_t(pk, pr), git("add", "-A", cwd="."), git("commit", "-qm", "writer's own commit", cwd="."),
                                                   git("push", "-q", "origin", "main", cwd="."))[0])
@@ -3000,6 +3010,23 @@ check(st and st[0] == "decide" and "machine failed it" in st[1] and again.get("p
       and again.get("decide", {}).get("done") and len(calls) == 2
       and run(["git", "--git-dir", f"{iv.repo}.git", "merge-base", "--is-ancestor", its[0]["commit"]["head"], "main"]).rc == 0,
       "F2, E11b:D: the machine's stop; resumed, the code writer writes the turn again", str((st, again.get("stop"))))
+
+# A1 of the re-review's triage: the machine's stop; the retry's writer commits by itself and dies at the end of
+# its node; the next resume takes its commit back (the retry has a marker of its own, `author1 again1`, not
+# recorded until its commit) and writes the turn again. No commit of the writer's reaches the remote.
+calls = []
+iv, its = dcase("d-f2k", writer=machine_once)
+st = stopped(its)
+dead = iv.iterate(in_repo(lambda pk, pr: (code_good(pk, pr), git("add", "-A", cwd="."), git("commit", "-qm", "writer's own commit", cwd="."))[0]),
+                  ready_r, {"author1": "write"})
+again = iv.iterate(in_repo(code_good), ready_r)
+check(st and st[0] == "decide" and "machine failed it" in st[1] and dead.get("killed") == "write"
+      and "taken back" in again.get("err", {}).get("pick", "") and again.get("pick", {}).get("writer") == "code"
+      and again.get("decide", {}).get("done") and "writer's own commit" not in remote_subjects(iv) + subjects(iv)
+      and run(["git", "--git-dir", f"{iv.repo}.git", "merge-base", "--is-ancestor", its[0]["commit"]["head"], "main"]).rc == 0
+      and "turn: run-d-f2k deliver author1 again1" in git("log", "-1", "--format=%B", cwd=iv.repo).out,
+      "F2k, A1:D: a machine failure's retry whose writer commits and dies is taken back by the next resume; written again",
+      str((st, dead.get("killed"), again.get("err", {}).get("pick"), again.get("stop"), subjects(iv)[:4])))
 
 # F4: an owner's answer the writer cannot apply without a decision: `blocked` names A22, which joins the ids
 # asked; the second answer's turn may change the architecture.

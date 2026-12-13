@@ -13,7 +13,9 @@
   recorded before a stop is not written again on a resume. `after` holds every turn to its
   write-set: an answer log or a catalogue the writer changed is put back, any other path outside the
   set stops the run with nothing of the turn recorded. A writer that committed by itself has its
-  commits taken back into the checkout first, so a turn's only commit is the pack's. The place's
+  commits taken back into the checkout first, so a turn's only commit is the pack's, also in a machine
+  failure's second attempt (a marker of its own, `… author<k> again<r>`); the marker is read as a whole
+  line of a commit's message. The place's
   gate table runs before the record; the person is asked last, every question at once. The policies
   are rc.22's, moved (`tests_round.py`'s for the tests, `round.ts`'s for the delivery). The prompts
   move word for word into `bdd-round/texts/<place>.<what>.md`, with the texts the plan names added;

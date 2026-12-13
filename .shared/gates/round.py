@@ -19,7 +19,8 @@ logs, git, and the place's folder in the run's artifacts, `$ARTIFACTS_DIR/round/
   carry.json   what the next author turn needs from the last one: the gate's result, the review,
                the count of author turns and of each kind, the quiet rounds, what was asked
   turn.json    the turn pick chose: its kind, its numbers, the answer, what its prompt was given
-  turns.json   the marker of every turn this run recorded (`turn: <run> <place> <kind><k>`): a turn found
+  turns.json   the marker of every turn this run recorded (`turn: <run> <place> <kind><k>`; a code turn
+               written again after a machine failure: `… author<k> again<r>`): a turn found
                there is not written again when the iteration runs again after a stop
   base.json    the checkout as the pack last left it (every path that differs from HEAD, with its
                hash): pick stops when the checkout differs from it outside the place's own files
@@ -48,7 +49,8 @@ then written into the order again (amend.py order), saved into the sprint ticket
 `clarification: …` with `bdd-round-amendment: <key>`; a failing check is the same turn again, once,
 and a second failure goes back to the owner with the files as before the answer. Every author turn's
 tests are committed and pushed as `tests: round <n>`, whatever the gates said. Every commit carries
-its turn's marker (`turn: <run> <place> <kind><k>`), so a turn found in git or in turns.json is not written
+its turn's marker (`turn: <run> <place> <kind><k>`; a code turn written again after a machine failure:
+`… author<k> again<r>`), so a turn found in git or in turns.json is not written
 again; the answer logs are put back as the workflow wrote them and staged with every commit, so a
 writer's own commit of a log never reaches the push (its commits are taken back by `after`; Fable's S4
 check).
@@ -478,9 +480,14 @@ def put_back(path, copy, head="HEAD"):
 
 
 def recorded(marker):
-    """A turn the pack recorded: its marker in turns.json, or in a commit of this history."""
-    return bool(marker) and (marker in markers() or bool(
-        git("log", "--format=%H", "--fixed-strings", f"--grep={marker}", "HEAD").strip()))
+    """A turn the pack recorded: its marker in turns.json, or a whole line of a commit's message in
+    this history (the pack writes it so; a message that only contains the words is no record)."""
+    if not marker:
+        return False
+    if marker in markers():
+        return True
+    log = git("log", "--format=%B%x1e", "--fixed-strings", f"--grep={marker}", "HEAD")
+    return any(marker in [ln.strip() for ln in body.splitlines()] for body in log.split("\x1e"))
 
 
 def take_back(head, step):
@@ -978,9 +985,14 @@ def pick_order(pl, st, c, prev, ask, answer):
     n = c["author_n"] + (1 if kind == "author" else 0)
     marker = turn_marker(kind, k)
     resumed = recorded(marker)
-    if resumed and deliver and kind == "author" and load(st / "turn.json", {}).get("marker") == marker \
+    last = str(load(st / "turn.json", {}).get("marker") or "")
+    if resumed and deliver and kind == "author" and (last == marker or last.startswith(marker + " again")) \
             and load(st / "reply.json", {}).get("machine"):
-        resumed = False  # a machine failure was reported: mended, the turn is written again (rc.22's resume; S7 check, F2)
+        # A machine failure was reported: mended, the turn is written again (rc.22's resume; S7 check, F2).
+        # The attempt has a marker of its own, not recorded until its commit: a writer of it that commits
+        # and dies is taken back by the next pick, as any unrecorded turn's.
+        resumed = False
+        marker = f"{marker} again{1 + sum(m.startswith(marker + ' again') for m in markers())}"
     writer = "none" if resumed else pl["writer"][kind]
     if base is not None:
         # What the pack last recorded; an amend turn resumed before its commit finds its own work too.
