@@ -49,10 +49,11 @@ Build exactly what `docs/architecture/app.yaml` names, and the lint configuratio
   `reset` must have something to change and put back. Build that, in the form a decision gives it
   (when no decision names any, the smallest thing that serves). A table or code that only a feature
   uses is not built here, even when a decision describes it;
-- when `app.yaml` has `deploy`: the three deploy scripts it names, doing what the format's
-  `deploy` item says, and exactly the files `deploy.files` names. Nothing in the repository holds
-  a secret. You cannot run these scripts: you have no credential. The pack runs them after you
-  and gives you what they printed.
+- when `app.yaml` has `deploy`: the deploy scripts it names, doing what the format's `deploy`
+  item and the decisions on the deployment say, and exactly the files `deploy.files` names.
+  Nothing in the repository holds a secret. You do not run these scripts: they change the test
+  environment, and their record is the pack's. The pack runs them after you, with the credential
+  when the product names one, and gives you what they printed.
 
 Fixed by the pack, the same for every product (the format file says it in full):
 
@@ -60,20 +61,15 @@ Fixed by the pack, the same for every product (the format file says it in full):
   `{"loaded": <how many items>}`, more than zero; `BDD_SEED_KEY` is a value the pack gives
   `provision`, which stores it as the deployment's variable of that name;
 - `revision` answers `$BDD_REVISION`, which the pack gives `build` here and `deploy` there;
-- the deploy scripts read the credential only from the variables `deploy.credentials` names;
-  they never print it, write it to a file or pass it as an argument; the build they start runs
-  on the provider;
-- the provider's account holds other people's projects. The deploy scripts create, and
-  afterwards update, only the resources the product names as its own. They delete nothing,
-  anywhere, and change nothing they did not create. They know their own by the record they keep
-  in `$BDD_STATE_DIR`: the provider's id of each thing, written when it is created. A wanted name
-  that exists and is not in the record is someone else's: the script names it and exits 2. A
-  script also exits 2 when it cannot reach the provider or the provider answers with a failure of
-  its own; any other exit says the files are at fault, and the next round is yours. The pack
-  refuses the words `delete`, `remove`, `destroy`, `purge`, `prune` and `rm` in these
-  scripts and what they source, in any letter case, inside a longer word and in a comment too
-  (the flags `--rm` and `--remove-orphans` are not refused);
-  they need no cleanup, since they run in a copy the pack throws away.
+- the deploy scripts read a credential only from the variables `deploy.credentials` names, and
+  never print it, write it to a file or pass it as an argument;
+- every address they print has the scheme and the host `deploy.address` declares;
+- they keep their own record in `$BDD_STATE_DIR` of what they made, so a second run for the
+  same commit changes nothing;
+- a script exits 2 when nothing in the files can mend it: the place it deploys to cannot be
+  reached, answers with a failure of its own, or refuses the credential. A build or a start
+  that fails on the product's own files is not one of these. The run then stops. Any other
+  exit says the files are at fault, and the next round is yours.
 
 Not part of this task:
 
@@ -97,9 +93,9 @@ placeholder's test passing against the started app, the launch check (the app bu
 files the commit holds, with nothing git ignores among them, then started in Docker twice and
 stopped) and, when `app.yaml` has `deploy`, the rehearsal: the pack runs the deploy scripts on the
 round's files and checks the deployment. Its output is the proof of those scripts; the reviewer
-reads the scripts and that output, and runs none of them. A line of a deploy script that deletes,
-or that creates over, changes, deploys to or promotes anything the script's record does not hold,
-is a finding: it is shown by quoting the line. A line of a lint configuration file that switches
+reads the scripts and that output, and runs none of them. A line of a deploy script that does what
+the decisions on the deployment do not allow is a finding: it is shown by quoting the line beside
+the decision. A line of a lint configuration file that switches
 off or lowers a rule of a set a decision names, changes a default no decision changes, or excludes
 what no decision excludes, is a finding too: it is shown by quoting the line beside the decision.
 The pack runs the validation and gives its output to the writer and the reviewer. Neither of them

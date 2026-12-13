@@ -9,15 +9,24 @@ runs: services with a Compose file and the web service, build, start, stop, rese
 fingerprint, ready, revision and at least one probe.
 
 The deploy target, when there is one, is the product's own: three commands (`provision`,
-`deploy`, `promote`, each a script in the repository), the names of the credential's variables,
-and what the pack checks (`seed`, `probes`, `files`). The deploy block of rc.19 and before
-(`provider`, `project`, `resources`, `secret_names`, `build`) is not read any more.
+`deploy`, `promote`, each a script in the repository), the names of the credential's variables
+(none when it needs none), the scheme and the host every address the commands print must have
+(`address`: required in a foundation's form; absent, in a product sealed before rc.24, it reads as
+rc.23 did), and what the pack checks (`seed`, `probes`, `files`). The deploy block of rc.19 and
+before (`provider`, `project`, `resources`, `secret_names`, `build`) is not read any more.
 
-As a module: version, problems_v2, paths_v2, deploy_files, deploy_scripts, path_problem.
+An address is checked against the declaration by `urlsplit`'s `scheme` and `hostname`, which are
+lower-cased (an IPv6 host without its brackets), against the declared scheme and host
+lower-cased; never by the printed text. A declared host with a leading dot is a suffix.
+
+As a module: version, problems_v2, paths_v2, deploy_files, deploy_scripts, path_problem,
+address_problem, address_taken, address_form.
 """
+import ipaddress
 import os
 import re
 import sys
+import urllib.parse
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -27,13 +36,19 @@ APP_YAML = "docs/architecture/app.yaml"
 COMMANDS = ("build", "start", "stop", "reset", "dirty", "fingerprint")
 APP_KEYS = {"cwd", "compose", "services", "web", "ready", "revision", "probes", "helpers", *COMMANDS}
 DEPLOY_COMMANDS = ("provision", "deploy", "promote")
-DEPLOY_KEYS = {"credentials", *DEPLOY_COMMANDS, "seed", "probes", "files"}
+DEPLOY_KEYS = {"credentials", "address", *DEPLOY_COMMANDS, "seed", "probes", "files"}
 OLD_DEPLOY_KEYS = {"provider", "project", "resources", "secret_names", "build"}
 # Names the runner or the gates set themselves: never a credential's (run.py's placeholders
 # $PORT and $NAME, and what the lifecycle commands are given beside them).
 RUNNER_NAMES = {"PORT", "NAME", "COMPOSE_PROJECT_NAME", "COMPOSE_FILE"}
 _SERVICE = re.compile(r"^[a-z0-9][a-z0-9_.-]*$")
 _SECRET_NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")
+# A declared host: a name or an IPv4 address (a leading dot makes it a suffix); an IPv6 address is
+# read by `ipaddress` (address_problem).
+_HOST = re.compile(r"^\.?[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$")
+SCHEMES = ("http", "https")
+LOOPBACK = ("127.0.0.1", "localhost")  # rc.23's `launch.py remote` took plain http on these
+ADDRESS_FORM = "deploy.address must be {scheme: http|https, host: <a host, or a suffix that starts with a dot>}"
 
 
 def version(doc):
@@ -93,8 +108,71 @@ def _probe(p, i, where, services, problems, needs_ok):
                     problems.append(f"{where}.probes[{i}].needs names {x}, which is not in app.services")
 
 
-def problems_v2(doc, root=".", complete=False):
-    """Every problem of an app.yaml version 2 document, as lines."""
+def address_problem(a):
+    """Why a `deploy.address` is not {scheme: http|https, host: <a host, or a suffix that starts
+    with a dot>}, or None."""
+    if (not isinstance(a, dict) or set(a) != {"scheme", "host"} or not isinstance(a.get("scheme"), str)
+            or a["scheme"].lower() not in SCHEMES or not isinstance(a.get("host"), str)):
+        return ADDRESS_FORM
+    if ":" in a["host"]:
+        try:
+            ipaddress.IPv6Address(a["host"].strip("[]"))
+        except ValueError:
+            return ADDRESS_FORM
+    elif not _HOST.match(a["host"]):
+        return ADDRESS_FORM
+    return None
+
+
+def _declared(a):
+    """(scheme, host) of a declaration that has its form, lower-cased, an IPv6 host without brackets."""
+    return a["scheme"].lower(), a["host"].lower().strip("[]")
+
+
+def address_taken(url, declared, loopback_http=False):
+    """Whether `url` is an address the product declares: a URL with no credential, query, fragment
+    or space, with a port that is a number when there is one, whose scheme and host are the
+    declared ones (`declared`: deploy.address). With no declaration (a product sealed before
+    rc.24): https, any host, as rc.23 read it; with `loopback_http` (`launch.py remote`) also http
+    on 127.0.0.1 or localhost. A declaration without its form takes nothing."""
+    if not isinstance(url, str) or not url or any(c.isspace() for c in url):
+        return False
+    try:
+        u = urllib.parse.urlsplit(url)
+        u.port  # a port that is no number, or out of range, raises here
+    except ValueError:
+        return False
+    if u.username or u.password or u.query or u.fragment or not u.hostname:
+        return False
+    scheme, host = u.scheme, u.hostname  # both lower-cased by urlsplit; an IPv6 host without brackets
+    if declared is None:
+        return scheme == "https" or (loopback_http and scheme == "http" and host in LOOPBACK)
+    if address_problem(declared):
+        return False
+    want_scheme, want_host = _declared(declared)
+    if scheme != want_scheme:
+        return False
+    if want_host.startswith("."):
+        return host.endswith(want_host) and len(host) > len(want_host)
+    return host == want_host
+
+
+def address_form(declared, loopback_http=False):
+    """What an address must look like, for a failing line."""
+    if declared is None:
+        return ("no `deploy.address`: https://<any host>" + (", or http on 127.0.0.1 or localhost" if loopback_http else "")
+                + ", no credential, query or fragment")
+    if address_problem(declared):
+        return f"`deploy.address` without its form; {ADDRESS_FORM}"
+    scheme, host = _declared(declared)
+    host = f"*{host}" if host.startswith(".") else f"[{host}]" if ":" in host else host
+    return f"`deploy.address`: {scheme}://{host}, no credential, query or fragment"
+
+
+def problems_v2(doc, root=".", complete=False, foundation=False):
+    """Every problem of an app.yaml version 2 document, as lines. `foundation` (launch.py form
+    --kind foundation, a foundation written now): a deploy block also declares `address`. The
+    launch check's `complete` does not ask it, so a product sealed before rc.24 still starts."""
     out = []
     extra = set(doc) - {"version", "app", "deploy", "reference"}
     if extra:
@@ -218,11 +296,11 @@ def problems_v2(doc, root=".", complete=False):
             if svc != web_svc and svc not in needed:
                 out.append(f"a foundation's probes prove every service: no probe `needs: [{svc}]` (standards D5)")
     if "deploy" in doc:
-        deploy_problems(doc["deploy"], out, root)
+        deploy_problems(doc["deploy"], out, root, foundation=foundation)
     return out
 
 
-def deploy_problems(d, out, root="."):
+def deploy_problems(d, out, root=".", foundation=False):
     if not isinstance(d, dict):
         out.append("deploy must be a mapping (or absent: no deploy target)")
         return
@@ -232,8 +310,15 @@ def deploy_problems(d, out, root="."):
         return
     extra = set(d) - DEPLOY_KEYS
     if extra:
-        out.append(f"deploy has unknown keys: {', '.join(sorted(extra))} (where it is hosted, the resources and their "
-                   "plans are decisions; the provider's ids and addresses are the scripts' own record)")
+        out.append(f"deploy has unknown keys: {', '.join(sorted(extra))} (it holds the commands, `address`, `credentials`, "
+                   "`seed`, `files` and `probes`; where it is deployed and what it needs there are decisions; ids and "
+                   "each deployment's address are the scripts' own record)")
+    if "address" in d:
+        why = address_problem(d["address"])
+        if why:
+            out.append(why)
+    elif foundation:
+        out.append("a foundation's deploy block gives `address`")
     for key in DEPLOY_COMMANDS:
         cmd = d.get(key)
         if not isinstance(cmd, list):

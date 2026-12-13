@@ -321,13 +321,10 @@ class Command:
     `cmd`: a list, or an old string; `cwd`: where it runs; `values`: the variables it is given,
     besides PATH, LANG, HOME and TMPDIR; `root`: the checkout its scripts must lie in (default:
     `cwd`); `args`: arguments from the gates themselves, added after the checks to the last
-    command; `offline`: each command runs with no network (a network namespace of its own with
-    nothing in it, through `unshare`, as the same user: no route, no name lookup, not even this
-    machine's loopback)."""
+    command."""
 
-    def __init__(self, cmd, cwd, values=None, root=None, args=(), label="command", offline=False):
+    def __init__(self, cmd, cwd, values=None, root=None, args=(), label="command"):
         self.label = label
-        self.offline = offline
         self.cwd = os.path.realpath(cwd)
         if not os.path.isdir(self.cwd):
             raise Refused(f"{label}: its folder {cwd} is not there")
@@ -382,8 +379,6 @@ class Command:
 
     def _launch(self, argv, stdout, stderr):
         wrapped = self._wrap(argv)
-        if self.offline:
-            wrapped = ["unshare", "--map-current-user", "--net", "--", *wrapped]
         return subprocess.Popen(wrapped, cwd=self.cwd, env=self.env, stdout=stdout, stderr=stderr,
                                 stdin=subprocess.DEVNULL, start_new_session=True)
 

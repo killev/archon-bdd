@@ -452,6 +452,25 @@ def remote(*args):
 
 r = remote(sha, "--url", URL)
 r2 = remote("0" * 39 + "7", "--url", URL)
+r6 = remote(sha, "--url", f"HTTP://LOCALHOST:{port}")
+APP_REMOTE = read(f"{d}/docs/architecture/app.yaml")
+
+
+def declare(line):
+    """The tree's deploy block with `line` as its address (None: none)."""
+    write(f"{d}/docs/architecture/app.yaml", APP_REMOTE.replace("deploy:\n", "deploy:\n" + (f"  {line}\n" if line else ""), 1))
+
+
+declare("address: {scheme: http, host: 127.0.0.1}")
+d1 = remote(sha, "--url", URL)
+d2 = remote(sha, "--url", f"HTTP://127.0.0.1:{port}/")
+d3 = remote(sha, "--url", f"http://localhost:{port}")
+d4 = remote(sha, "--url", f"{URL}/?x=1")
+declare("address: {scheme: https, host: 127.0.0.1}")
+d5 = remote(sha, "--url", URL)
+declare("address: {scheme: http, host: LOCALHOST}")
+d6 = remote(sha, "--url", f"http://localhost:{port}")
+declare(None)
 write(f"{d}/site/index.html", "<html>gone</html>\n")
 r3 = remote(sha, "--url", URL)
 r4 = remote(sha, "--url", "http://user:pw@example.com")
@@ -459,12 +478,42 @@ r5 = remote(sha)
 hp.terminate()
 hp.wait()
 if (r.rc == 0 and "launch remote: pass" in r.out and r2.rc == 1 and "FAIL revision" in r2.out
-        and r3.rc == 1 and "FAIL probe /" in r3.out and r4.rc == 1 and "not an https address" in r4.out
-        and r5.rc == 2 and "--url" in r5.out):
+        and r3.rc == 1 and "FAIL probe /" in r3.out and r4.rc == 1
+        and "is no address the product declares (no `deploy.address`: https://<any host>, or http on 127.0.0.1 or "
+            "localhost, no credential, query or fragment)" in r4.out
+        and r5.rc == 2 and "--url" in r5.out and r6.rc == 0):
     ok("launch remote: the right commit and probes pass; another commit, a failed probe and an address with credentials "
-       "fail; no address given is refused (no docs/pack/deploy.json is read)")
+       "fail; no address given is refused (no docs/pack/deploy.json is read); with no deploy.address, http on loopback "
+       "is taken as in rc.23, in any letter case")
 else:
-    fail(f"launch remote: {r.rc}/{r2.rc}/{r3.rc}/{r4.rc}/{r5.rc}: {r.out} | {r2.out} | {r3.out} | {r4.out} | {r5.out}")
+    fail(f"launch remote: {r.rc}/{r2.rc}/{r3.rc}/{r4.rc}/{r5.rc}/{r6.rc}: {r.out} | {r2.out} | {r3.out} | {r4.out} | "
+         f"{r5.out} | {r6.out}")
+WANT = "is no address the product declares (`deploy.address`: "
+if (d1.rc == 0 and "launch remote: pass" in d1.out and d2.rc == 0 and d6.rc == 0
+        and d3.rc == 1 and WANT + "http://127.0.0.1, no credential, query or fragment)" in d3.out
+        and d4.rc == 1 and WANT + "http://127.0.0.1," in d4.out
+        and d5.rc == 1 and WANT + "https://127.0.0.1," in d5.out):
+    ok("launch remote with deploy.address: the declared http host is taken with no switch, in any letter case; another "
+       "host, a query and http where https is declared are refused, the declared form named")
+else:
+    fail(f"launch remote declared: {d1.rc}/{d2.rc}/{d3.rc}/{d4.rc}/{d5.rc}/{d6.rc}: {d1.out} | {d2.out} | {d3.out} | "
+         f"{d4.out} | {d5.out} | {d6.out}")
+r = run(["python3", "-", G], input='''import sys
+sys.path.insert(0, sys.argv[1])
+import appform
+t = appform.address_taken
+cases = [(t("http://127.0.0.1:8081", None, loopback_http=True), True), (t("http://localhost:8081", None, loopback_http=True), True),
+         (t("http://10.0.0.1:8081", None, loopback_http=True), False), (t("https://shop.example.app", None, loopback_http=True), True),
+         (t("http://127.0.0.1:8081", None), False), (t("http://[::1]:8081", {"scheme": "http", "host": "::1"}), True),
+         (t("http://[::1]:8081", {"scheme": "http", "host": "[::1]"}), True), (t("http://[::2]:8081", {"scheme": "http", "host": "::1"}), False),
+         (t("https://a.example.test", {"scheme": "https", "host": ".example.test"}), True),
+         (t("https://example.test", {"scheme": "https", "host": ".example.test"}), False),
+         (t("https://a.example.test.evil", {"scheme": "https", "host": ".example.test"}), False),
+         (t("https://a.example.test x", {"scheme": "https", "host": ".example.test"}), False)]
+print("ALL-OK" if all(a == b for a, b in cases) else [i for i, (a, b) in enumerate(cases) if a != b])
+''', merge=True)
+ok("appform.address_taken: loopback http only without a declaration and only for launch remote; IPv6 without brackets; "
+   "a suffix") if r.out.strip() == "ALL-OK" else fail(f"address_taken: {r.out}")
 
 # 18. validate.sh foundation, end to end: the architecture commit, then the implementation (with
 #     the placeholder page and tests/ whole: a stand-in runner with its one test, which names no

@@ -194,6 +194,7 @@ app:
   revision: /__bdd/revision
   probes: [{path: /, status: 200, contains: marker}]
 deploy:
+  address: {scheme: http, host: 127.0.0.1}
   credentials: [FAKE_TOKEN, FAKE_STATE]
   provision: [bash, ops/deploy/provision.sh]
   deploy: [bash, ops/deploy/deploy.sh]
@@ -328,6 +329,52 @@ if r.rc == 1 and '"verdict": "stop"' in r.out and '"class": "token"' in r.out:
     ok("the gates pass, the rehearsal has no credential: stop (no author round can fix it)")
 else:
     fail(f"token: rc {r.rc} {r.out}")
+# rc.24 S1: a product that names no credential (`credentials: []`): no credential file is read, so
+# with none on the machine the rehearsal runs its scripts. Here provision says its place cannot
+# be reached (exit 2): the stop is class provider, after the script ran, never class token.
+NOCRED = f"{FAKE_ROOT}/nocred-ran"
+APP_T = read(f"{T}/docs/architecture/app.yaml")
+SCRIPTS_T = {c: read(f"{T}/ops/deploy/{c}.sh") for c in ("provision", "deploy", "promote")
+             if os.path.isfile(f"{T}/ops/deploy/{c}.sh")}
+write(f"{T}/docs/architecture/app.yaml", APP_T.replace("credentials: [FAKE_TOKEN, FAKE_STATE]", "credentials: []"))
+for c in ("provision", "deploy", "promote"):
+    write(f"{T}/ops/deploy/{c}.sh", f"#!/usr/bin/env bash\necho {c} >> {NOCRED}\necho 'nothing answers here' >&2\nexit 2\n")
+r = ac()
+ran = read(NOCRED, "").split()
+if (r.rc == 1 and '"verdict": "stop"' in r.out and '"class": "provider"' in r.out and ran == ["provision"]
+        and not os.path.exists(os.environ["BDD_DEPLOY_ENV"])):
+    ok("credentials: [] with no credential file: the rehearsal runs the product's scripts (provision ran; its exit 2 "
+       "stops the run, class provider), never class token")
+else:
+    fail(f"no credential named: rc {r.rc} ran {ran} {r.out}")
+write(f"{T}/docs/architecture/app.yaml", APP_T)
+for c in ("provision", "deploy", "promote"):
+    if c in SCRIPTS_T:
+        write(f"{T}/ops/deploy/{c}.sh", SCRIPTS_T[c])
+    elif os.path.exists(f"{T}/ops/deploy/{c}.sh"):
+        os.remove(f"{T}/ops/deploy/{c}.sh")
+# And product.command itself: with no name the file is not opened (a path that cannot be read is
+# no stop), and only the seed key is redacted; with a name and no file, class token as before.
+r = run(["python3", "-", f"{AP}/.shared/deploy", FAKE_ROOT], input='''import os, sys
+sys.path.insert(0, sys.argv[1])
+import product
+root = sys.argv[2]
+os.environ["BDD_DEPLOY_ENV"] = os.path.join(root, "no-such-credential")
+os.environ["BDD_LIVE_DIR"] = os.path.join(root, "live-nocred")
+t = os.path.join(root, "nocred-tree")
+os.makedirs(t + "/ops", exist_ok=True)
+open(t + "/ops/d.sh", "w").write("echo http://127.0.0.1:1/x\\n")
+d = {"address": {"scheme": "http", "host": "127.0.0.1"}, "deploy": ["bash", "ops/d.sh"], "credentials": []}
+url, _ = product.command("deploy", t, "github.com/acme/nocred", d)
+try:
+    product.command("deploy", t, "github.com/acme/nocred", {**d, "credentials": ["SOME_TOKEN"]})
+    named = "ran"
+except product.Failed as e:
+    named = e.cls
+print("NOCRED-OK" if url == "http://127.0.0.1:1/x" and named == "token" else f"NOCRED {url} {named}")
+''', merge=True)
+ok("product.command: no credential named, no file read; a name with no file is class token") \
+    if r.out.strip().endswith("NOCRED-OK") else fail(f"product.command no credential: {r.out[-600:]}")
 
 # The rehearsal's classes against the stand-in provider (rc.20, 3.3): the pack runs the tree's own
 # deploy scripts; what a change of the files can mend goes to the writer, with the end of what the

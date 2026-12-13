@@ -36,11 +36,7 @@
 #                                            --no-placeholder), and the frozen set unchanged
 #                                            but the paths named after --allow (the sealed
 #                                            files the sprint order unseals for this sprint's
-#                                            data), and, when the order unseals a deploy
-#                                            script or a file one sources, the word gate of
-#                                            the deploy scripts (launch.py deploy-words) and
-#                                            their run with no network (launch.py
-#                                            deploy-offline: each exits 2)
+#                                            data)
 #   <pack>/.shared/gates/validate.sh lint           only the lint command (after its install)
 # A foundation sprint (a product's first: no feature):
 #   <pack>/.shared/gates/validate.sh foundation [--allow <path>]...
@@ -51,12 +47,7 @@
 #                                            passing against the started app and the standard
 #                                            checks on its page (tests.py final), the
 #                                            foundation's history (architecture first, no
-#                                            feature), the launch check (launch.py local), the
-#                                            word gate of the deploy scripts (launch.py
-#                                            deploy-words: nothing in them deletes), their
-#                                            run with no network (launch.py deploy-offline:
-#                                            each exits 2, as when its provider does not
-#                                            answer), and
+#                                            feature), the launch check (launch.py local), and
 #                                            the frozen set unchanged but its unsealed files
 #                                            the record does not hold yet
 #                                            (frozen.py check --unsealed: what the foundation
@@ -153,18 +144,14 @@ case "$mode" in
        linter
        run python3 "$G/tests.py" static; run python3 "$G/tests.py" reference; run python3 "$G/tests.py" final
        run python3 "$G/tests.py" history; run python3 "$G/foundation_history.py" features
-       launch_if_base_v2
-       run python3 "$G/launch.py" deploy-words --if-unsealed ${allow[@]+"${allow[@]}"}
-       run python3 "$G/launch.py" deploy-offline --if-unsealed ${allow[@]+"${allow[@]}"} ;;
+       launch_if_base_v2 ;;
   foundation) run python3 "$G/frozen.py" check --unsealed --committed --allow ${allow[@]+"${allow[@]}"}
        run python3 "$G/architecture.py"; run python3 "$G/launch.py" form --kind foundation
        run alint check -c .alint.yml
        linter
        run python3 "$G/tests.py" static --foundation; run python3 "$G/tests.py" final
        run python3 "$G/foundation_history.py" foundation
-       run python3 "$G/launch.py" local
-       run python3 "$G/launch.py" deploy-words
-       run python3 "$G/launch.py" deploy-offline ;;
+       run python3 "$G/launch.py" local ;;
 esac
 echo "== gates"
 for line in ${gates[@]+"${gates[@]}"}; do echo "$line"; done

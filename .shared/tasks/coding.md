@@ -41,8 +41,7 @@ Fixed by the pack, the same for every product:
   with the feature's page when one of the sprint's features is built at that address, else
   with the smallest page of the product's own (its name is enough), so that the app opens on
   the product. That page asks for no example and no test, and nothing more is built on it;
-- the lifecycle scripts, the deploy scripts (`ops/deploy/*`, which create or change only the
-  product's own resources and delete nothing: the format's `deploy`), the deploy files and the
+- the lifecycle scripts, the deploy scripts (`app.yaml`'s `deploy`), the deploy files and the
   linter's and the formatter's configuration (`lint.config`) were sealed by the foundation and
   are frozen with the architecture. A sealed file this sprint's data or one of its decisions
   needs changed is listed in the order's `files` as `{path, unseal: <decision>}`: that file

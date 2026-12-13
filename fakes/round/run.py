@@ -288,6 +288,19 @@ CUR = None
 # with its values filled in as Archon filled them (the last check and review empty in round 1).
 iv, its = run_case("proof")
 rc22 = {k: read(f"{HERE}/rc22/architecture.{k}.txt") for k in ("write", "review", "ask")}
+# rc.24's changes of the writer's text, each in place of exactly one passage of rc.22's: S1's part
+# of text 34 (where the product is deployed, its declared address, no credential).
+RC24_WRITE = [("""   when the brief names a hosting target (the three commands, each a script under
+   `ops/` the foundation's delivery writes, the credential's variable names, the
+   seed endpoint, the probes; never an id, an address or a value). Keep an existing""",
+               """   when the brief or the architect says where the product is deployed (the three
+   commands, each a script under `ops/` the foundation's delivery writes; `address`,
+   the scheme and the host; the credential's variable names, none when it needs
+   none; the seed endpoint when the deployment loads test content; the probes; never
+   an id or a value). Keep an existing""")]
+for old, new in RC24_WRITE:
+    assert rc22["write"].count(old) == 1, old
+    rc22["write"] = rc22["write"].replace(old, new)
 
 
 def filled(text, gate, decisions=None):
@@ -300,7 +313,8 @@ def filled(text, gate, decisions=None):
 
 wrote = its[0]["pick"]["prompt"]
 check(wrote.endswith(TEXT23) and wrote[:-len(TEXT23)] == filled(rc22["write"], ""),
-      "the prompt move: round 1's writer prompt is rc.22's text with its values, and text 23 after it, nothing else",
+      "the prompt move: round 1's writer prompt is rc.22's text with its values and rc.24's changes, and text 23 after "
+      "it, nothing else",
       f"{len(wrote)} vs {len(filled(rc22['write'], '')) + len(TEXT23)}")
 check(its[0]["commit"]["review_prompt"] == filled(rc22["review"], "pass", ["A1", "A2"]),
       "the prompt move: round 1's review prompt is rc.22's text with its values, word for word")

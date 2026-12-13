@@ -34,6 +34,7 @@ app:
     - {path: /, status: 200, contains: "<meta name=\\"generator\\""}
     - {path: /__bdd/ready, status: 200, contains: "\\"database\\":\\"ok\\"", needs: [db]}'''
 DEPLOY = '''deploy:
+  address: {scheme: https, host: .example.app}
   credentials: [HOST_TOKEN, HOST_TEAM]
   provision: [bash, ops/deploy/provision.sh]
   deploy: [bash, ops/deploy/deploy.sh]
@@ -151,6 +152,33 @@ found("deploy-credential-placeholder", f"{V2}\n{DEPLOY}".replace("credentials: [
       "deploy.credentials names PORT, which the pack sets itself")
 found("deploy-no-probes", f"{V2}\n{until(DEPLOY, '  probes:')}", "deploy.probes must list at least one")
 found("version-3", V2.replace("version: 2", "version: 3"), "version must be 1 or 2")
+# rc.24 S1: deploy.address, the scheme and the host every address the commands print must have.
+ADDR = "  address: {scheme: https, host: .example.app}"
+for what, line in (("a scheme of its own", "  address: {scheme: ftp, host: example.app}"),
+                   ("no host", "  address: {scheme: https}"),
+                   ("a URL for a host", "  address: {scheme: https, host: 'https://example.app'}"),
+                   ("a host with a path", "  address: {scheme: https, host: example.app/x}"),
+                   ("another key", "  address: {scheme: https, host: example.app, port: 443}"),
+                   ("a host with a port", "  address: {scheme: https, host: 'cafe.be:80'}"),
+                   ("a string", "  address: https://example.app")):
+    found(f"deploy-address {what}", f"{V2}\n{DEPLOY}".replace(ADDR, line),
+          "deploy.address must be {scheme: http|https, host: <a host, or a suffix that starts with a dot>}")
+for what, line in (("http on a loopback address", "  address: {scheme: http, host: 127.0.0.1}"),
+                   ("a host name", "  address: {scheme: https, host: shop.example.app}"),
+                   ("an IPv6 host", "  address: {scheme: http, host: '::1'}"),
+                   ("a suffix", ADDR)):
+    out = form(f"deploy-address-ok-{what.replace(' ', '-')}", f"{V2}\n{DEPLOY}".replace(ADDR, line))
+    ok(f"deploy.address {what}: taken") if out == "FORM-OK" else fail(f"deploy.address {what}: {out}")
+out = form("deploy-no-address", without(f"{V2}\n{DEPLOY}", "  address:"))
+ok("a deploy block without address (a product sealed before rc.24): its form still passes outside a foundation's") \
+    if out == "FORM-OK" else fail(f"no address, coding: {out}")
+r = launch_form(f"{FAKE_ROOT}/forms/deploy-no-address")
+if r.rc == 1 and "a foundation's deploy block gives `address`" in r.out:
+    ok("launch.py form: a foundation's deploy block gives `address`")
+else:
+    fail(f"launch form without address: {r.out}")
+out = form("deploy-no-credential", f"{V2}\n{DEPLOY}".replace("credentials: [HOST_TOKEN, HOST_TEAM]", "credentials: []"))
+ok("deploy.credentials may be empty: no credential") if out == "FORM-OK" else fail(f"credentials []: {out}")
 
 # 2b. A decision's `verify` has exactly one key. A flow-style `{review: a, b}` parses as two keys
 # (`b` with no value): the architecture gate refuses it, naming the decision, and so does order.py,
@@ -708,8 +736,7 @@ for what, text, want in [
         fail(f"tests.yaml {what}: expected {want!r}, got {out!r}")
 
 # 5. The deploy scripts (rc.20): frozen with what they source, unsealed until the foundation's
-#    seal; the word gate (launch.py deploy-words) refuses each word that deletes, in a script or a
-#    file it sources, comments included, and passes a clean script.
+#    seal. (The word gate that read them for words that delete is gone in rc.24 S1.)
 DP = f"{FAKE_ROOT}/deploy-scripts"
 for sub in ("docs/architecture", "ops/deploy", "content"):
     os.makedirs(f"{DP}/{sub}", exist_ok=True)
@@ -739,49 +766,6 @@ if want <= set(rec):
 else:
     fail(f"deploy scripts frozen: {r.out} {sorted(rec)}")
 
-
-def words(*args):
-    r_ = run(["python3", f"{G}/launch.py", "deploy-words", *args], cwd=DP, merge=True)
-    r_.out = r_.out.rstrip("\n")
-    return r_
-
-
-r = words()
-ok("deploy-words: clean scripts pass") if r.rc == 0 and "deploy-words: pass" in r.out else fail(f"clean words: {r.rc} {r.out}")
-for word, line in (("delete", "curl -X DELETE https://api.example.app/x"), ("remove", "tool project remove old"),
-                   ("destroy", "# destroy nothing here"), ("purge", "tool cache purge"), ("prune", "tool images Prune"),
-                   ("rm", "rm -f tmp.json"), ("rm", "tool env RM X")):
-    write(f"{DP}/ops/deploy/promote.sh", CLEAN + line + "\n")
-    r = words()
-    if r.rc == 1 and f"ops/deploy/promote.sh:4: " in r.out and "they run in a copy the pack throws away" in r.out:
-        ok(f"deploy-words: {word!r} refused, in any letter case and in a comment ({line!r})")
-    else:
-        fail(f"deploy-words {word}: {r.rc} {r.out}")
-write(f"{DP}/ops/deploy/promote.sh", CLEAN + "echo transform terminal formal\n")
-r = words()
-ok("deploy-words: rm inside another word passes") if r.rc == 0 else fail(f"rm inside a word: {r.out}")
-write(f"{DP}/ops/deploy/promote.sh", CLEAN + "docker run --rm -v x:/y img; compose up --remove-orphans -d\n")
-r = words()
-ok("deploy-words: the flags --rm and --remove-orphans pass") if r.rc == 0 else fail(f"flags: {r.out}")
-for line in ("rsync -a --delete src/ dst/", "find . -name x -delete", "git push --delete origin x", "tool --prune",
-             "tool --purge", "tool -destroy", "docker run --rm-all x"):
-    write(f"{DP}/ops/deploy/promote.sh", CLEAN + line + "\n")
-    r = words()
-    if r.rc == 1 and "ops/deploy/promote.sh:4: " in r.out:
-        ok(f"deploy-words: another flag is refused ({line!r})")
-    else:
-        fail(f"deploy-words flag {line}: {r.rc} {r.out}")
-write(f"{DP}/ops/deploy/promote.sh", CLEAN)
-write(f"{DP}/ops/deploy/lib.sh", "RECORD=1\nunset RECORD; rm -rf \"$BDD_STATE_DIR/x\"\n")
-r = words()
-ok("deploy-words: a sourced file is read too") if r.rc == 1 and "ops/deploy/lib.sh:2:" in r.out else fail(f"sourced: {r.out}")
-r = words("--if-unsealed", "ops/reset.sh")
-if r.rc == 0 and "unseals no deploy script" in r.out:
-    ok("deploy-words --if-unsealed: an order that unseals no deploy script is not held to it")
-else:
-    fail(f"if-unsealed none: {r.out}")
-r = words("--if-unsealed", "ops/deploy/lib.sh")
-ok("deploy-words --if-unsealed: an unsealed sourced file is checked") if r.rc == 1 else fail(f"if-unsealed lib: {r.out}")
 
 # 7. The lint configuration (rc.22): named by the architecture, written by the foundation's
 #    delivery, sealed with the lifecycle and deploy scripts. frozen.py leaves it out of the record

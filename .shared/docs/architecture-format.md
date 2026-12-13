@@ -138,8 +138,9 @@ app:
     - { path: /, status: 200, contains: "<a marker every page of the app holds>" }
     - { path: /admin, status: 200, contains: "<a marker of the admin>" }
     - { path: /__bdd/ready, status: 200, contains: '"database":"ok"', needs: [db] }
-deploy:                               # absent: the product has no deploy target
-  credentials: [<TOKEN_NAME>, <TEAM_NAME>]     # names only: variables the credential file holds
+deploy:                               # absent: the product is not deployed
+  address: { scheme: https, host: .example.test }   # what every address the commands print must have
+  credentials: [<TOKEN_NAME>]   # names only; [] when there is no credential
   provision: [bash, ops/deploy/provision.sh]   # makes the test environment exist
   deploy: [bash, ops/deploy/deploy.sh]         # deploys the files it is run in
   promote: [bash, ops/deploy/promote.sh]       # points the permanent address at a deployment
@@ -184,43 +185,39 @@ reference:                       # optional, as in version 1
 
   | Command | Given (besides the credential's variables and `$BDD_STATE_DIR`) | Must do | Last line of stdout |
   |---|---|---|---|
-  | `provision` | `$BDD_SEED_KEY`, when `deploy.seed` is there | Make everything the deployment needs exist: created only when missing, found again by its id in the script's record (below), never by its name alone. Store `$BDD_SEED_KEY` as the deployment's variable of that name. The addresses answer anyone (no sign-in in front: the pack's checks send no credential). | the permanent address |
-  | `deploy` | `$BDD_REVISION` | Deploy the files of the current folder, built on the provider, as a deployment with an address of its own that answers `app.revision` with `$BDD_REVISION`. Leave the permanent address where it points. | that deployment's address |
+  | `provision` | `$BDD_SEED_KEY`, when `deploy.seed` is there | Make everything the deployment needs exist: created only when missing, found again through the script's record. Store `$BDD_SEED_KEY` as the deployment's variable of that name. The addresses answer anyone (no sign-in in front: the pack's checks send no credential). | the permanent address |
+  | `deploy` | `$BDD_REVISION` | Deploy the files of the current folder as a deployment with an address of its own that answers `app.revision` with `$BDD_REVISION`. Leave the permanent address where it points. | that deployment's address |
   | `promote` | `$BDD_DEPLOYMENT` (the address `deploy` printed) | Point the permanent address at that deployment. | the permanent address |
 
   All three run through `run.py` like the lifecycle commands (a list of words, `bash -euo
   pipefail`, the short environment), from the repository's root in a clean copy of the commit
   being deployed (its tracked files only), never from the checkout. For all three:
 
-  - An address is `https://<host>[/<path>]`: no credential, query or fragment.
+  - An address is a URL with the scheme and the host `deploy.address` declares
+    (`<scheme>://<host>[:<port>][/<path>]`): no credential, query or fragment. A host declared with
+    a leading dot is a suffix (`.example.test` takes `a.example.test`).
   - Exit 0: done. Exit 2: nothing in the files can mend it (the credential refused, a quota, the
-    provider not answering). The gates hold this: each command, run with no network, must exit 2
-    (`launch.py deploy-offline`), so a script decides by what it could reach, not by the first
-    command that fails. Any other exit: the files' fault; what it printed says why (a build log's
-    end).
+    place it deploys to not answering): the run stops and no writer is asked. Any other exit: the
+    files' fault; what it printed says why (a build log's end).
   - Safe to run again for the same commit. `provision` runs in every round.
-  - **Only its own resources (the hard rule).** The provider's account holds other people's
-    projects. A script creates, and afterwards updates, only the resources the product names as its
-    own. It deletes nothing, anywhere. It changes nothing it did not create.
-  - **How it knows its own:** `$BDD_STATE_DIR`, a folder the pack keeps for this product's deploy
-    scripts between runs, outside the repository. A script writes there the provider's id of each
-    thing at the moment it creates it (ids only, never a secret), and from then on touches only what
-    that record holds.
-  - **A name already taken.** When a resource of a name the product wants exists and the record does
-    not hold it, the script did not create it: it is not adopted, not changed and not deployed to.
-    The script says which name is taken and exits 2. The run stops; a person chooses.
+  - **Its own record.** `$BDD_STATE_DIR` is a folder the pack keeps for this product's deploy
+    scripts between runs, outside the repository. A script writes there what it made (ids and
+    names; never a value of the credential's variables), so that a later run finds it again and
+    a second run for the same commit changes nothing.
   - It reads the credential only from the named variables, and never prints it, writes it to a file
     or passes it as an argument.
   - It brings its own tools at exact versions (standard C5); nothing is installed on the machine
     for it.
 
-  `credentials` names the variables the commands read the provider's credential
-  from; the pack sets them for the command alone, from a file no agent reads. `files` is what the
-  deployment needs beyond the app. The seed endpoint answers a POST carrying
-  `Authorization: Bearer $BDD_SEED_KEY` with JSON `{"loaded": <how many items>}`. The pack runs
-  the commands and then checks for itself: the revision at the address, the seed, the probes.
-  Where it is hosted, the resources and their plans are decisions (`system.yaml`), held by
-  review against the provision script. `launch.py form` refuses any other key.
+  `credentials` names the variables the commands read their credential from, and may be empty:
+  the pack sets exactly those, for the command alone, from a file no agent reads, and reads no
+  file when none is named. `address` is the scheme and the host every address the commands print
+  must have. `files` is what the deployment needs beyond the app. `seed` is optional: when it is
+  there, the endpoint answers a POST carrying `Authorization: Bearer $BDD_SEED_KEY` with JSON
+  `{"loaded": <how many items>}`. The pack runs the commands and then checks for itself: the
+  revision at the address, the seed when declared, the probes. Where the product is deployed and
+  what it needs there are decisions (`system.yaml`), held by review against the scripts.
+  `launch.py form` refuses any other key.
 - **Frozen.** The files `app.yaml` names (the Compose file, each command's script and every
   file it sources, the deploy commands' scripts and what they source, the helpers, the deploy
   files) are frozen with the architecture (`frozen.py`), as is `docs/pack/foundation.json`: a
@@ -242,7 +239,7 @@ reference:                       # optional, as in version 1
   (`python3 <pack>/.shared/gates/launch.py form`); each lifecycle command runs a script in the
   repository (`[bash, ops/<name>.sh]`), and every service but the web one is named in some
   probe's `needs` (standards D5). The launch check also wants `restart: unless-stopped` on
-  every service (D2).
+  every service (D2). With a `deploy` block it gives `address`.
 
 **Version 1** (no `version`), read as before for older products:
 
@@ -280,12 +277,8 @@ Everything a writer needs from the gates is here; their source is not to be read
   own `stop` nothing of it is left. It builds from the files a commit would hold: nothing
   ignored (installed modules, a runner's output) is in the build. With a `deploy` block, every
   round's validation also rehearses: the pack runs `provision` and `deploy` on the round's files
-  and checks the deployment (in a foundation, `promote` too). No agent runs them. The pack refuses
-  the words `delete`, `remove`, `destroy`, `purge`, `prune` and `rm` in the deploy scripts and in
-  what they source, in any letter case, inside a longer word and in a comment too; the flags
-  `--rm` and `--remove-orphans` are not refused (`launch.py deploy-words`): they need no
-  cleanup, since they run in a copy the pack throws away. Every command runs as the next item
-  says.
+  and checks the deployment (in a foundation, `promote` too). No agent runs them. Every command
+  runs as the next item says.
 - **`app.yaml`.** A command is a list of words (`[bash, scripts/start.sh]`); an older plain
   string is accepted when it is a plain command line (words, quotes, `$PORT`, `$NAME`, `&&`
   between commands), and anything else (`;`, a pipe, a redirect, another variable, `$(…)`)

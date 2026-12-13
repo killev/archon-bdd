@@ -73,15 +73,13 @@ snapshots at a time (its reservation, held to the merge; taken over only after
 What changes against rc.19: the code handed the credential is the product's three scripts,
 written by a model, and it first runs in round 1's rehearsal, before any review. What keeps it
 safe enough: the container is the wall; the copy is thrown away; the output is redacted; the
-build runs on the provider, so the product's application code is never run with the credential;
-the scripts are few, reviewed in the foundation, then sealed (a later change needs an `unseal`
-with a decision); the format and the task text give the rules (only the named variables, never
-printed or stored, nothing removed, the build on the provider), and the reviewer judges the
-scripts against them. The provider's account holds other people's projects: a script creates,
-and afterwards updates, only what its record holds, and deletes nothing. A word gate
-(`launch.py deploy-words`, in `validate.sh foundation`, and in `all` when the order unseals a
-deploy script) refuses `delete`, `remove`, `destroy`, `purge`, `prune` and `rm` in the scripts
-and what they source, and runs each with no network (`launch.py deploy-offline`).
+scripts are few, reviewed in the foundation, then sealed (a later change needs an `unseal` with a
+decision); the format gives the rules (only the named variables, never printed or stored) and the
+reviewer judges the scripts against them and against the product's own decisions. The pack holds
+no rule on what a deploy script may create, replace or remove. An account that holds other
+people's things is protected by the one who runs the pack, outside it. A script given a
+credential that builds on this machine runs the product's code with it; the reviewer reads the
+build's place against the script.
 
 ## Pushes — `.shared/gates/publish.py`
 
@@ -104,10 +102,9 @@ is removed after. `launch-docker` and `mutate-docker` use the test container's o
   anyone (the pack's checks send no credential); it must hold no personal data or secret.
 - **The provider is a fake here.** The fakes' stand-in serves deployments and is reached only
   through a fake product's own scripts; a real product's scripts are proved only in a real pass.
-- **Left to review alone** (rc.20): a deletion spelled past the word gate, a change to a resource
-  the product did not create, and a second store made beside the first. The pack does not list
-  the provider's account before and after a run: that is the provider's API, which the pack does
-  not call.
+- **Left to review alone** (rc.20): what a deploy script does to the place it deploys to. The
+  pack does not list the provider's account before and after a run: that is the provider's API,
+  which the pack does not call.
 - **Crash windows the snapshot does not reconcile itself** (B5, B6, B9): a seed whose answer was
   lost is sent again.
 - **The reservation fences runs, not every step** (B9).

@@ -9,10 +9,11 @@ never from the checkout, and then checks for itself: the revision at the address
 probes. This file names no provider and calls none.
 
 The credential is read as data from ~/.bdd-pack/deploy.env (lines NAME=value; $BDD_DEPLOY_ENV
-names another file, for the fakes). Only the variables `deploy.credentials` names are set, and
-only in the environment of the one command's process (run.Command): never in the pack's own
-environment, an argument list or a file. Everything a command printed is redacted (every value
-of the credential file and the seed key) before it is recorded, given to a writer or posted.
+names another file, for the fakes), and only when `deploy.credentials` names a variable: with
+`credentials: []` no file is read. Only the variables it names are set, and only in the
+environment of the one command's process (run.Command): never in the pack's own environment, an
+argument list or a file. Everything a command printed is redacted (every value of the credential
+file, when it was read, and the seed key) before it is recorded, given to a writer or posted.
 
 Each command gets, besides those variables, $BDD_STATE_DIR (<the product's folder>/deploy, made
 700: kept between runs, outside the repository, where the scripts keep the record of what they
@@ -27,8 +28,10 @@ other exit, a command past its deadline (settings.yaml deploy.<command>_seconds)
 the last line: the files' fault (class `script`), with the output's end (12000 characters). A
 missing credential file or variable is class `token`, before anything runs.
 
-An address is https://<host>[/<path>] with no credential, query or fragment;
-http://127.0.0.1:<port> or localhost only for the fakes (with $BDD_DEPLOY_ENV set).
+An address is a URL with the scheme and the host `deploy.address` declares
+(<scheme>://<host>[:<port>][/<path>]; a host declared with a leading dot is a suffix), with no
+credential, query or fragment (appform.address_taken). A product sealed before rc.24 declares
+none: its addresses are https, any host, as rc.23 read them.
 
 As a module: Failed, Refused, credentials, secrets_of, seed_key, state_dir, export, command,
 address, answers, revision, seed, REPAIRABLE, TRANSIENT, COMMANDS.
@@ -45,7 +48,6 @@ import subprocess
 import sys
 import tarfile
 import urllib.error
-import urllib.parse
 import urllib.request
 
 sys.dont_write_bytecode = True
@@ -56,6 +58,7 @@ sys.path.insert(0, GATES)
 
 import yaml  # noqa: E402
 
+import appform  # noqa: E402
 import projects  # noqa: E402
 import run  # noqa: E402
 import safe  # noqa: E402
@@ -84,11 +87,6 @@ class Refused(Exception):
 
 
 # ------------------------------------------------------------------- the credential, as data
-
-def fake():
-    """The fakes' switch: a credential file of their own, and addresses on this machine."""
-    return bool(os.environ.get("BDD_DEPLOY_ENV"))
-
 
 def _credential_path():
     p = os.environ.get("BDD_DEPLOY_ENV")
@@ -221,20 +219,13 @@ class Exported:
 
 # ------------------------------------------------------------------- running a command
 
-def address(stdout):
-    """The last non-empty line of what a command printed, as an address; None when it is none (a
-    line that does not even parse, a bad port included, is none too)."""
+def address(stdout, declared=None):
+    """The last non-empty line of what a command printed, as an address, when it has the scheme
+    and the host `declared` (deploy.address; None: https, any host) and no credential, query or
+    fragment; None otherwise (a line that does not even parse, a bad port included, is none too).
+    It is returned as printed, without a trailing slash."""
     lines = [x.strip() for x in (stdout or "").splitlines() if x.strip()]
-    if not lines:
-        return None
-    try:
-        u = urllib.parse.urlsplit(lines[-1])
-        u.port  # a port that is no number raises here
-        if u.username or u.password or u.query or u.fragment or not u.hostname or " " in lines[-1]:
-            return None
-        if u.scheme != "https" and not (fake() and u.scheme == "http" and u.hostname in ("127.0.0.1", "localhost")):
-            return None
-    except ValueError:
+    if not lines or not appform.address_taken(lines[-1], declared):
         return None
     return lines[-1].rstrip("/")
 
@@ -282,7 +273,9 @@ def command(name, tree, repo, deploy, extra=None):
     if name not in COMMANDS:
         raise Refused(f"no deploy command {name}")
     names = deploy.get("credentials") or []
-    every = _values()  # one read: the child's variables and the redaction list come from it
+    # One read, and only when a credential is named: the child's variables and the redaction list
+    # come from it. With none named no file is read; the seed key alone is redacted.
+    every = _values() if names else {}
     values = credentials(names, every)
     d = state.product_dir(repo)
     secret = secrets_of(d, every)
@@ -301,10 +294,11 @@ def command(name, tree, repo, deploy, extra=None):
         raise Failed("provider", f"deploy.{name} exited 2: nothing in the files can mend it\n{text}", command=name)
     if p.returncode:
         raise Failed("script", f"deploy.{name} exited {p.returncode}\n{text}", command=name)
-    url = address(p.stdout)
+    declared = deploy.get("address")
+    url = address(p.stdout, declared)
     if url is None:
-        raise Failed("script", f"deploy.{name} exited 0 but its last line is no address (https://<host>[/<path>], "
-                               f"no credential, query or fragment)\n{text}", command=name)
+        raise Failed("script", f"deploy.{name} exited 0 but its last line is no address the product declares "
+                               f"({appform.address_form(declared)})\n{text}", command=name)
     if any(v in url for v in secret if len(v) >= SECRET_LENGTH):
         # An address is recorded whole: one that holds the seed key or a token-length value of the
         # credential file is never written or returned. A short value (a team's name, which a

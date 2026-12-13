@@ -48,8 +48,7 @@ exit "$code"
 ''')
 SETTINGS = read(f"{AP}/.shared/gates/settings.yaml")
 for k, v in (("provision_seconds: 600", "provision_seconds: 20"), ("deploy_seconds: 1800", "deploy_seconds: 8"),
-             ("promote_seconds: 300", "promote_seconds: 20"), ("settle_seconds: 120", "settle_seconds: 3"),
-             ("offline_seconds: 60", "offline_seconds: 4")):
+             ("promote_seconds: 300", "promote_seconds: 20"), ("settle_seconds: 120", "settle_seconds: 3")):
     assert k in SETTINGS, k
     SETTINGS = SETTINGS.replace(k, v)
 write(f"{AP}/.shared/gates/settings.yaml", SETTINGS)
@@ -196,6 +195,7 @@ app:
     - {path: /__bdd/ready, status: 200, contains: '"database":"ok"', needs: [db]}
 '''
 DEPLOY = '''deploy:
+  address: {scheme: http, host: 127.0.0.1}
   credentials: [FAKE_TOKEN, FAKE_STATE]
   provision: [bash, ops/deploy/provision.sh]
   deploy: [bash, ops/deploy/deploy.sh]
@@ -988,12 +988,12 @@ ok = doc.get("verdict") == "repair" and "the token is [redacted]" in reason and 
     and not any(v in json.dumps(doc) for v in values)
 print("ok   what a script prints is redacted before the writer sees it: every value of the credential file" if ok else f"FAIL leak {doc}")
 ''', f"{W}/run-r-leak-rehearse.json", CRED)
-write(f"{S}/ops/deploy/deploy.sh", '#!/usr/bin/env bash\necho "https://x.example.app/$FAKE_TOKEN"\n')
+write(f"{S}/ops/deploy/deploy.sh", f'#!/usr/bin/env bash\necho "http://127.0.0.1:{PORT}/x/$FAKE_TOKEN"\n')
 rc, doc = rehearse("tokenurl")
 chk(rc == 1 and doc.get("verdict") == "repair" and doc.get("class") == "script"
     and "an address that holds a value of the credential file" in doc.get("reason", ""),
     "an address that holds the token: class script, never recorded or returned", doc)
-write(f"{S}/ops/deploy/deploy.sh", '#!/usr/bin/env bash\necho "https://x.example.app:99999999/"\n')
+write(f"{S}/ops/deploy/deploy.sh", '#!/usr/bin/env bash\necho "http://127.0.0.1:99999999/"\n')
 rc, doc = rehearse("badport")
 chk(rc == 1 and doc.get("verdict") == "repair" and doc.get("class") == "script" and "is no address" in doc.get("reason", ""),
     "an address that does not parse (a bad port): class script, not a refusal", doc)
@@ -1069,95 +1069,61 @@ gone = [s_ for s_ in ("local", "scope", "commit") if snap(S, "run-gone", 3, s_) 
 ok("snapshot.py has no step local, scope or commit any more (refused)") if not gone else fail(f"steps still there: {gone}")
 
 # =============================================================================================
-# M. rc.23 E56: the deploy scripts with no network (launch.py deploy-offline, the foundation's gate).
-#    Each command must exit 2, as when its provider does not answer: a script that answers an
-#    unreachable provider with exit 1 would cost the code writer its rounds for an outage. The
-#    scripts here reach the stand-in provider over this machine's loopback, which the gate's run
-#    does not have: the same scripts run as they are reach it.
-REACH = """import sys, urllib.request
-code = int(sys.argv[1])
-url = open("ops/deploy/provider").read().strip()
-try:
-    urllib.request.urlopen(url + "/d/none/", timeout=3)
-except urllib.error.HTTPError:
-    pass  # it answered: reached
-except OSError as e:
-    print(f"the provider at {url} does not answer: {e}", file=sys.stderr)
-    sys.exit(code)
-print(url + "/a/reached")
-"""
+# M. rc.24 S1: the address the product declares (deploy.address). product.address takes the last
+#    line when its scheme and host are the declared ones (urlsplit's, lower-cased; an IPv6 host
+#    without brackets), with no credential, query or fragment; with no declaration (a product
+#    sealed before rc.24), https, any host. No switch of the fakes widens it: the cases run
+#    without $BDD_DEPLOY_ENV.
+judge(r'''import os, sys
+os.environ.pop("BDD_DEPLOY_ENV", None)  # no switch of the fakes: what a real run has
+sys.path.insert(0, sys.argv[1])
+import product
+H = {"scheme": "http", "host": "127.0.0.1"}
+S = {"scheme": "https", "host": ".example.test"}
+cases = [
+    ("http taken when declared", "log line\nhttp://127.0.0.1:8081/\n", H, "http://127.0.0.1:8081"),
+    ("an https product that prints http", "http://a.example.test", S, None),
+    ("a host outside the declared one", "http://localhost:8081", H, None),
+    ("a host that only ends like the declared one", "http://10.127.0.0.1:8081", H, None),
+    ("a declared suffix", "https://a.example.test/x", S, "https://a.example.test/x"),
+    ("the suffix's own name is not under it", "https://example.test", S, None),
+    ("a name that only ends in the suffix's letters", "https://aexample.test", S, None),
+    ("a query", "http://127.0.0.1:8081/?x=1", H, None),
+    ("a fragment", "http://127.0.0.1:8081/#x", H, None),
+    ("a credential", "http://u:p@127.0.0.1:8081", H, None),
+    ("a port that is no number", "http://127.0.0.1:99999999", H, None),
+    ("no declaration: https, any host", "https://shop.example.app", None, "https://shop.example.app"),
+    ("no declaration: no http, not even on loopback", "http://127.0.0.1:8081", None, None),
+    ("letter case: HTTP and the host as printed", "HTTP://127.0.0.1:8081", H, "HTTP://127.0.0.1:8081"),
+    ("letter case: an upper-case host", "http://LocalHost:8081", {"scheme": "http", "host": "localhost"}, "http://LocalHost:8081"),
+    ("letter case: an upper-case declaration", "http://localhost:8081", {"scheme": "HTTP", "host": "LOCALHOST"}, "http://localhost:8081"),
+    ("IPv6: ::1 declared takes [::1]", "http://[::1]:8081", {"scheme": "http", "host": "::1"}, "http://[::1]:8081"),
+    ("a declaration without its form takes nothing", "http://127.0.0.1:8081", {"scheme": "ftp", "host": "127.0.0.1"}, None),
+]
+bad = [f"{why}: {product.address(text, d)!r}, not {want!r}" for why, text, d, want in cases if product.address(text, d) != want]
+bad += ["product.fake is still there"] if hasattr(product, "fake") else []
+print(f"ok   product.address takes what deploy.address declares, with no switch ({len(cases)} cases)" if not bad
+      else "FAIL " + " | ".join(bad))
+''', D)
+write(f"{S}/ops/deploy/deploy.sh", f'#!/usr/bin/env bash\necho "http://localhost:{PORT}/d/elsewhere"\n')
+rc, doc = rehearse("elsewhere")
+chk(rc == 1 and doc.get("verdict") == "repair" and doc.get("class") == "script"
+    and "its last line is no address the product declares (`deploy.address`: http://127.0.0.1, no credential, query or "
+        "fragment)" in doc.get("reason", ""),
+    "an address on a host the product does not declare: class script, the declared form named", doc)
+git("-C", S, "checkout", "-q", "--", "ops/deploy/deploy.sh")
 
+# The words gate and the offline gate are gone (rc.24 S1): launch.py knows neither.
+for gone_ in ("deploy-words", "deploy-offline"):
+    r = run(["python3", f"{AP}/.shared/gates/launch.py", gone_], cwd=S, merge=True)
+    if r.rc == 2 and "deploy-words" not in r.out and "deploy-offline" not in r.out:
+        ok(f"launch.py {gone_} is no command any more (its usage names neither gate)")
+    else:
+        fail(f"launch.py {gone_}: rc {r.rc}: {r.out[-300:]}")
 
-def offline_tree(name, scripts, deploy=True):
-    """A product whose deploy scripts are `scripts` ({command: script text}), committed."""
-    P_ = f"{FAKE_ROOT}/offline/{name}"
-    os.makedirs(f"{P_}/ops/deploy", exist_ok=True)
-    write(f"{P_}/docs/architecture/app.yaml", APP + (DEPLOY if deploy else ""))
-    write(f"{P_}/ops/deploy/reach.py", REACH)
-    write(f"{P_}/ops/deploy/provider", f"http://127.0.0.1:{PORT}\n")
-    for c, text in scripts.items():
-        write(f"{P_}/ops/deploy/{c}.sh", text)
-    must(["git", "init", "-q", "-b", "main"], cwd=P_)
-    gitc("-C", P_, "add", "-A")
-    gitc("-C", P_, "commit", "-qm", "the deploy scripts")
-    return P_
-
-
-def offline(P_, *args):
-    r_ = run(["python3", f"{AP}/.shared/gates/launch.py", "deploy-offline", *args], cwd=P_, merge=True)
-    r_.out = r_.out.rstrip("\n")
-    return r_
-
-
-reach = {c: f"#!/usr/bin/env bash\npython3 ops/deploy/reach.py 2\n" for c in ("provision", "deploy", "promote")}
-O = offline_tree("good", reach)
-online = run(["bash", "ops/deploy/provision.sh"], cwd=O)
-r = offline(O)
-if (online.rc == 0 and online.out.strip().endswith("/a/reached") and r.rc == 0 and "launch deploy-offline: pass" in r.out
-        and all(f"ok   deploy.{c} exits 2 with no network" in r.out for c in ("provision", "deploy", "promote"))):
-    ok("deploy-offline: scripts that exit 2 when the provider does not answer pass; run as they are, the same scripts reach it")
-else:
-    fail(f"deploy-offline, good scripts: online rc {online.rc} {online.out!r} | rc {r.rc}: {r.out}")
-O = offline_tree("bad", {**reach, "provision": "#!/usr/bin/env bash\npython3 ops/deploy/reach.py 1\n"})
-r = offline(O)
-if (r.rc == 1 and "FAIL deploy.provision exited 1 with no network, not 2. The gate ran it with no network, an empty $BDD_STATE_DIR" in r.out and "does not answer" in r.out
-        and "ok   deploy.deploy exits 2 with no network" in r.out and r.out.endswith("launch deploy-offline: FAIL")):
-    ok("deploy-offline: a provision that exits 1 when the provider does not answer fails the gate, with what it printed")
-else:
-    fail(f"deploy-offline, exit 1: rc {r.rc}: {r.out}")
-O = offline_tree("slow", {**reach, "deploy": "#!/usr/bin/env bash\nsleep 30\n"})
-r = offline(O)
-if r.rc == 1 and "FAIL deploy.deploy ran past 4 s with no network (an empty $BDD_STATE_DIR" in r.out:
-    ok("deploy-offline: a command that waits past deploy.offline_seconds fails the gate")
-else:
-    fail(f"deploy-offline, a wait: rc {r.rc}: {r.out}")
-O = offline_tree("tool", {c: deploy_script(c) for c in ("provision", "deploy", "promote")})
-shutil.copy(f"{FAKES}/lib/deploy-fake.py", f"{O}/ops/deploy/tool.py")
+O = f"{FAKE_ROOT}/tool"
+os.makedirs(f"{O}/ops/deploy")
 write(f"{O}/ops/deploy/name", "tool\n")
-gitc("-C", O, "add", "-A")
-gitc("-C", O, "commit", "-qm", "the stand-in provider's tool")
-r = offline(O)
-r2 = offline(offline_tree("none", {}, deploy=False))
-r3 = offline(O, "--if-unsealed", "ops/reset.sh")
-if (r.rc == 0 and "launch deploy-offline: pass" in r.out and r2.rc == 0 and "no deploy block: pass" in r2.out
-        and r3.rc == 0 and "the order unseals no deploy script: pass" in r3.out):
-    ok("deploy-offline: the fakes' products (the stand-in provider's tool) pass; no deploy block passes; a feature sprint "
-       "whose order unseals no deploy script is not held to it")
-else:
-    fail(f"deploy-offline, the tool: rc {r.rc} {r.out} | none rc {r2.rc} {r2.out} | unsealed rc {r3.rc} {r3.out}")
-# A machine that cannot make a network namespace: the gate is not checked, said aloud, and no
-# script runs (no writer is blamed for the machine).
-write(f"{FAKE_ROOT}/no-netns/unshare", "#!/usr/bin/env bash\necho 'unshare: unshare failed: Operation not permitted' >&2\nexit 1\n",
-      mode=0o755)
-O_ran = offline_tree("no-netns", {c: f"#!/usr/bin/env bash\ntouch {FAKE_ROOT}/no-netns/ran-{c}\nexit 1\n"
-                                  for c in ("provision", "deploy", "promote")})
-r = run(["python3", f"{AP}/.shared/gates/launch.py", "deploy-offline"], cwd=O_ran, merge=True,
-        extra_env={"PATH": f"{FAKE_ROOT}/no-netns:{os.environ['PATH']}"})
-if (r.rc == 0 and "launch deploy-offline: NOT CHECKED: this machine cannot run a command with no network" in r.out
-        and "Operation not permitted" in r.out and not any(f.startswith("ran-") for f in os.listdir(f"{FAKE_ROOT}/no-netns"))):
-    ok("deploy-offline on a machine that cannot make a network namespace: NOT CHECKED, exit 0, no script run")
-else:
-    fail(f"deploy-offline without a namespace: rc {r.rc}: {r.out}")
 
 # N. rc.23: the stand-in provider down. Its tool exits 2, naming the provider, as a real script does
 #    when its provider does not answer (the stand's E56:DR got exit 1, a repair for the code writer).

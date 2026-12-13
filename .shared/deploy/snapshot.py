@@ -178,7 +178,9 @@ def _deployed(repo, key, sha, tree, deploy, path):
     d = state.product_dir(repo)
     with state.locked(repo):
         rec = (state.load(d).get("deployments") or {}).get(key)
-    if rec and rec.get("sha") == sha and product.answers(rec["url"], path) == sha:
+    # A recorded address is reused only while it has the declared form: the seed key goes to it.
+    if (rec and rec.get("sha") == sha and appform.address_taken(rec.get("url"), deploy.get("address"))
+            and product.answers(rec["url"], path) == sha):
         return rec["url"]
     url, _ = product.command("deploy", tree, repo, deploy, {"BDD_REVISION": sha})
     with state.locked(repo):

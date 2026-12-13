@@ -118,9 +118,11 @@ In this pass:
    naming a script under `ops/` (build, start, stop, reset, dirty, fingerprint: the
    foundation's delivery writes them), `ready`, `revision`, probes (each with the
    text the answer must hold, and `needs` for the service it proves), and `deploy`
-   when the brief names a hosting target (the three commands, each a script under
-   `ops/` the foundation's delivery writes, the credential's variable names, the
-   seed endpoint, the probes; never an id, an address or a value). Keep an existing
+   when the brief or the architect says where the product is deployed (the three
+   commands, each a script under `ops/` the foundation's delivery writes; `address`,
+   the scheme and the host; the credential's variable names, none when it needs
+   none; the seed endpoint when the deployment loads test content; the probes; never
+   an id or a value). Keep an existing
    app.yaml as it is unless the architect changes it.
 5. In a feature sprint, when a decision of this sprint adds data that a sealed file
    (the lifecycle scripts, the Compose file, the deploy files) must load or put
