@@ -2,6 +2,69 @@
 
 ## Unreleased
 
+- **One round for every loop (rc.23).** Six places wrote the same loop of a writer and its
+  reviewer out by hand (the product, architecture and feature interviews, the feature interview's
+  source loop, `bdd-tests`, `bdd-deliver`: 68 nodes). Each is now a `loop_group` whose only node
+  includes `bdd-round` (22 nodes) with the place's parameters, and every step of it is a command of
+  `.shared/gates/round.py` (`pick`, `after`, `gate`, `commit`, `decide`). One iteration is one
+  writer turn: `author`, `amend` (an answer), `tests` (in the delivery, the tests an answer
+  invalidated) or `none`, chosen from state (the answer logs, git, `$ARTIFACTS_DIR/round/<place>/`)
+  and never from the iteration's number, and marked `turn: <run> <place> <kind><k>`, so a turn
+  recorded before a stop is not written again on a resume. `after` holds every turn to its
+  write-set: an answer log or a catalogue the writer changed is put back, any other path outside
+  the set stops the run with nothing of the turn recorded. The place's gate table runs before the
+  record; the person is asked last, every question at once. The policies are rc.22's, moved
+  (`tests_round.py`'s for the tests, `round.ts`'s for the delivery). The prompts move word for word
+  into `bdd-round/texts/<place>.<what>.md`, with the texts the plan names added; `fakes/round`
+  runs every place's cells and proves the move against rc.22's rendered prompts. The round was
+  built first on a model-free stand in the workshop, whose cases the pack's block now runs.
+- **An answer is a turn of its own (rc.23).** In the tests and the delivery an answer is applied
+  on `apply`, held to the requirements of the features it is about, checked (`amend.py`, and only
+  the ids asked about changed, or new ones), written into the order again, saved into the sprint
+  ticket and committed with `bdd-round-amendment: <key>` before the next author turn. Its writer no
+  longer touches `tests/`: in the delivery a `tests` turn rewrites the tests the answer
+  invalidated, committed as `tests: the answer's tests, round <n>`. An answer the writer cannot
+  apply is said in `blocked` and asked again with the reason; a second `blocked` stops. Every round
+  of the tests and of the delivery is committed and pushed (`tests: round <n>`, `code: round <n>`)
+  whatever its gates said.
+- **The delivery's questions (rc.23).** A conflict that names only the task text or the format
+  stops with what to change; any other is asked of the owner of its other ids (B1). A conflict
+  asked and answered is asked once more only when the answer changed its text, else it is a
+  technical stop (E59: the stand asked the same conflict four times). The same rehearsal command
+  failing for the script's reason in two author turns running is one technical stop, after which a
+  resume runs the rehearsal with no writer (E56: a provider that was down was blamed on the code
+  writer). The code writer is held to everything but `docs/` and the sealed files the order does
+  not unseal.
+- **An answer about the product, given in a feature's interview (rc.23, E46).** The writer names
+  it in the reply's `upward` with the owner's words; a script holds the quote to the log and writes
+  `docs/requirements/<feature>.upward.json`; the sprint's publish carries it to the product ticket
+  (`plan/upward.yaml`, a round of the product owner's log); `bdd-split` files no sprint while an
+  entry is open, and `bdd-requirements` with `redo=features` settles it (`.shared/gates/upward.py`).
+- **The gates (rc.23).** A sealed file stays sealed also once the architecture no longer names
+  it, and a feature sprint changes one only through an `unseal` entry (D1, `frozen.py held`). The
+  tests rounds' validation runs the product's lint command (A1). `validate.sh` ends with one line
+  per gate (`== gates`), which survives a cut of its output and heads what the next writer and
+  the reviewer are given (A2). The tests writer may run `validate.sh tests --only <files>` while it
+  works; the pack's own run is whole. `launch.py deploy-offline` runs each deploy script with no
+  network and requires exit 2 (E56), and says `NOT CHECKED` where the machine cannot make a
+  network namespace. A part's text is given whole (C1).
+- **Texts (rc.23).** A place or a size that depends on a text holds only with that text on the
+  page, and a rule holds of the product as a commit has it (C1, C4, requirements format); the
+  architecture lenses' default says what is used and rules a platform's way out only where the
+  brief does (C3); the product's writer lists the work outside the sprints in its reply, and the
+  owner approves with the one word `approve`.
+- **No watching tool for the writers (rc.23, A3).** The seven writer nodes (the round's `write`
+  and `apply`, `bdd-implement`'s `turn`, `bdd-requirements`' and the feature interview's `learn`,
+  `bdd-mutate`'s `write_mutants` and `harden`) declare `denied_tools: [Monitor]`, and
+  `fakes/lint-pack.py` holds it. In snf-site-5 a writer waited 21 minutes on a monitor that could
+  not see its command end; without the tool a command past the ten-minute cap goes to the
+  background and its end wakes the writer.
+- **What the round replaced leaves (rc.23).** `bdd-deliver/scripts/round.ts`, `start.ts`,
+  `brief.ts`, `writer.ts`; `.shared/gates/tests_round.py`, `contract.py`;
+  `.shared/scripts/amend-record.ts`, `amend-save.ts` (its body is in `bdd-round/scripts/round-save.ts`).
+  `settle-threads.md`, `threads.ts` and `ready.ts` moved to `bdd-round/`; `bdd-tests`'
+  `commit_tests` is `result`.
+
 - **The architect decides the lint, the foundation writes its files (rc.22).** Replaces rc.21's
   stop-gap below. The architecture says in words (standard C1) which linter and formatter, which
   rule sets, that a warning fails and what is excluded, and names the configuration files in

@@ -13,8 +13,8 @@ Fails on, anywhere in the pack outside fakes/ and the allow-list (fakes/lint-all
   its own rule;
 - context7 for the writers (rc.20, plan section 10): W is every node whose prompt, or whose
   `command:` file, holds the writers' git sentence ("Do not stage, commit, stash or push"). A node
-  of W whose id is `apply` or `source_fix` (it applies the source check's settled result, like
-  `apply` an answer) declares no `mcp` and holds none of the three sentences; every other
+  of W whose id is `apply` (it applies a settled result: an answer) declares no `mcp` and holds
+  none of the three sentences; every other
   node of W is in a workflow of the role table, holds its role's sentence exactly once (whitespace
   folded), neither of the other two, and declares exactly
   `mcp: { path: /etc/bdd/mcp/context7.json, optional: true }`. No node outside W declares `mcp`
@@ -159,7 +159,7 @@ ROLES = {"bdd-requirements": "R", "bdd-interview-product": "R", "bdd-interview-f
          "bdd-interview-architecture": "A", "bdd-tests": "C", "bdd-mutate": "C", "bdd-implement": "C"}
 MCP = {"path": "/etc/bdd/mcp/context7.json", "optional": True}
 GIT_SENTENCE = "Do not stage, commit, stash or push"
-NO_LOOKUP = {"apply", "source_fix"}  # writers that apply a settled result: no context7 (plan 10.2)
+NO_LOOKUP = {"apply"}  # writers that apply a settled result: no context7 (plan 10.2)
 
 
 def _fold(text):
@@ -202,7 +202,7 @@ def context7_findings():
                 continue
             if nid in NO_LOOKUP:
                 if "mcp" in node or any(counts.values()):
-                    out.append((p, "context7: an apply or source_fix node declares mcp or holds a context7 sentence", where, 0))
+                    out.append((p, "context7: an apply node declares mcp or holds a context7 sentence", where, 0))
                 continue
             role = ROLES.get(wf)
             if role is None:

@@ -10,9 +10,6 @@ What must hold:
   base's record holds is taken; the default branch moving elsewhere is accepted (the base rule);
 - the ships have no provision step (rc.20: the product's own provision runs in the rounds'
   rehearsal and the snapshot);
-- bdd-tests' round: a finding on an example is asked at once, a finding on a test from the third
-  round on; the owner's log of each feature is named; done only when the gates pass and nothing is
-  open; a review not done is not a clean one;
 - the amendment in bdd-tests: the tests in progress are the writer's, not the answer's: neither
   refused nor carried; bdd-tests' turns and bdd-deliver's are kept apart in one run of a ship (both
   on the shared round since rc.23 S7, one run id): after bdd-tests' turns and its answer are
@@ -26,9 +23,9 @@ What must hold:
   round's tests stayed uncommitted, and `git rm` staged the deletion, so the amendment's commit
   refused it: S18-1), and carries its key (`bdd-round-amendment`); the review's range runs from the
   last round's commit; a commit run again commits nothing, and a turn pushes a commit left
-  unpushed; `result` without a done round fails, and nothing after it runs; the writer's contract
-  (contract.py alone, rc.22's); after the writer, a path changed, deleted or staged outside tests/
-  stops the run, the same with and without an answer;
+  unpushed; `result` without a done round fails, and nothing after it runs; after the writer, a
+  path changed, deleted or staged outside tests/ stops the run, the same with and without an answer
+  (bdd-tests' policy and the writer's contract are round.py's since rc.23 S6: fakes/round, column T);
 - an `unseal` file of the order is code for the history gate (no `requirements:` line needed);
 - the delivery's validation reads the history from the ship's own base, the `unseal` files
   allowed; with a deploy target, the rehearsal of the ship's pull request follows it in a feature
@@ -255,47 +252,9 @@ for name in ("bdd-foundation-ship", "bdd-sprint-ship"):
     check("provision" not in ids and "deploy_note" not in ids and not os.path.exists(os.path.join(PACK, ".shared", "deploy", "ship_provision.py")),
           f"{name} has no provision step and no provision note: the product's own provision runs in the rehearsal and the snapshot", ids)
 
-# ------------------------------------------------------------------ bdd-tests' round
-art = os.path.join(ROOT, "art")
-os.makedirs(art)
+# ------------------------------------------------------------------ the requirements of two features
 write(repo, "docs/requirements/counter.yaml", "feature: counter\nrules:\n  - id: R1\n  - id: R2\n")
 write(repo, "docs/requirements/history.yaml", "feature: history\nrules:\n  - id: R5\n")
-RJ, WJ, GT = (os.path.join(art, n) for n in ("review.json", "replies.json", "gate.txt"))
-
-
-def tround(n, verdict, findings, replies=(), reviewed=True, gate=""):
-    json.dump({"reviewed": reviewed, "not_reviewed_reason": "" if reviewed else "x", "findings": list(findings)}, open(RJ, "w"))
-    json.dump({"replies": list(replies), "summary": "s"}, open(WJ, "w"))
-    open(GT, "w").write(gate)
-    args = [os.path.join(GATES, "tests_round.py"), "--round", str(n), "--verdict", verdict,
-            "--features", "counter,history", "--review", RJ, "--replies", WJ, "--gate", GT]
-    rc, out, err = py(repo, *args)
-    rc2, out2, _ = py(repo, *args)  # E1, the twice rule: the round's decision does not move
-    if (rc, out) != (rc2, out2):
-        check(False, f"twice tests_round.py round {n}", f"{out} / {out2}")
-    return json.loads(out) if rc == 0 else {"error": err}
-
-
-T1 = {"id": "T1", "kind": "test", "example_id": "R1.a", "example": "then", "test": "line", "what": "too loose"}
-T2 = {"id": "T2", "kind": "example", "example_id": "R5.b", "example": "then", "test": "", "what": "no test can check it"}
-r = tround(1, "pass", [])
-check(r.get("done") is True and r.get("ask") is False, "no finding and the gates pass: done", r)
-r = tround(1, "fail", [])
-check(r.get("done") is False and r.get("ask") is False, "the gates fail: another round, nobody asked", r)
-r = tround(1, "pass", [T1], replies=[{"id": "T1", "done": "declined", "why": "it checks the then"}])
-check(r.get("done") is False and r.get("ask") is False and r.get("open_count") == 1,
-      "a finding on a test in round 1: the writer's next round, the owner not asked", r)
-r = tround(1, "pass", [T1, T2], gate="reference: [R5.b] fails on the reference: the source shows 3\n")
-asks = json.loads(r.get("asks", "[]"))
-check(r.get("ask") is True and "T2" in r.get("questions", "") and "T1" not in r.get("questions", "")
-      and asks == [{"role": "owner", "ids": ["history/R5.b"], "question": asks[0]["question"] if asks else ""}]
-      and "on the source" in r.get("questions", ""),
-      "a finding on an example goes to the owner at once, with what the gates saw on the source; its feature's log is named", r)
-r = tround(3, "pass", [T1], replies=[{"id": "T1", "done": "declined", "why": "it checks the then"}])
-check(r.get("ask") is True and "the writer declined it: it checks the then" in r.get("questions", ""),
-      "from the third round on, every open finding goes to the owner, with the writer's word on it", r)
-r = tround(1, "pass", [], reviewed=False)
-check(r.get("done") is False and r.get("open_count") == 1, "a review not done is not a clean one", r)
 
 # ------------------------------------------------------------------ the amendment in bdd-tests
 git(repo, "add", "-A")
@@ -318,7 +277,7 @@ check("outside the order" not in err and not os.path.isfile(os.path.join(repo, "
       "bdd-tests' amendment check does not refuse the tests in progress, and writes no `requirements:` line before code", (rc, err[-400:]))
 git(repo, "checkout", "-q", "--", ".")
 git(repo, "clean", "-qfd")
-# The answer's record in bdd-tests and in bdd-deliver (rc.22's amend-record.ts keys) is the shared round's
+# The answer's record in bdd-tests and in bdd-deliver (rc.22's answer recorder's keys) is the shared round's
 # since rc.23 S6 and S7: the two places kept apart in one run are checked after bdd-tests' rounds below.
 
 # ------------------------------------------------------------------ the history gate and `unseal`
@@ -696,7 +655,7 @@ for p_ in ("1", "2"):
 # the ship leaves them (`tests: round 1`, the answer's `clarification`, `tests: round 2`). The delivery
 # that follows takes none of them for its own: its first author turn gets its code writer, and an answer
 # in the delivery its writer, logged once beside bdd-tests' answer (rc.22 kept them apart by the keys of
-# amend-record.ts, `<run>:tests:round-<n>` and `<run>:round-<n>`).
+# its answer recorder, `<run>:tests:round-<n>` and `<run>:round-<n>`).
 DELIVER_IN = {"place": "deliver", "upstream": "order", "review": "code", "policy": "deliver", "whom": "ids", "bound": "6",
               "order": "docs/order.yaml", "repo": f"file:{bare}", "pull_request": "5", "base": b, "since": "", "mutate": "Sprint #6"}
 DENV = {**{k: v for k, v in r.env.items() if not k.startswith("INPUTS_")}, **{f"INPUTS_{k.upper()}": v for k, v in DELIVER_IN.items()}}
@@ -751,64 +710,6 @@ check("Round 3. Nothing changed in tests/ or in the requirements since your last
 # A loop that ends without done carries nothing forward.
 rc, out, err = run_node(d, "result", art, {**DONE, "$INPUTS.repo": f"file:{bare}", "$INPUTS.base": b, "$rounds.output.done": "false"})
 check(rc == 1 and out == "" and "without a done round" in err, "result after rounds without a done one: exit 1, no result", (rc, out, err))
-
-# The writer's contract: contract.py alone (rc.22's; since rc.23 S6 round.py's `after` holds the tests writer to it, and S9 removes it).
-CT = os.path.join(GATES, "contract.py")
-d, bare, b, art = tests_product("contract")
-RV, RP = os.path.join(art, "review.json"), os.path.join(art, "replies.json")
-
-
-def contract_after(n, findings=(), replies=(), verdict="pass", asked="false", features="counter", since=""):
-    json.dump({"reviewed": True, "not_reviewed_reason": "", "findings": list(findings)}, open(RV, "w"))
-    json.dump({"replies": list(replies), "summary": "s"}, open(RP, "w"))
-    return py(d, CT, "after", "--own", "tests", "--round", str(n), "--asked", asked, "--verdict", verdict, "--features", features,
-              "--review", RV, "--replies", RP, "--since", since or git(d, "rev-parse", "HEAD"))
-
-
-for what, act in [("a modified file", lambda: write(d, "README.md", "changed\n")),
-                  ("a staged file", lambda: (write(d, "docs/x.md", "x\n"), git(d, "add", "docs/x.md"))),
-                  ("an untracked file", lambda: write(d, "notes.txt", "n\n")),
-                  ("a deleted file", lambda: os.remove(os.path.join(d, "README.md")))]:
-    act()
-    rc, out, err = py(d, CT, "before", "--own", "tests")
-    check(rc == 1 and "dirty before the writer" in err and out == "", f"contract before: {what} outside tests/ fails, by name", (rc, err))
-    git(d, "reset", "-q", "--hard")
-    git(d, "clean", "-qfd")
-write(d, ".gitignore", "*.log\n")
-git(d, "add", ".gitignore")
-git(d, "commit", "-qm", "ignore logs")
-write(d, "server.log", "ignored\n")
-write(d, "tests/half.spec.ts", "// a resumed round's writer left this\n")
-rc, out, err = py(d, CT, "before", "--own", "tests")
-check(rc == 0 and json.loads(out)["head"] == git(d, "rev-parse", "HEAD"), "contract before: an ignored file and leftover work under tests/ pass",
-      (rc, out, err))
-check(contract_after(1)[0] == 0, "contract after: a change under tests/ passes")
-os.remove(os.path.join(d, "tests/half.spec.ts"))
-T1_ = {"id": "T1", "kind": "test", "example_id": "R1.a", "example": "then", "test": "l", "what": "w"}
-T2_ = {"id": "T2", "kind": "test", "example_id": "R1.a", "example": "then", "test": "l", "what": "w"}
-EX_ = {"id": "T3", "kind": "example", "example_id": "R1.a", "example": "then", "test": "", "what": "w"}
-DEC = lambda i, why="it checks the then": {"id": i, "done": "declined", "why": why}  # noqa: E731
-for what, kw, want in [
-        ("round 1, nothing changed, the sprint has browser-checked examples", dict(n=1), 1),
-        ("round 2, nothing changed and no replies", dict(n=2, findings=[T1_]), 1),
-        ("round 2, every open finding declined with a reason after passing gates", dict(n=2, findings=[T1_, T2_, EX_], replies=[DEC("T1"), DEC("T2")]), 0),
-        ("round 2, one finding without a reply", dict(n=2, findings=[T1_, T2_], replies=[DEC("T1")]), 1),
-        ("round 2, a reply `fixed` with no change", dict(n=2, findings=[T1_], replies=[{"id": "T1", "done": "fixed", "why": "done"}]), 1),
-        ("round 2, a decline with an empty `why`", dict(n=2, findings=[T1_], replies=[DEC("T1", " ")]), 1),
-        ("round 2, every finding declined but the last round's gates failed", dict(n=2, findings=[T1_], replies=[DEC("T1")], verdict="fail"), 1),
-        ("a round after an answer, nothing changed", dict(n=2, findings=[T1_], asked="true", verdict="fail"), 0)]:
-    rc, out, err = contract_after(**kw)
-    check(rc == want and (out == '{"ok": true}') == (want == 0), f"contract after: {what}: {'passes' if want == 0 else 'fails'}", (rc, out, err))
-write(d, "docs/requirements/counter.yaml", "feature: counter\nrules:\n  - id: R1\n    verify: review\n    how: read it\n")
-git(d, "commit", "-qam", "every promise checked by review")
-rc, out, err = contract_after(1)
-check(rc == 0, "contract after: round 1 with no browser-checked example passes", (rc, err))
-write(d, "tests/counter.spec.ts", SPEC)
-git(d, "add", "-A")
-git(d, "commit", "-qm", "the writer committed by itself")
-rc, out, err = contract_after(2, findings=[T1_], since=git(d, "rev-parse", "HEAD~1"))
-check(rc == 0, "contract after: a change under tests/ since the last round's commit passes (a resumed round, or a writer's own commit)",
-      (rc, err))
 
 # The write-set after the writer, on both paths of the first fake: a file changed, deleted or staged
 # outside tests/ stops the run at `after` (round.py, plan 2.3, as rc.22's contract did), with and without

@@ -8,7 +8,7 @@
  *   It never fails the run: a forge error is reported and the next save carries the same files.
  *   `save_answer` saves the answer's log this way at once, beside the writer's turn, so a run
  *   cancelled while the writer works keeps the answer in the ticket.
- * - `amend`, an answer's turn in a delivery or the tests (as `.shared/scripts/amend-save.ts`): the
+ * - `amend`, an answer's turn in a delivery or the tests (rc.22's amend-save.ts): the
  *   amended order and the files the answer changed (`paths`, required), keeping the manifest's
  *   `complete` and `progress`; it fails the run when it cannot be written.
  *

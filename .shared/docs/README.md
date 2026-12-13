@@ -4,8 +4,8 @@ Archon workflows that take a product from a brief to merged, tested code, one sp
 a time, with GitHub issues as the orchestration and `docs/` as the truth.
 They are technology-neutral: nothing here names a language, framework or product.
 
-The eighteen workflows, how each is started and what it ends with, are in
-[workflows.md](workflows.md). In short:
+The nineteen workflows, how each is started and what it ends with, are in
+[workflows.md](workflows.md), with the round they share. In short:
 
 - `bdd-requirements` (the label `bdd-requirements` on an issue holding the brief): once per
   product, the product split into features with the owner, published into that issue (the
@@ -19,6 +19,9 @@ The eighteen workflows, how each is started and what it ends with, are in
   (tests first in a feature sprint), has it reviewed, snapshots it and merges it.
 - A merged sprint starts `bdd-split` again. The chain stops when `bdd-split` ends `complete` or a
   sprint does not merge.
+- Every loop of a writer and its reviewer (the three interviews, the source loop, the tests, the
+  delivery) is one shared block, `bdd-round`, with one script, `.shared/gates/round.py`
+  ([workflows.md](workflows.md), "The round").
 
 The chain closes through Archon's run-ended bindings on linked items (`.pack/pack.yaml`): a
 sprint ticket's item is `part_of` the product ticket's item; `bdd-split` starts the requirements
@@ -76,15 +79,18 @@ operator: [A44]             # ids of `files` a person checks after deployment
   it changed: the ship lets that one file change and seals it again afterwards.
 - The ship refuses an order that is not this sprint's own, whose files do not match their
   hashes, or whose base moved under one of its files.
-- **An answer during a ship** (in `bdd-tests` or `bdd-deliver`) is recorded word for word,
-  applied to the order's files only, checked by script, written into the order again
-  (`revision` +1), saved into the sprint ticket and committed (`<pack>/.shared/gates/amend.py`).
-  The next review reopens the ids the answer changed and keeps every other verdict.
+- **An answer during a ship** (in `bdd-tests` or `bdd-deliver`) is a turn of its own: recorded
+  word for word, applied to the order's files only, checked by script, written into the order
+  again (`revision` +1), saved into the sprint ticket and committed (`<pack>/.shared/gates/amend.py`).
+  The next review reopens the ids the answer changed and keeps every other verdict. In the
+  delivery, the tests the answer invalidated are rewritten by a turn of their own before the next
+  code.
 
-The delivery, `bdd-deliver`, is the same for both kinds: rounds of implement → (mutate, a feature
-sprint only) → the validation of the order's `done` (with a deploy target, also the rehearsal
-on the test environment) → the pull request → the reviewer of the order's kind →
-ask, last. A red validation ends the round with no review. Fixable findings always come before a
+The delivery, `bdd-deliver`, is the same for both kinds: rounds of implement → commit → (mutate, a
+feature sprint only) → the validation of the order's `done` (with a deploy target, also the
+rehearsal on the test environment) → the pull request → the reviewer of the order's kind →
+ask, last. Each round's code is committed and pushed whatever comes after it. A red validation
+ends the round with no review. Fixable findings always come before a
 question; a question goes to a person only when nothing is left for the writer, and every
 question of the round goes at once. Who is asked follows from the ids: a decision to the
 architect, a feature's rule to the owner. At most six rounds; each answer allows one more.
@@ -245,14 +251,15 @@ Run from the repository root.
 | `python3 <pack>/.shared/gates/architecture.py` | the form of `docs/architecture/*.yaml`; every decision has `verify`; every `alint:` link names a rule of `.alint.yml`; `alint validate-config`; `code.yaml` names the lint config and command; `--form-only`: the lint config not looked for; `--interview`: none of it written or changed (git) | architecture interview (`--interview`), amendment (`--form-only`), validation |
 | `python3 <pack>/.shared/gates/feasibility.py` | each feature fits a sprint and its budget; every example can run in the one environment the gates start | feature interview |
 | `python3 <pack>/.shared/gates/order.py ids\|unsealed\|write\|take\|unseals` | the sprint order: this sprint's ids, its `unseal` entries, written by the requirements workflow, taken by the ship | requirements, ships |
-| `python3 <pack>/.shared/gates/amend.py check\|order` | an answer during a ship: only the order's files changed, the kind's gates pass, the order written again | `bdd-deliver`, `bdd-tests` |
+| `python3 <pack>/.shared/gates/round.py pick\|after\|gate\|commit\|decide` | the shared round's steps: which turn, its write-set, the place's gate table, its record, what comes next by the place's policy | `bdd-round` |
+| `python3 <pack>/.shared/gates/amend.py check\|order` | an answer during a ship: only the order's files changed, the kind's gates pass, the order written again | `bdd-round` (the tests, the delivery) |
 | `python3 <pack>/.shared/gates/frozen.py record\|check [--unsealed]\|paths\|held [--at <commit>]\|unsealed\|deploy-files` | the frozen set's hashes (requirements, architecture, `.alint.yml`, the lint configuration, the files app.yaml names, its deploy scripts and files, `docs/pack/foundation.json`, an older product's `docs/pack/deploy.json`); `held`: the sealed files a record holds, kept while they are there; `--unsealed`: the files a foundation writes before its seal (the lint configuration among them) stay out until it | ships, amendment, validation |
 | `bash <pack>/.shared/gates/validate.sh requirements` | requirements and architecture forms | |
-| `bash <pack>/.shared/gates/validate.sh tests` | the above, then the tests: static, reference, red | `bdd-tests` |
-| `bash <pack>/.shared/gates/validate.sh all [--base <ref>] [--allow <path>]...` | a feature sprint's full validation: architecture (`alint check`), app.yaml's form, the language linter, every test of every active feature within budget, the standard checks on every page the tests opened, the history, every feature the base recorded still recorded, the launch check (with `--no-placeholder`: the home page no longer the foundation's placeholder), the frozen set (the paths after `--allow`, the order's `unseal` files, may differ) | `bdd-deliver`, merge |
-| `bash <pack>/.shared/gates/validate.sh foundation [--base <ref>] [--allow <path>]...` | a foundation: architecture, app.yaml version 2 complete, `alint check`, the linter, the tests' form with at least one test (`tests.py static --foundation`: the placeholder page's), that test against the started app (`tests.py final`), the foundation's history (architecture first, no feature), the launch check, the frozen set (`--unsealed`) | `bdd-deliver`, `bdd-validate` |
-| `python3 <pack>/.shared/gates/deliver_check.py` | the validation `bdd-deliver` runs: `validate.sh` in the order's `done` mode, and with a deploy target the rehearsal: the product's own deploy scripts run on the round's files (`promote` too in a foundation), the deployment checked | `bdd-deliver` |
-| `python3 <pack>/.shared/gates/tests_round.py` | what a round of `bdd-tests` does next | `bdd-tests` |
+| `bash <pack>/.shared/gates/validate.sh tests [--base <ref>] [--only tests/<file>...]` | the above, then the tests: static, the product's lint command, reference, red; the output ends with one line per gate (`== gates`); `--only`: the reference and red checks judge the named files' tests (the writer's narrow check; the round runs it whole) | `bdd-round` (the tests) |
+| `bash <pack>/.shared/gates/validate.sh all [--base <ref>] [--allow <path>]...` | a feature sprint's full validation: architecture (`alint check`), app.yaml's form, the language linter, every test of every active feature within budget, the standard checks on every page the tests opened, the history, every feature the base recorded still recorded, the launch check (with `--no-placeholder`: the home page no longer the foundation's placeholder), the frozen set (the paths after `--allow`, the order's `unseal` files, may differ) | `deliver_check.py`, merge |
+| `bash <pack>/.shared/gates/validate.sh foundation [--base <ref>] [--allow <path>]...` | a foundation: architecture, app.yaml version 2 complete, `alint check`, the linter, the tests' form with at least one test (`tests.py static --foundation`: the placeholder page's), that test against the started app (`tests.py final`), the foundation's history (architecture first, no feature), the launch check, the frozen set (`--unsealed`) | `deliver_check.py`, `bdd-validate` |
+| `python3 <pack>/.shared/gates/deliver_check.py` | the delivery's validation: `validate.sh` in the order's `done` mode, and with a deploy target the rehearsal: the product's own deploy scripts run on the round's files (`promote` too in a foundation), the deployment checked; its stage, class and command in the result | `bdd-round` (the delivery) |
+| `python3 <pack>/.shared/gates/plan_shape.py [--strict] .` | the feature list's shape; a delivered feature keeps its id and scope | `bdd-round` (the product interview), `bdd-interview-product`, `bdd-split` |
 | `python3 <pack>/.shared/gates/skeleton.py open\|close\|--session <dir> <a\|b> <command>` | the foundation reviewer's two copies of the app at the reviewed head, under names the pack allocates, removed by their label afterwards | `bdd-review-foundation` |
 | `python3 <pack>/.shared/gates/launch.py form\|local [--no-placeholder]\|remote <sha> --url <url>\|deploy-words [--if-unsealed <path>...]\|deploy-offline [--if-unsealed <path>...]\|janitor` | app.yaml version 2's form; the app built, started (two copies), probed (with `--no-placeholder`, a feature sprint's: the home page does not say "Coming soon"), reset and stopped with real Docker; the deployment at an address answering the commit; the word gate of the deploy scripts (nothing in them or what they source deletes); each deploy script run with no network exits 2; Docker projects of gone checks removed by their label | architecture interview, validation |
 | `python3 <pack>/.shared/gates/launch.py base [--base <ref>] [--record <file>]` | a feature sprint's pinned base holds `docs/pack/foundation.json` and passes `launch.py local` in a checkout of that commit apart from the sprint's | `bdd-sprint-ship` (base check) |

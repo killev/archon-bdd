@@ -24,8 +24,8 @@ code.
 | `bdd-sprint-ship` | `bdd-sprint-requirements` ending `ready` | the features: the order committed and frozen, the base checked, the UI tests written first, the delivery (written, mutated, validated, rehearsed on the test environment, reviewed by the feature reviewer), the snapshot, the merge | `merged` |
 | `bdd-validate` | a person | runs the gates on a project's checkout | |
 
-The other eleven workflows are parts of these; [workflows.md](.shared/docs/workflows.md) lists all
-eighteen and who calls each. The package's own specification is
+The other twelve workflows are parts of these; [workflows.md](.shared/docs/workflows.md) lists all
+nineteen and who calls each, and the round six of their loops share (`bdd-round`). The package's own specification is
 [.shared/docs/README.md](.shared/docs/README.md); the formats of the requirements, the
 architecture and the tests are beside it, and [engineering.md](.shared/docs/engineering.md)
 holds the conventions a writer follows. What a sprint asks is its task text

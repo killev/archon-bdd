@@ -633,7 +633,7 @@ def examples_of(feats):
 
 
 def rule_owners():
-    """The feature of each rule: the requirements file that holds it (tests_round.py's)."""
+    """The feature of each rule: the requirements file that holds it (rc.22's tests round script)."""
     import glob
     out = {}
     for path in sorted(glob.glob("docs/requirements/*.yaml")):
@@ -665,7 +665,7 @@ def named_features(asks):
 
 
 def logs_for(asks):
-    """The logs an answer goes into (amend-record.ts's): the architect's for a question of the
+    """The logs an answer goes into (rc.22's answer recorder): the architect's for a question of the
     architect, else the owner's log of each feature its ids name, or of every feature of the order."""
     logs = set()
     foundation = PLACE == "deliver" and order_doc()["kind"] == "foundation"
@@ -697,7 +697,7 @@ def amend_set(asks):
 
 def record_order_answer(key, questions, answer, asks):
     """The answer, word for word, into each log it is about, once by its key, the ids asked about in
-    its marker (plan 5.1); the run's copy first, then the log (rc.22's amend-record). Returns the logs."""
+    its marker (plan 5.1); the run's copy first, then the log (rc.22's answer recorder). Returns the logs."""
     ids = sorted({str(i) for a in asks or [] if isinstance(a, dict) for i in a.get("ids") or []})
     out = []
     for log in logs_for(asks):
@@ -889,7 +889,7 @@ def pick_order(pl, st, c, prev, ask, answer):
     """pick in a place upstream of an order (the tests, the delivery): an answer is an amend turn,
     logged at once into the logs it is about; an amendment whose check failed once is the same turn
     again; in the delivery, the tests an answer invalidated are a tests turn; every other turn is an
-    author turn. The checkout is held to HEAD before the first turn (rc.22's `contract.py before`),
+    author turn. The checkout is held to HEAD before the first turn (rc.22's writer contract, `before`),
     and to what the pack recorded after."""
     restored = mutant_back()
     base = load(st / "base.json", None)
@@ -1251,7 +1251,7 @@ def after_code(pl, st, turn):
 
 def tests_writer_did(turn, reply):
     """The tests writer's turn holds (plan S6): its `unchecked` names browser-checked examples of the
-    sprint's features (A4), and it did its work, one of rc.22's four cases (contract.py after): a
+    sprint's features (A4), and it did its work, one of rc.22's four cases (its writer contract, `after`): a
     change under tests/ (against HEAD, or since the last author turn's commit, so a writer that
     committed by itself still changed the tests); a turn after an answer; from turn 2, the last
     gates passed and every finding of kind `test` of the last review is declined with a reason; in
@@ -1736,7 +1736,7 @@ def policy_product(pl, c, turn, verdict, reply, review):
 
 
 def on_reference(gate_text):
-    """What the gates saw on the reference, by example (tests_round.py's)."""
+    """What the gates saw on the reference, by example (rc.22's tests round script)."""
     seen = {}
     for line in gate_text.splitlines():
         m = re.match(r"reference: \[([^\]]*)\]", line)
@@ -1756,7 +1756,7 @@ def bound_stop(c, n, why):
 
 
 def policy_tests(pl, c, turn, verdict, reply, review):
-    """rc.22's tests round (tests_round.py): a finding of kind `example` goes to the owner at once,
+    """rc.22's tests round (its round script): a finding of kind `example` goes to the owner at once,
     from the third author turn on every open finding does; done when the gates pass and nothing is
     open, a review not done counting as open. With A4 (plan S6): an example the writer lists in
     `unchecked` is asked at once (text 6), unless an answer of the owner was already asked about it
