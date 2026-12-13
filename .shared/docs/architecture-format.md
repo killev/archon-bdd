@@ -136,7 +136,6 @@ app:
   helpers: [ops/lib.py, web/Dockerfile]   # optional: other files the commands rely on (frozen with them)
   probes:                        # what the launch check asks; each answer must hold `contains`
     - { path: /, status: 200, contains: "<a marker every page of the app holds>" }
-    - { path: /admin, status: 200, contains: "<a marker of the admin>" }
     - { path: /__bdd/ready, status: 200, contains: '"database":"ok"', needs: [db] }
 deploy:                               # absent: the product is not deployed
   address: { scheme: https, host: .example.test }   # what every address the commands print must have
@@ -181,7 +180,7 @@ reference:                       # optional, as in version 1
 - **Reset.** `fingerprint`, `dirty`, the fingerprint differs, `reset`, the fingerprint is as
   before; `dirty` on one copy leaves another copy's fingerprint as it was.
 - **`deploy`.** How the product reaches its test environment, as three commands the foundation
-  writes and seals with the lifecycle scripts, each a script under `ops/`:
+  writes and seals with the lifecycle scripts, each a script inside the repository:
 
   | Command | Given (besides the credential's variables and `$BDD_STATE_DIR`) | Must do | Last line of stdout |
   |---|---|---|---|
@@ -206,8 +205,7 @@ reference:                       # optional, as in version 1
     a second run for the same commit changes nothing.
   - It reads the credential only from the named variables, and never prints it, writes it to a file
     or passes it as an argument.
-  - It brings its own tools at exact versions (standard C5); nothing is installed on the machine
-    for it.
+  - It uses the tools the decisions name and installs nothing on the machine.
 
   `credentials` names the variables the commands read their credential from, and may be empty:
   the pack sets exactly those, for the command alone, from a file no agent reads, and needs no
@@ -237,9 +235,7 @@ reference:                       # optional, as in version 1
   `{path, unseal: <decision id>}`: the ship lets that one file change, and nobody is asked.
 - A foundation's `app.yaml` gives every part above but `helpers`, `deploy` and `reference`
   (`python3 <pack>/.shared/gates/launch.py form`); each lifecycle command runs a script in the
-  repository (`[bash, ops/<name>.sh]`), and every service but the web one is named in some
-  probe's `needs` (standards D5). The launch check also wants `restart: unless-stopped` on
-  every service (D2). With a `deploy` block a foundation's `app.yaml` also gives `address`.
+  repository. With a `deploy` block a foundation's `app.yaml` also gives `address`.
 
 **Version 1** (no `version`), read as before for older products:
 

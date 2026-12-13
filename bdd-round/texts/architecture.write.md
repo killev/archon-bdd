@@ -115,7 +115,7 @@ In this pass:
    reset and stop the work, and the source it copies when there is one. For a foundation (an app.yaml not written yet) write version 2 as
    the format gives it: every service in Docker (`services`, the Compose file, the
    web service and its port in the container), every command a list of words
-   naming a script under `ops/` (build, start, stop, reset, dirty, fingerprint: the
+   naming a script in the repository (build, start, stop, reset, dirty, fingerprint: the
    foundation's delivery writes them), `ready`, `revision`, probes (each with the
    text the answer must hold, and `needs` for the service it proves), and `deploy`
    when the brief or the architect says where the product is deployed (the three

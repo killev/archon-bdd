@@ -201,9 +201,23 @@ expect_fail("a start that fails after its first container", "A: start, detached"
 d = mk("badbuild")
 write(f"{d}/ops/build.sh", "#!/usr/bin/env bash\necho broken >&2\nexit 2\n")
 expect_fail("a failed build", "A: build", "failed (exit 2)")
+# rc.24 S2: no restart policy is asked of a service, and a foundation's probes need not name
+# every service; a probe that names `needs` is still proved by stopping the service.
 d = mk("norestart")
-jset(d, 'del c["services"]["db"]["restart"]')
-expect_fail("a service that does not restart unless stopped (D2)", "A: every service runs", "service db does not restart unless stopped")
+jset(d, 'del c["services"]["db"]["restart"]; del c["services"]["web"]["restart"]')
+r = launch(d)
+if r.rc == 0 and "ok   A: every service runs" in r.out and left() == "empty" and records() == 0:
+    ok("services with no restart policy pass the launch check (restart: unless-stopped is not the pack's)")
+else:
+    fail(f"norestart: exit {r.rc}, left {left()}, records {records()}: {r.out}")
+d = mk("noneeds")
+write(f"{d}/docs/architecture/app.yaml", APP.replace(", needs: [db]", ""))
+r = launch(d)
+if (r.rc == 0 and "ok   form: app.yaml version 2, complete" in r.out and "needs db" not in r.out
+        and left() == "empty" and records() == 0):
+    ok("a foundation whose db is named in no probe's needs passes the form and the launch check")
+else:
+    fail(f"noneeds: exit {r.rc}, left {left()}, records {records()}: {r.out}")
 d = mk("othercompose")
 shutil.copyfile(f"{d}/compose.yaml", f"{d}/other.yaml")
 write(f"{d}/ops/start.sh", '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f other.yaml -f "$BDD_COMPOSE_OVERRIDE" up -d\n')

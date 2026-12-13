@@ -18,8 +18,8 @@ commit it should.
       - copy A: its project name allocated and recorded before anything starts; `build` (given
         $BDD_REVISION, the checkout's HEAD unless --revision); `start` (detached: it exits 0);
         `ready` answers; every service runs (healthy where it declares a health check) in
-        exactly that project, from app.compose, restarting unless stopped, and only the web port
-        is published, on 127.0.0.1, at a port Docker chose; `revision` answers that commit;
+        exactly that project, from app.compose, and only the web port is published, on
+        127.0.0.1, at a port Docker chose; `revision` answers that commit;
         every probe passes; with --no-placeholder (a feature sprint's full validation), the
         home address (/) answers without the words "Coming soon" (letter case ignored): the
         foundation's placeholder page is replaced by the first feature sprint; a probe that
@@ -172,9 +172,8 @@ class Local:
         step(f"{label}: start, detached", lambda: s.start(CMD_S))
         deadline = time.monotonic() + self.ready_s
         step(f"{label}: ready", lambda: s.wait_ready(deadline) or f"{s.url}{projects.ready_spec(self.entry)[0]}")
-        step(f"{label}: every service runs in its project, from app.compose, restarting unless stopped; "
-             "only the web port, on 127.0.0.1",
-             lambda: must_none(s.service_problems(deadline, standards=True)))
+        step(f"{label}: every service runs in its project, from app.compose; only the web port, on 127.0.0.1",
+             lambda: must_none(s.service_problems(deadline)))
 
     def probes(self, s, label):
         for p in self.entry.get("probes") or []:
@@ -213,7 +212,7 @@ class Local:
                     why = poll(lambda: projects.probe_problem(s.url, p), self.ready_s)
                     if why:
                         raise Failed(f"after {svc} started again: {why}")
-                    must_none(s.service_problems(time.monotonic() + self.ready_s, standards=True))
+                    must_none(s.service_problems(time.monotonic() + self.ready_s))
                 step(f"A: probe {p['path']} needs {svc}: fails while it is stopped, passes once started", proof)
 
     def reset_proof(self, s):

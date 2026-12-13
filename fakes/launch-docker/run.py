@@ -86,7 +86,6 @@ COMPOSE = """services:
     environment:
       DB_URL: http://db:8080/value
     depends_on: [db]
-    restart: unless-stopped
   db:
     image: python:3.9-slim
     pull_policy: never
@@ -97,7 +96,6 @@ COMPOSE = """services:
       interval: 1s
       timeout: 3s
       retries: 60
-    restart: unless-stopped
 volumes:
   data: {}
 """

@@ -82,9 +82,7 @@ names a hosting target, on the deployment. Written into `app.yaml` (the format:
   local stand-in) is a service of one Compose file, named in `app.services`; nothing the app
   needs is installed on this computer.
 - **D2 Detached start.** `start` brings every service up detached and exits 0; `stop` is the
-  only teardown and removes the project's containers, networks and volumes; every service has
-  `restart: unless-stopped`, and Docker starts at login, so a copy outlives a restart of the
-  computer.
+  only teardown and removes the project's containers, networks and volumes.
 - **D3 Ports.** Only the web service publishes a port, on `127.0.0.1`, chosen by Docker
   (`127.0.0.1::<port>`); every Compose name comes from `$NAME` (`-p "$NAME"`), so two copies run
   side by side.
@@ -92,11 +90,10 @@ names a hosting target, on the deployment. Written into `app.yaml` (the format:
   body says so for each, e.g. `"database":"ok"`); `revision` answers the 40-character commit
   the app was built from (`$BDD_REVISION`, given to the build only: a build argument baked into
   the image; on the deployment, what `deploy` was given), as plain text.
-- **D5 Probes.** At least the home page and, where the framework has one, its admin, each by
-  a marker the page holds; and, for every service but the web one, a probe that needs it
-  (`needs: [<service>]`). The home page's marker is one the page still holds after a feature
-  replaces what it shows (something the app puts on every page it serves), never the words of
-  the foundation's placeholder.
+- **D5 Probes.** Each probe names a marker its page holds. A probe that names `needs` fails
+  while that service is stopped. The home page's marker is one the page still holds after a
+  feature replaces what it shows (something the app puts on every page it serves), never the
+  words of the foundation's placeholder.
 - **D6 Reset.** `fingerprint` prints one line that changes whenever the seeded data does;
   `dirty` changes it; `reset` puts it back exactly, through the app's own write path or the
   database's own tools.

@@ -34,8 +34,9 @@ How the work stands:
 Fixed by the pack, the same for every product:
 
 - the foundation's interface keeps answering as the architecture format says: `ready`, `revision`,
-  the seed endpoint with its key, the lifecycle scripts. With this sprint's data in place, the seed
-  still loads a known state and `reset` still puts it back;
+  the lifecycle scripts and, when `app.yaml` names `deploy.seed`, the seed endpoint with its key.
+  With this sprint's data in place, the seed still loads a known state and `reset` still puts it
+  back;
 - the foundation's placeholder does not outlive a feature sprint. When the page at the home
   address (`/`) is still the placeholder that says "Coming soon", this sprint replaces it:
   with the feature's page when one of the sprint's features is built at that address, else

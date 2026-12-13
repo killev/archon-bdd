@@ -237,8 +237,8 @@ found("nested-dotdot", V2.replace("  cwd: .", "  cwd: app").replace("start: [bas
 found("numeric-helper", V2.replace("helpers: [Dockerfile]", "helpers: [42]"), "app.helpers entry 42 must be a path")
 out = form("d5", V2.replace(", needs: [db]", ""))
 r2 = launch_form(f"{FAKE_ROOT}/forms/d5")
-if out == "FORM-OK" and r2.rc == 1 and "no probe `needs: [db]`" in r2.out:
-    ok("a foundation's probes prove every service (D5); a coding sprint's form does not ask it")
+if out == "FORM-OK" and r2.rc == 0 and "needs" not in r2.out:
+    ok("a foundation's probes need not name every service (rc.24 S2): which services are proved is the architect's")
 else:
     fail(f"d5: {out} | {r2.out}")
 d = f"{FAKE_ROOT}/forms/exe"

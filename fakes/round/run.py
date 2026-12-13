@@ -289,8 +289,11 @@ CUR = None
 iv, its = run_case("proof")
 rc22 = {k: read(f"{HERE}/rc22/architecture.{k}.txt") for k in ("write", "review", "ask")}
 # rc.24's changes of the writer's text, each in place of exactly one passage of rc.22's: S1's part
-# of text 34 (where the product is deployed, its declared address, no credential).
-RC24_WRITE = [("""   when the brief names a hosting target (the three commands, each a script under
+# of text 34 (where the product is deployed, its declared address, no credential); S2's (a
+# lifecycle command names a script in the repository, not one under ops/).
+RC24_WRITE = [("""   naming a script under `ops/` (build, start, stop, reset, dirty, fingerprint: the""",
+               """   naming a script in the repository (build, start, stop, reset, dirty, fingerprint: the"""),
+              ("""   when the brief names a hosting target (the three commands, each a script under
    `ops/` the foundation's delivery writes, the credential's variable names, the
    seed endpoint, the probes; never an id, an address or a value). Keep an existing""",
                """   when the brief or the architect says where the product is deployed (the three

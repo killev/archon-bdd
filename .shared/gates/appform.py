@@ -291,11 +291,6 @@ def problems_v2(doc, root=".", complete=False, foundation=False):
             out.append(f"a foundation's app.yaml gives every part the launch check runs; missing: {', '.join(need)}")
         if not probes:
             out.append("a foundation's app.yaml gives at least one probe (app.probes)")
-        web_svc = (app.get("web") or {}).get("service") if isinstance(app.get("web"), dict) else None
-        needed = {n for p in probes if isinstance(p, dict) and isinstance(p.get("needs"), list) for n in p["needs"]}
-        for svc in services:
-            if svc != web_svc and svc not in needed:
-                out.append(f"a foundation's probes prove every service: no probe `needs: [{svc}]` (standards D5)")
     if "deploy" in doc:
         deploy_problems(doc["deploy"], out, root, foundation=foundation)
     return out

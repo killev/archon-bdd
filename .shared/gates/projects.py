@@ -711,11 +711,10 @@ class Stack:
         raise StackError(f"{path} did not answer 2xx within the start limit"
                          + ("" if self.port else " (no web port was published)"))
 
-    def service_problems(self, deadline, standards=False):
+    def service_problems(self, deadline):
         """Every declared service runs (healthy, where it declares a health check) in exactly this
         project, from the declared Compose file, and nothing else does; only the web port is
-        published, on 127.0.0.1, at a port Docker chose. With `standards` (the launch check), every
-        container also restarts unless stopped (D2)."""
+        published, on 127.0.0.1, at a port Docker chose."""
         services = list(self.entry.get("services") or [])
         web = self.entry["web"]
         while True:
@@ -752,8 +751,6 @@ class Stack:
                 if svc in services and self.docker.labels(c).get(OVERRIDE_LABEL) != self.project:
                     problems.append(f"service {svc} was not started with the gates' override "
                                     '(-f "$COMPOSE_FILE" -f "$BDD_COMPOSE_OVERRIDE" in every docker compose call)')
-                if standards and ((c.get("HostConfig") or {}).get("RestartPolicy") or {}).get("Name") != "unless-stopped":
-                    problems.append(f"service {svc} does not restart unless stopped (restart: unless-stopped)")
                 ports = (c.get("NetworkSettings") or {}).get("Ports") or {}
                 for cp, binds in ports.items():
                     for b in binds or []:

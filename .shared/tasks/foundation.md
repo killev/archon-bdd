@@ -22,9 +22,9 @@ What the order's lists mean here:
 Build exactly what `docs/architecture/app.yaml` names, and the lint configuration
 `docs/architecture/code.yaml` names:
 
-- every service of `app.services`, each in Docker, in the Compose file `app.compose`; each with
-  `restart: unless-stopped`; only the web service publishes its port, on 127.0.0.1, chosen by
-  Docker (`127.0.0.1::<port>`); every name comes from `$NAME`;
+- every service of `app.services`, each in Docker, in the Compose file `app.compose`; only the
+  web service publishes its port, on 127.0.0.1, chosen by Docker (`127.0.0.1::<port>`); every
+  name comes from `$NAME`;
 - the framework the architecture chose, as its standard install in an empty configuration, with
   one page of the product's own: a placeholder at the home address (`/`) that shows the words
   "Coming soon". The framework's own starter page is not kept. The pages answer the probes'
@@ -34,7 +34,7 @@ Build exactly what `docs/architecture/app.yaml` names, and the lint configuratio
   The first feature sprint replaces the placeholder and its test;
 - the paths `ready` and `revision`, answering as `app.yaml` says;
 - the lifecycle scripts `build`, `start` (detached, exits 0), `stop` (the only teardown), `reset`,
-  `dirty`, `fingerprint`, each a bash script in the repository; every `docker compose` call in them
+  `dirty`, `fingerprint`, each a script in the repository; every `docker compose` call in them
   names `-p "$NAME" -f "$COMPOSE_FILE" -f "$BDD_COMPOSE_OVERRIDE"`;
 - the linter's and the formatter's configuration: every file `lint.config` of
   `docs/architecture/code.yaml` names, ignore files among them. They hold what the decisions
@@ -57,10 +57,10 @@ Build exactly what `docs/architecture/app.yaml` names, and the lint configuratio
 
 Fixed by the pack, the same for every product (the format file says it in full):
 
-- the seed endpoint answers a POST carrying `Authorization: Bearer $BDD_SEED_KEY` with JSON
-  `{"loaded": <how many items>}`, more than zero; `BDD_SEED_KEY` is a value the pack gives
-  `provision`, which stores it as the deployment's variable of that name;
 - `revision` answers `$BDD_REVISION`, which the pack gives `build` here and `deploy` there;
+- when `app.yaml` names `deploy.seed`: that endpoint answers a POST carrying `Authorization:
+  Bearer $BDD_SEED_KEY` with JSON `{"loaded": <how many items>}`, more than zero. The pack gives
+  `BDD_SEED_KEY` to `provision`, which makes it the deployment's value of that name;
 - the deploy scripts read a credential only from the variables `deploy.credentials` names, and
   never print it, write it to a file or pass it as an argument;
 - every address they print has the scheme and the host `deploy.address` declares;
