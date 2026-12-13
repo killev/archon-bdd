@@ -947,6 +947,32 @@ rc, doc = rehearse("f", mode="foundation")
 chk(rc == 0 and doc.get("verdict") == "pass" and aliased("shop") == deployments_of(CAND)[0]
       and serves(f"http://127.0.0.1:{PORT}/a/shop", CAND),
       "a foundation's rehearsal also promotes: the permanent address answers the candidate and passes the probes", doc)
+# rc.24 S1: a recorded deployment of the same commit is reused only while its address has the
+# declared form (the seed key is posted to it). Its record is moved to a host the product does not
+# declare (localhost: the same server, so it still answers the candidate): deploy runs again, and
+# the seed goes only to the new deployment's address.
+SF = f"{PRODUCTS}/acme__shop/state.json"
+st_ = jload(SF)
+moved = [k for k, v in (st_.get("deployments") or {}).items() if v.get("sha") == CAND]
+old = [v["url"].rsplit("/", 1)[-1] for k, v in st_["deployments"].items() if k in moved]
+for k in moved:
+    st_["deployments"][k]["url"] = st_["deployments"][k]["url"].replace("127.0.0.1", "localhost")
+write(SF, json.dumps(st_))
+for did in old:
+    meta_ = jload(f"{HS}/deployments/{did}/meta.json")
+    meta_["seeded"] = 0
+    write(f"{HS}/deployments/{did}/meta.json", json.dumps(meta_))
+before_ = deployments_of(CAND)
+rc, doc = rehearse("moved")
+after_ = deployments_of(CAND)
+new_ = [d_ for d_ in after_ if d_ not in before_]
+urls_ = [v["url"] for k, v in (jload(SF).get("deployments") or {}).items() if k in moved]
+chk(rc == 0 and doc.get("verdict") == "pass" and moved and len(new_) == 1
+    and all(u.startswith("http://127.0.0.1:") and u.endswith("/" + new_[0]) for u in urls_)
+    and all(jload(f"{HS}/deployments/{d_}/meta.json").get("seeded", 0) == 0 for d_ in old)
+    and jload(f"{HS}/deployments/{new_[0]}/meta.json").get("seeded", 0) > 0,
+    "a recorded deployment whose address is outside the declared form is not reused: deploy runs again, the seed "
+    "goes only to the new address", {"moved": moved, "old": old, "new": new_, "urls": urls_, "doc": doc})
 fault(S, {"provision": {"exit": 1}})
 rc, doc = rehearse("sealed", unsealed=["ops/reset.sh"])
 chk(rc == 1 and doc.get("verdict") == "stop" and doc.get("class") == "script"

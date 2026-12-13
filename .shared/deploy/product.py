@@ -10,7 +10,8 @@ probes. This file names no provider and calls none.
 
 The credential is read as data from ~/.bdd-pack/deploy.env (lines NAME=value; $BDD_DEPLOY_ENV
 names another file, for the fakes), and only when `deploy.credentials` names a variable: with
-`credentials: []` no file is read. Only the variables it names are set, and only in the
+`credentials: []` the command reads no file and needs none; what the snapshot records is still
+scrubbed with the file's values when one is on the machine (`snapshot.redacted`). Only the variables it names are set, and only in the
 environment of the one command's process (run.Command): never in the pack's own environment, an
 argument list or a file. Everything a command printed is redacted (every value of the credential
 file, when it was read, and the seed key) before it is recorded, given to a writer or posted.

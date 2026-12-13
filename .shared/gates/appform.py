@@ -160,8 +160,9 @@ def address_taken(url, declared, loopback_http=False):
 def address_form(declared, loopback_http=False):
     """What an address must look like, for a failing line."""
     if declared is None:
-        return ("no `deploy.address`: https://<any host>" + (", or http on 127.0.0.1 or localhost" if loopback_http else "")
-                + ", no credential, query or fragment")
+        return ("app.yaml declares no `deploy.address`, so an address is https://<any host>"
+                + (", or http on 127.0.0.1 or localhost" if loopback_http else "")
+                + ", with no credential, query or fragment")
     if address_problem(declared):
         return f"`deploy.address` without its form; {ADDRESS_FORM}"
     scheme, host = _declared(declared)

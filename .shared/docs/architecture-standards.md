@@ -101,9 +101,8 @@ names a hosting target, on the deployment. Written into `app.yaml` (the format:
   `dirty` changes it; `reset` puts it back exactly, through the app's own write path or the
   database's own tools.
 - **D7 Deploy target.** The product deploys itself: `provision`, `deploy` and `promote` are its
-  own scripts, run by the pack. The build runs on the provider, never on this computer. A
-  decision names where it is hosted and each resource with its plan; the scripts create exactly
-  those. Secrets live with the provider: `provision` sets them, and none is in the repository.
+  own scripts, run by the pack. A decision names where it is hosted and each resource with its
+  plan; the scripts create exactly those. Secrets live with the provider: `provision` sets them, and none is in the repository.
   `credentials` holds the names the provider's own tool reads. The deployment loads its test
   content itself at `deploy.seed.endpoint`, which the pack calls after it has checked the
   revision.

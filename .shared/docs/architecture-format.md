@@ -210,7 +210,7 @@ reference:                       # optional, as in version 1
     for it.
 
   `credentials` names the variables the commands read their credential from, and may be empty:
-  the pack sets exactly those, for the command alone, from a file no agent reads, and reads no
+  the pack sets exactly those, for the command alone, from a file no agent reads, and needs no
   file when none is named. `address` is the scheme and the host every address the commands print
   must have. `files` is what the deployment needs beyond the app. `seed` is optional: when it is
   there, the endpoint answers a POST carrying `Authorization: Bearer $BDD_SEED_KEY` with JSON
@@ -239,7 +239,7 @@ reference:                       # optional, as in version 1
   (`python3 <pack>/.shared/gates/launch.py form`); each lifecycle command runs a script in the
   repository (`[bash, ops/<name>.sh]`), and every service but the web one is named in some
   probe's `needs` (standards D5). The launch check also wants `restart: unless-stopped` on
-  every service (D2). With a `deploy` block it gives `address`.
+  every service (D2). With a `deploy` block a foundation's `app.yaml` also gives `address`.
 
 **Version 1** (no `version`), read as before for older products:
 

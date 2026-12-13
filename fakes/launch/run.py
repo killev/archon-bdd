@@ -479,8 +479,8 @@ hp.terminate()
 hp.wait()
 if (r.rc == 0 and "launch remote: pass" in r.out and r2.rc == 1 and "FAIL revision" in r2.out
         and r3.rc == 1 and "FAIL probe /" in r3.out and r4.rc == 1
-        and "is no address the product declares (no `deploy.address`: https://<any host>, or http on 127.0.0.1 or "
-            "localhost, no credential, query or fragment)" in r4.out
+        and "is no address the product declares (app.yaml declares no `deploy.address`, so an address is "
+            "https://<any host>, or http on 127.0.0.1 or localhost, with no credential, query or fragment)" in r4.out
         and r5.rc == 2 and "--url" in r5.out and r6.rc == 0):
     ok("launch remote: the right commit and probes pass; another commit, a failed probe and an address with credentials "
        "fail; no address given is refused (no docs/pack/deploy.json is read); with no deploy.address, http on loopback "
