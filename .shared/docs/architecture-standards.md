@@ -34,9 +34,9 @@ The words of each question and its default are in `architecture-base.yaml`, besi
 - **T1 State.** Every test sets up, before it acts, the state its example's `given` says, and
   relies on nothing else: no other test, no order, no earlier run. The tests run in any
   order and side by side; one that needs data all tests share in one exact state runs with
-  no other beside it. The decision names how a test puts the local work's data into a given
-  state: a way that reaches everything a test can change (data that is only ever added to
-  as well), is fast, restarts no service, and is not there on the deployment. When that way
+  no other beside it. A decision of the architecture (the tests lens asks it) names how a test
+  puts the local work's data into a given state: a way that reaches everything a test can
+  change (data that is only ever added to as well), is fast, restarts no service, and is not there on the deployment. When that way
   writes a store directly, `tests.yaml`'s `state` lists every table the setup writes and every
   column it writes there, by the exact names the code will use; the tests are written before
   the code and guess no name. It works on the foundation the sprint starts from: the tests are

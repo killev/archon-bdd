@@ -93,8 +93,8 @@ decided it has no linter writes `lint: none`; the validation then runs none. A m
 environment: "The app starts once from docs/architecture/app.yaml with the seeded data and no
   secret; every example runs against that one instance."
 budget: { suite_seconds: 110, test_seconds: 30 }   # the default per feature (the contract, T5)
-standard_checks: { sizes: <the sizes the decision on T9 names> }   # the screen sizes the standard checks read each page at; none: they do not run
-standard_skip: []                   # pages the standard checks do not read (standards T9)
+standard_checks: { sizes: [[<width>, <height>], …] }   # the sizes the decision on T9 names; none: the standard checks do not run
+standard_skip: []                   # pages the standard checks do not read (base question T9)
 costs:                              # estimated seconds per example, by kind (the contract, T6)
   default: 1.5
   interaction: 3

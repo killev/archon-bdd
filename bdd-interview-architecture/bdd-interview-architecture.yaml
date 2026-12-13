@@ -191,7 +191,7 @@ nodes:
       - what the platform or framework the work is built on decides by default (take its
         default);
       - how a feature or one of the brief's numbers is checked, measured or accepted (the
-        features' requirements and the pack's standards hold that);
+        features' requirements and the pack's contract holds that);
       - how the product is run outside its code: backups, monitoring, domains, hosted CI,
         who does what by hand;
       - a convention with one standard answer, or what
@@ -232,7 +232,7 @@ nodes:
       - what the platform or framework the work is built on decides by default (take its
         default);
       - how a feature or one of the brief's numbers is checked, measured or accepted (the
-        features' requirements and the pack's standards hold that);
+        features' requirements and the pack's contract holds that);
       - how the product is run outside its code: backups, monitoring, domains, hosted CI,
         who does what by hand;
       - a convention with one standard answer, or what
@@ -273,7 +273,7 @@ nodes:
       - what the platform or framework the work is built on decides by default (take its
         default);
       - how a feature or one of the brief's numbers is checked, measured or accepted (the
-        features' requirements and the pack's standards hold that);
+        features' requirements and the pack's contract holds that);
       - how the product is run outside its code: backups, monitoring, domains, hosted CI,
         who does what by hand;
       - a convention with one standard answer, or what
@@ -315,7 +315,7 @@ nodes:
       - what the platform or framework the work is built on decides by default (take its
         default);
       - how a feature or one of the brief's numbers is checked, measured or accepted (the
-        features' requirements and the pack's standards hold that);
+        features' requirements and the pack's contract holds that);
       - how the product is run outside its code: backups, monitoring, domains, hosted CI,
         who does what by hand;
       - a convention with one standard answer, or what
@@ -357,7 +357,7 @@ nodes:
       - what the platform or framework the work is built on decides by default (take its
         default);
       - how a feature or one of the brief's numbers is checked, measured or accepted (the
-        features' requirements and the pack's standards hold that);
+        features' requirements and the pack's contract holds that);
       - how the product is run outside its code: backups, monitoring, domains, hosted CI,
         who does what by hand;
       - a convention with one standard answer, or what
@@ -399,7 +399,7 @@ nodes:
       - what the platform or framework the work is built on decides by default (take its
         default);
       - how a feature or one of the brief's numbers is checked, measured or accepted (the
-        features' requirements and the pack's standards hold that);
+        features' requirements and the pack's contract holds that);
       - how the product is run outside its code: backups, monitoring, domains, hosted CI,
         who does what by hand;
       - a convention with one standard answer, or what

@@ -62,7 +62,7 @@ In this pass:
    brief that changes how what this sprint decides is built (an extra question
    X<n>, quoting the brief; it has no default): never about how one of the
    brief's numbers is measured or accepted, or how the product is operated.
-   Never ask what the brief, the architect, the pack's standards or a decision
+   Never ask what the brief, the architect, the pack's contract or a decision
    already there answers. Never decide what a user sees or does: the features'
    requirements hold that.
 3. Write one decision per question: its answer in plain words, as short as the
@@ -92,7 +92,8 @@ In this pass:
    package manager, not one a framework's scaffold prefers). Write no
    `by: standard` decision that settles no question: nothing enters the
    architecture that the brief or the architect did not say or leave to a named
-   default. The pack's contract
+   default. A base question never goes to `no-decision.yaml` as beyond the
+   subject: only the architect's `Qn: none` takes it there. The pack's contract
    (`{{pack}}/.shared/docs/architecture-standards.md`, "The pack's contract") is
    not written as decisions: `app.yaml` and `tests.yaml` hold what it asks, as the
    format gives it. A question of the catalogue that goes beyond the subject (what
@@ -163,9 +164,10 @@ to the decision it shaped.
 
 Reply with `questions`: the questions for the architect as Markdown, one per
 line, `**Qn** <question> — <why it matters> — default: <the question's default, or
-"none">` (a base question: `**Qn** (base <item>) <question> — …`), and
-`ask: true`; or an empty `questions` and `ask: false` when nothing is left to
-ask.
+"none">` (a base question: `**Qn** (base <item>) <question> — …`). A base
+question's line gives its `ask`, its `why` and its `default` word for word, as the
+catalogue has them. Then `ask: true`; or an empty `questions` and `ask: false`
+when nothing is left to ask.
 
 Your reply has more fields than this task uses. Leave every field not named above empty (`[]`,
 `""`, `false`): a script reads each of them.

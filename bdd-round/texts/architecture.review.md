@@ -35,7 +35,9 @@ Judge by these principles.
    leaves to another sprint (for a foundation, what only a feature builds; for a
    feature sprint, a settled decision rewritten, or what a later feature needs) is
    a finding: it belongs in `no-decision.yaml` or to its own sprint, unless the
-   architect answered it.
+   architect answered it. A decision that settles a base question (`base` in the
+   catalogue) is the foundation's to make, whatever it is about: it is no finding
+   under this principle.
 2. **A decision says what its source says,** no more and no less: the brief's
    quote, the architect's words, the named practice or the question's default.
 3. **Nothing contradicts:** not the brief, not the architect, not another decision,

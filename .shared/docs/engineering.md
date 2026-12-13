@@ -28,7 +28,7 @@ order (`docs/order.yaml`). Where this file and the task text differ, the task te
   green while its example still asks for what failed: then the code is wrong. A foundation has
   one test, its placeholder page's (the tests format, "The foundation's test").
 - **The linter.** `lint.command` of `docs/architecture/code.yaml` must pass, after its
-  `lint.install`.
+  `lint.install` (no linter runs when `code.yaml` says `lint: none`).
 - **How the app runs** is `docs/architecture/app.yaml`: the gates start it themselves.
 - **The mutation step (feature sprints).** Once the code passes its tests, realistic mistakes
   are put into it and the tests are strengthened against those they let through

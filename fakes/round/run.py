@@ -320,7 +320,8 @@ RC24_WRITE += [("""   practice named in `standard` (`by: standard`). The default
    package manager, not one a framework's scaffold prefers). Write no
    `by: standard` decision that settles no question: nothing enters the
    architecture that the brief or the architect did not say or leave to a named
-   default. The pack's contract
+   default. A base question never goes to `no-decision.yaml` as beyond the
+   subject: only the architect's `Qn: none` takes it there. The pack's contract
    (`$PACK_DIR/.shared/docs/architecture-standards.md`, "The pack's contract") is
    not written as decisions: `app.yaml` and `tests.yaml` hold what it asks, as the
    format gives it. A question"""),
@@ -343,15 +344,23 @@ RC24_WRITE += [("""   practice named in `standard` (`by: standard`). The default
    sizes, or `none`), and, when a decision has the tests write a store"""),
                ("""   convention (standard C2) and write""", """   convention (the decision on names) and write"""),
                ("""\"none\">`, and `ask: true`; or an empty `questions` and `ask: false` when nothing is
-left to ask.""", """\"none\">` (a base question: `**Qn** (base <item>) <question> — …`), and
-`ask: true`; or an empty `questions` and `ask: false` when nothing is left to
-ask.""")]
+left to ask.""", """\"none\">` (a base question: `**Qn** (base <item>) <question> — …`). A base
+question's line gives its `ask`, its `why` and its `default` word for word, as the
+catalogue has them. Then `ask: true`; or an empty `questions` and `ask: false`
+when nothing is left to ask."""),
+               ("""   Never ask what the brief, the architect, the pack's standards or a decision""",
+                """   Never ask what the brief, the architect, the pack's contract or a decision""")]
 for old, new in RC24_WRITE:
     assert rc22["write"].count(old) == 1, old
     rc22["write"] = rc22["write"].replace(old, new)
 # S3's changes of the review's text (the base questions and the contract, `standard_checks` and `lint`)
 # and of the ask's (text 35), each in place of one passage of rc.22's.
-RC24_REVIEW = [("""   quote, the architect's words, the named practice or standard item.""",
+RC24_REVIEW = [("""   architect answered it.
+2.""", """   architect answered it. A decision that settles a base question (`base` in the
+   catalogue) is the foundation's to make, whatever it is about: it is no finding
+   under this principle.
+2."""),
+               ("""   quote, the architect's words, the named practice or standard item.""",
                 """   quote, the architect's words, the named practice or the question's default."""),
                ("""   and `tests.yaml` fits the brief; when a decision of yours has the tests write a""",
                 """   and `tests.yaml` fits the brief; `standard_checks` and the `lint` block say
