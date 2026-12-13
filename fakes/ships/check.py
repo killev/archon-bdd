@@ -14,8 +14,10 @@ What must hold:
   round on; the owner's log of each feature is named; done only when the gates pass and nothing is
   open; a review not done is not a clean one;
 - the amendment in bdd-tests: the tests in progress are the writer's, not the answer's: neither
-  refused nor carried; its record carries a key of its own (`bdd-tests-amendment`), apart from
-  bdd-deliver's;
+  refused nor carried; bdd-tests' turns and bdd-deliver's are kept apart in one run of a ship (both
+  on the shared round since rc.23 S7, one run id): after bdd-tests' turns and its answer are
+  committed, the delivery's first author turn still gets its code writer, and an answer in the
+  delivery its writer, logged once beside bdd-tests' answer;
 - bdd-tests commits every round (rc.19), since rc.23 S6 by the shared round's script (round.py's
   steps as the block runs them) on a scratch product: the placeholder test removed in four ways
   (`rm`, `git rm`, `git mv`, `rm` then `git add -A tests`) ends in the same tests/ at HEAD, with no
@@ -316,19 +318,8 @@ check("outside the order" not in err and not os.path.isfile(os.path.join(repo, "
       "bdd-tests' amendment check does not refuse the tests in progress, and writes no `requirements:` line before code", (rc, err[-400:]))
 git(repo, "checkout", "-q", "--", ".")
 git(repo, "clean", "-qfd")
-answer = dict(answer="T2: by review", questions="**T2** (example)", asks=json.dumps([{"role": "owner", "ids": ["history/R5.b"], "question": "q"}]),
-              kind="coding", features="counter,history", round="2")
-rc, t_out, err = bun(os.path.join(PACK, ".shared", "scripts", "amend-record.ts"), repo, art, stage="tests", **answer)
-rc2, d_out, err2 = bun(os.path.join(PACK, ".shared", "scripts", "amend-record.ts"), repo, art, stage="deliver", **answer)
-log = open(os.path.join(repo, "docs/requirements/history.owner.md")).read() if os.path.isfile(os.path.join(repo, "docs/requirements/history.owner.md")) else ""
-check(rc == 0 and rc2 == 0 and t_out["key"] == "run-ship-1:tests:round-1" and d_out["key"] == "run-ship-1:round-1"
-      and t_out["logged"] == ["docs/requirements/history.owner.md"] and log.count("## Round") == 2,
-      "the answer in bdd-tests is logged under a key of its own, apart from bdd-deliver's (each logs once)", (rc, t_out, err, rc2, d_out, err2))
-git(repo, "commit", "-qam", "x", "--allow-empty")
-subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", "clarification", "-m", "bdd-deliver-amendment: run-ship-1:round-1"],
-               cwd=repo, env=GITENV, check=True)
-rc, t2, err = bun(os.path.join(PACK, ".shared", "scripts", "amend-record.ts"), repo, art, stage="tests", **answer)
-check(rc == 0 and t2["committed"] is False, "bdd-deliver's amendment commit is not taken for bdd-tests' own", (rc, t2, err))
+# The answer's record in bdd-tests and in bdd-deliver (rc.22's amend-record.ts keys) is the shared round's
+# since rc.23 S6 and S7: the two places kept apart in one run are checked after bdd-tests' rounds below.
 
 # ------------------------------------------------------------------ the history gate and `unseal`
 probe = ("import os, sys; sys.path.insert(0, sys.argv[1]); os.chdir(sys.argv[2]); import tests; "
@@ -462,9 +453,15 @@ for name in ("bdd-foundation-ship", "bdd-sprint-ship"):
     d = next(n for n in wf["nodes"] if n["id"] == "deliver")
     check(d["with"].get("pull_request") == "$open_pr.output.number" and d["with"].get("repo") == "$take.output.repo",
           f"{name} gives bdd-deliver the repository and the pull request the rehearsal needs", d["with"])
-deliver_wf =yaml.safe_load(open(os.path.join(PACK, "bdd-deliver", "bdd-deliver.yaml")))
-vbody = next(n for n in deliver_wf["nodes"][0]["loop_group"]["nodes"] if n["id"] == "validate")["bash"]
-check("base=$INPUTS.base" in vbody and '--base "$base"' in vbody, "bdd-deliver's validation passes its `base` on", vbody[-300:])
+# rc.23 S7: the validation is the shared round's `validate` node; bdd-deliver gives the block its `base`.
+deliver_wf = yaml.safe_load(open(os.path.join(PACK, "bdd-deliver", "bdd-deliver.yaml")))
+round_wf = yaml.safe_load(open(os.path.join(PACK, "bdd-round", "bdd-round.yaml")))
+vbody = next(n for n in round_wf["nodes"] if n["id"] == "validate")["bash"]
+inc = next(n for n in deliver_wf["nodes"][0]["loop_group"]["nodes"] if n["id"] == "round")
+check("base=$INPUTS.base" in vbody and '--base "$base"' in vbody and inc.get("include") == "bdd-round"
+      and inc["with"].get("base") == "$INPUTS.base",
+      "bdd-deliver's validation passes its `base` on (bdd-deliver to the block, the block's validate to deliver_check.py)",
+      (vbody[-300:], inc.get("with")))
 for name in ("bdd-foundation-ship", "bdd-sprint-ship"):
     wf = yaml.safe_load(open(os.path.join(PACK, name, f"{name}.yaml")))
     d = next(n for n in wf["nodes"] if n["id"] == "deliver")
@@ -694,6 +691,44 @@ for p_ in ("1", "2"):
     check(len(TREES[p_]) == 4 and len(trees) == 1 and "foundation.spec.ts" not in next(iter(trees)) and "counter.spec.ts" in next(iter(trees)),
           f"path {p_}: the four ways of removing the placeholder end in the same tests/ at HEAD", TREES[p_])
 
+# bdd-tests and bdd-deliver in one run of a ship (rc.23 S7: both on the shared round, both includes of
+# the ship, so one run id and one artifacts folder): the last path-2 product holds bdd-tests' turns as
+# the ship leaves them (`tests: round 1`, the answer's `clarification`, `tests: round 2`). The delivery
+# that follows takes none of them for its own: its first author turn gets its code writer, and an answer
+# in the delivery its writer, logged once beside bdd-tests' answer (rc.22 kept them apart by the keys of
+# amend-record.ts, `<run>:tests:round-<n>` and `<run>:round-<n>`).
+DELIVER_IN = {"place": "deliver", "upstream": "order", "review": "code", "policy": "deliver", "whom": "ids", "bound": "6",
+              "order": "docs/order.yaml", "repo": f"file:{bare}", "pull_request": "5", "base": b, "since": "", "mutate": "Sprint #6"}
+DENV = {**{k: v for k, v in r.env.items() if not k.startswith("INPUTS_")}, **{f"INPUTS_{k.upper()}": v for k, v in DELIVER_IN.items()}}
+
+
+def deliver_pick(art_, **env):
+    p = subprocess.run([sys.executable, "-B", os.path.join(STAND_A, ".shared", "gates", "round.py"), "pick"], cwd=d, capture_output=True,
+                       text=True, env={**DENV, "ARTIFACTS_DIR": art_, "PREV_ASK": "", "PREV_DECIDE": "", **env}, timeout=120)
+    return (json.loads(p.stdout) if p.returncode == 0 else None), p.stderr
+
+
+markers_ = [m for m in git(d, "log", "--format=%B").splitlines() if m.startswith("turn: run-ship-1 ")]
+pk, err = deliver_pick(art)
+check(pk is not None and pk["kind"] == "author" and pk["writer"] == "code" and pk["order_kind"] == "coding",
+      "one run of a ship: after bdd-tests' turns are committed (their markers: " + ", ".join(markers_) + "), the delivery's first "
+      "author turn is its own, and its code writer runs (not taken for bdd-tests' author turn 1)",
+      (pk and {k: pk[k] for k in ("kind", "writer", "n", "k", "order_kind")}, err[-400:]))
+DART = os.path.join(ROOT, "tw", "deliver-answer.art")
+os.makedirs(os.path.join(DART, "round", "deliver"))
+json.dump({"author_n": 1, "kinds": {"author": 1}, "questions": "**Q1** (for the owner; counter/R1): large digits or small?",
+           "asks": [{"role": "owner", "ids": ["counter/R1"], "question": "large digits or small?"}], "answers": 1, "asked": True},
+          open(os.path.join(DART, "round", "deliver", "carry.json"), "w"))
+log_before = open(os.path.join(d, "docs/requirements/counter.owner.md")).read()
+pk, err = deliver_pick(DART, PREV_ASK=json.dumps({"text": "Q1: small, as the example says"}))
+log_after = open(os.path.join(d, "docs/requirements/counter.owner.md")).read()
+check(pk is not None and pk["kind"] == "amend" and pk["writer"] == "apply" and log_after.count("Q1: small, as the example says") == 1
+      and log_after.count("T1: in large digits") == log_before.count("T1: in large digits") == 1,
+      "one run of a ship: an answer in the delivery is its own amend turn and its writer runs (not taken for bdd-tests' "
+      "answer, committed with the same run's marker); the log holds each answer once", (pk and {k: pk[k] for k in ("kind", "writer", "k")},
+                                                                                       err[-400:]))
+git(d, "checkout", "-q", "--", ".")
+
 # A commit made and not pushed (the push failed): the next turn's commit pushes it and makes no new one.
 d, bare, b, art = tests_product("unpushed")
 r, it1 = first_round(d, bare, b, art, "rm", review={"reviewed": False, "not_reviewed_reason": "x", "findings": []})
@@ -807,15 +842,34 @@ for what in ("changed", "deleted", "staged"):
           f"the writer's set: a file {what} outside tests/ stops the run at after, with and without an answer, with the same "
           "message; nothing committed", (e1[-300:], e2[-300:]))
 
-# ------------------------------------------------------------------ the shape lint holds bdd-deliver's amendment
-# rc.23 S6: bdd-tests' answers are the shared round's, so the rule is held for bdd-deliver alone until S7.
+# ------------------------------------------------------------------ the shape lint holds the delivery's nodes in the block
+# rc.23 S7: rc.22's start, brief, writer, commit_round and round are no nodes of the block; the delivery's
+# nodes read pick, after, commit and the carry, and only pick reads the last iteration.
 LP = os.path.join(ROOT, "lintpack")
 shutil.copytree(PACK, LP, ignore=shutil.ignore_patterns(".git", ".archon", "node_modules", "__pycache__"))
-deliver_yaml = os.path.join(LP, "bdd-deliver", "bdd-deliver.yaml")
-text = open(deliver_yaml).read()
-open(deliver_yaml, "w").write(text.replace("- id: reorder\n", "- id: reorder_order\n", 1))
+round_yaml = os.path.join(LP, "bdd-round", "bdd-round.yaml")
+pristine = open(round_yaml).read()
 p = subprocess.run([sys.executable, "-B", os.path.join(LP, "fakes", "lint-shape.py")], capture_output=True, text=True)
-check(p.returncode == 1 and "amendment: bdd-deliver has" in p.stdout, "lint-shape refuses bdd-deliver's amendment losing a step", p.stdout[-400:])
+check(p.returncode == 0, "lint-shape passes the pack's own block", p.stdout[-400:])
+for nid, old_ref, new_ref, gone in (
+        ("validate", "order=$pick.output.order", "order=$start.output.order", "$start"),
+        ("review_foundation", 'reopened: "$pick.output.reopened"', 'reopened: "$brief.output.reopened"', "$brief"),
+        ("review_sprint", 'answers: "$after.output.answers"', 'answers: "$writer.output.answers"', "$writer"),
+        ("mutate", 'heading: "$INPUTS.mutate"', 'heading: "$commit_round.output.head"', "$commit_round"),
+        ("settle-threads", "$pick.output.threads_open > 0", "$LOOP_PREV.round.output.threads_open > 0", "$LOOP_PREV"),
+        ("ready", 'validated: "$validate.output.head"', 'validated: "$round.output.head"', "$round")):
+    node_at = pristine.index(f"  - id: {nid}\n")
+    end = pristine.find("\n  - id: ", node_at + 1)
+    part = pristine[node_at:end if end > 0 else len(pristine)]
+    if old_ref not in part:
+        check(False, f"lint-shape case {nid}: the block's {nid} names {old_ref!r} no more", part[:300])
+        continue
+    open(round_yaml, "w").write(pristine[:node_at] + part.replace(old_ref, new_ref, 1) + pristine[node_at + len(part):])
+    p = subprocess.run([sys.executable, "-B", os.path.join(LP, "fakes", "lint-shape.py")], capture_output=True, text=True)
+    # lint-shape names a gone node by its id, and `$LOOP_PREV` as written.
+    check(p.returncode == 1 and f"bdd-round: {nid} reads {gone if gone == '$LOOP_PREV' else gone[1:]}:" in p.stdout,
+          f"lint-shape refuses the block's {nid} reading {gone} (rc.22's node, not the block's)", p.stdout[-400:])
+open(round_yaml, "w").write(pristine)
 
 # ------------------------------------------------------------------ the dry runs
 sys.path.insert(0, os.path.join(FAKES, "lib"))
@@ -837,21 +891,29 @@ H40 = {c: c * 40 for c in "1235"}
 PR = "https://github.com/acme/shop/pull/5"
 TAKE_F = {"number": 4, "url": "u", "repo": "github.com/acme/shop", "title": "Foundation", "product": 1, "features": [],
           "feature_list": "", "kind": "foundation", "base": H40["1"], "order": "docs/order.yaml", "revision": 1, "unseal": [], "mutate": ""}
+# bdd-deliver's loop includes the shared round (rc.23 S7), as bdd-tests' does (S6): its nodes are the
+# block's, named by the loop's include node (`round__<id>`). A dry run stubs by id, so the two loops share
+# each stub: the delivery's fields are empty in bdd-tests' turns in a real run, here both loops get them.
+PICK = {"kind": "author", "writer": "code", "n": 1, "k": 1, "key": "", "logged": False, "logs": "", "prompt": "w",
+        "order_kind": "foundation", "order": "docs/order.yaml", "dir": "/a/round/deliver/round-1", "task": "/p/t.md", "reopened": "[]",
+        "threads_open": 0}
 DELIVER = {
-    "start": {"amend": False, "dir": "/a/r1", "features": "", "kind": "foundation", "order": "docs/order.yaml", "round": 1, "task": "/p/t.md"},
-    "brief": {"reopened": "[]", "work": "w", "writer": "/a/r1/writer.json"},
-    "implement__implement": {"done": True, "green": True, "red_cause": "", "summary": "built"},
-    "writer": {"answered": False, "answers": "", "changed": True, "conflicts": "[]", "machine": "[]", "unanswered": ""},
-    "validate": {"head": H40["2"], "output": "/a/r1/validation.txt", "reason": "", "verdict": "pass"},
-    "pr__publish": {"base": "main", "base_revision": H40["1"], "head": "sprint", "head_repo": {"host": "github.com", "path": "acme/shop"},
-                    "head_revision": H40["2"], "is_draft": True, "maintainer_can_modify": None, "number": 5,
-                    "repo": {"host": "github.com", "path": "acme/shop"}, "schemaVersion": 1, "state": "open", "url": PR},
-    "threads": {"open": 0, "summary": "none"},
-    "ready": {"head": H40["2"], "ready": True, "url": PR},
-    # bdd-deliver's and bdd-tests' rounds share their ids (a dry run stubs by id): one stub holds both outputs.
-    "round": {"ask": False, "asks": "[]", "done": True, "pr_url": PR, "questions": "", "reason": "delivered", "report": "/a/r.md",
-              "report_json": "/a/r.json", "rounds": 1, "summary": "d", "threads_open": 0, "validation_red": "", "verdict": "ready",
-              "open_count": 0, "conflicts": "[]"},
+    "round__pick": PICK,
+    "round__code__implement": {"done": True, "green": True, "red_cause": "", "summary": "built"},
+    "round__after": {"ok": True, "changed": ["src/app.ts"], "put_back": [], "note": "", "answers": ""},
+    "round__gate": {"verdict": "pass", "output": "pass", "save": False, "record": "", "paths": ""},
+    "round__commit": {"head": H40["2"], "committed": True, "review": "none", "review_prompt": "", "subject": "code: round 1"},
+    "round__validate": {"head": H40["2"], "output": "/a/round/deliver/round-1/validation.txt", "reason": "", "verdict": "pass",
+                        "stage": "", "class": "", "command": ""},
+    "round__pr__publish": {"base": "main", "base_revision": H40["1"], "head": "sprint", "head_repo": {"host": "github.com", "path": "acme/shop"},
+                           "head_revision": H40["2"], "is_draft": True, "maintainer_can_modify": None, "number": 5,
+                           "repo": {"host": "github.com", "path": "acme/shop"}, "schemaVersion": 1, "state": "open", "url": PR},
+    "round__threads": {"open": 0, "summary": "none"},
+    "round__ready": {"head": H40["2"], "ready": True, "url": PR},
+    # bdd-deliver's and bdd-tests' rounds share the block's decide: one stub, done in both.
+    "round__decide": {"done": True, "ask": False, "questions": "", "asks": "[]", "whom": "", "n": 1, "kind": "author", "verdict": "ready",
+                      "review": "", "conflicts": "[]", "asked": False, "note": "", "turn": "turn: dry author1", "reason": "delivered",
+                      "summary": "d", "report": "/a/r.md", "report_json": "/a/r.json", "pr_url": PR, "threads_open": 0},
     "deliver__update-pr-body": {"changed": False, "summary": "accurate"},
     "deliver__report": {"outcome": "delivered", "pr_url": PR, "ready": True, "reason": "delivered", "summary": "done"},
 }
@@ -864,21 +926,17 @@ SNAP = {"snapshot__target": {"head": H40["2"], "base": H40["1"], "base_branch": 
 TAIL = {"merge": {"outcome": "merged", "number": 4, "pr": 5, "url": "u", "commit": H40["3"]}, "labels": {"open": False, "labels": []}}
 F_STUBS = {"take": TAKE_F, "freeze": {"head": H40["1"]}, "open_pr": {"number": 5, "url": "u", "opened": True},
            "tests": {"outcome": "none", "head": H40["5"], "summary": "s"}, **DELIVER,
-           "review_foundation__publish": REVIEW, "seal": {"sealed": True, "why": "w"}, **SNAP, **TAIL}
+           "round__review_foundation__publish": REVIEW, "seal": {"sealed": True, "why": "w"}, **SNAP, **TAIL}
 C_STUBS = {**F_STUBS,
            "take": {**TAKE_F, "number": 6, "features": ["counter"], "feature_list": "counter", "kind": "coding", "mutate": "Sprint #6"},
-           "start": {**DELIVER["start"], "kind": "coding", "features": "counter"},
-           "validate": {**DELIVER["validate"], "verdict": "pass"},
-           # bdd-tests on the shared round (rc.23 S6): the block's nodes, named by the loop's include node.
+           "round__pick": {**PICK, "order_kind": "coding"},
+           # bdd-tests on the shared round (rc.23 S6): its writer's reply.
            "round__write": {"replies": [], "unchecked": [], "blocked": [], "upward": [], "rewritten": [], "unmarked": [],
-                     "questions": "", "ask": False, "summary": "s"},
-           "round__decide": {"done": True, "ask": False, "questions": "", "asks": "[]", "whom": "", "n": 1, "kind": "author", "verdict": "pass",
-                      "review": "", "conflicts": "[]", "asked": False, "note": "", "turn": "turn: dry author1"},
-           "commit_round": {"head": H40["5"], "committed": True, "note": "Round 1: review every test."},
+                            "questions": "", "ask": False, "summary": "s"},
            "tests__result": {"outcome": "committed", "head": H40["5"], "summary": "s"},
-           "review_sprint__publish": REVIEW, "seal": {"sealed": False, "why": "w"},
+           "round__review_sprint__publish": REVIEW, "seal": {"sealed": False, "why": "w"},
            "snapshot__target": {**SNAP["snapshot__target"], "kind": "coding"}}
-del C_STUBS["tests"], C_STUBS["review_foundation__publish"]
+del C_STUBS["tests"], C_STUBS["round__review_foundation__publish"]
 
 
 def dry(name, wf, stubs):
@@ -912,8 +970,10 @@ if d:
     idx = [o.index(n) if n in o else -1 for n in STEPS]
     check(-1 not in idx and idx == sorted(idx), "the foundation's steps in order: take, freeze, draft, base check (none), "
           "tests (none), the delivery, seal, snapshot, merge, labels", list(zip(STEPS, idx)))
-    check(ran(s, "review_foundation__publish") and not ran(s, "review_sprint__publish") and not ran(s, "mutate__needed"),
-          "the foundation's delivery: its own reviewer, no mutation", {k: s.get(k) for k in ("review_foundation__publish", "mutate__needed")})
+    check(ran(s, "round__review_foundation__publish") and not ran(s, "round__review_sprint__publish") and not ran(s, "round__mutate__needed")
+          and ran(s, "round__code__implement") and ran(s, "round__validate"),
+          "the foundation's delivery: the code writer, the validation, its own reviewer, no mutation",
+          {k: s.get(k) for k in ("round__code__implement", "round__validate", "round__review_foundation__publish", "round__mutate__needed")})
 d, s, o = dry("c-pass", "bdd-sprint-ship", C_STUBS)
 if d:
     check(d["outcome"] == "completed" and d.get("completedOutcome") == "merged", "bdd-sprint-ship reaches `merged`",
@@ -922,8 +982,9 @@ if d:
     idx = [o.index(n) if n in o else -1 for n in steps]
     check(-1 not in idx and idx == sorted(idx), "the feature sprint's steps in order, the UI tests committed before the delivery",
           list(zip(steps, idx)))
-    check(ran(s, "review_sprint__publish") and not ran(s, "review_foundation__publish") and ran(s, "mutate__needed"),
-          "the feature sprint's delivery: its own reviewer, the mutation step", {k: s.get(k) for k in ("review_sprint__publish", "mutate__needed")})
+    check(ran(s, "round__review_sprint__publish") and not ran(s, "round__review_foundation__publish") and ran(s, "round__mutate__needed"),
+          "the feature sprint's delivery: its own reviewer, the mutation step",
+          {k: s.get(k) for k in ("round__review_sprint__publish", "round__mutate__needed")})
 # E3: a delivery that does not deliver (a resumed round that runs again and ends without a delivered
 # round: report.ts refuses it) fails the ship before the seal, the snapshot and the merge.
 d, s, o = dry("f-undelivered", "bdd-foundation-ship", {**F_STUBS, "deliver__report": {"outcome": "not-delivered"}})
@@ -938,9 +999,9 @@ if d:
 # E3 in bdd-tests: rounds that end without a done one fail result; nothing after it runs.
 d, s, o = dry("c-tests-undone", "bdd-sprint-ship", {**C_STUBS, "tests__result": {"outcome": "not-done"}})
 if d:
-    check(d["outcome"] == "failed" and not ran(s, "deliver__report") and not ran(s, "implement__implement") and not ran(s, "seal")
+    check(d["outcome"] == "failed" and not ran(s, "deliver__report") and not ran(s, "deliver__update-pr-body") and not ran(s, "seal")
           and not ran(s, "merge"), "result failing (no done round): neither the delivery nor a later step runs (E3)",
-          (d["outcome"], {k: s.get(k) for k in ("tests__result", "implement__implement", "deliver__report", "seal", "merge")}))
+          (d["outcome"], {k: s.get(k) for k in ("tests__result", "deliver__update-pr-body", "deliver__report", "seal", "merge")}))
 
 # E3, the pieces a dry run does not execute: the rounds end only on a delivered round, and the
 # delivery's report refuses rounds that did not deliver.

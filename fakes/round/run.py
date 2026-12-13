@@ -21,7 +21,14 @@ E27, E29c, E29w, E30, E30b, E31, E32, E34, E35, E36, E39, E41, E51), runs with t
 order.py, frozen.py, mutate.py and publish.py and a stand-in validate.sh, on a checkout that commits to a
 bare remote; with it the `blocked` rules (text 41), an unchecked example already answered (rule 6), an
 `unchecked` entry that names no example, Fable's S4 condition (a writer's own commit of a log), and the
-proof that its four texts moved (texts 2a, 27, 2, 4, 5, 23; 3; 32, 33, 23; 7)."""
+proof that its four texts moved (texts 2a, 27, 2, 4, 5, 23; 3; 32, 33, 23; 7). Column D, the delivery rounds (rc.23 S7:
+H, E1, E2, E6, E7, E9, E10, E11b, E15, E15a, E17, E17b, E19, E20, E20b, E21, E26, E29c, E29w, E30, E31, E34, E36, E37,
+E39, E41, E51, E52, E53, E54b, E56, E57, E57b, E58, E59), runs the block's nine delivery nodes as stand-ins with their
+outputs and the pack's real amend.py, frozen.py, mutate.py, publish.py and tests.py (static, and history on the tests
+turn's commit, E52, against a fake test runner on an older product's blank page); with it B1's cases (texts 8, 9), E59's
+second ask and its third (text 36), E56's decision (text 39: a stop once, the resume with no writer, then the writer's
+repair), the code writer's write-set, open threads, and the proof that the code writer's texts (first.md, again.md),
+the answer's text and the wait moved (texts 9; 34, 32, 33, 23) and that the tests turn is given text 35."""
 import difflib
 import json
 import os
@@ -294,7 +301,7 @@ iv, its = run_case("h")
 check(done(its) and turns(its) == [1] and not asks(its), "H: one author turn, the check passes and nothing is found: done")
 check(git("log", "--format=%s", cwd=iv.repo).out.split("\n")[0] == "base",
       "H: an interview commits nothing (its turn is marked in the run's artifacts)")
-check(jload(f"{iv.art}/round/architecture/turns.json") == ["turn: run-h author1"], "H: the turn's marker is in turns.json")
+check(jload(f"{iv.art}/round/architecture/turns.json") == ["turn: run-h architecture author1"], "H: the turn's marker is in turns.json")
 check(json.loads(read(f"{iv.art}/last-review.json")) == {"findings": [], "notes": []},
       "H: the last review is where the nodes after the loop read it ($ARTIFACTS_DIR/last-review.json)")
 check(its[0]["gate"]["save"] and its[0]["gate"]["record"] == "checkpoint" and its[0]["gate"]["paths"] == "",
@@ -643,7 +650,7 @@ check("$" not in its[0]["pick"]["prompt"].replace("$ARTIFACTS_DIR", ""), "F: no 
 # H: one turn, the gates pass, the review finds nothing: done, nothing asked, nothing committed.
 iv, its = fcase("f-h")
 check(done(its) and turns(its) == [1] and not asks(its) and git("log", "--format=%s", cwd=iv.repo).out.strip() == "base"
-      and jload(fstate(iv, "turns.json")) == ["turn: run-f-h author1"],
+      and jload(fstate(iv, "turns.json")) == ["turn: run-f-h feature author1"],
       "H:F: one author turn, done; nothing committed, the turn marked in the run's artifacts")
 check(its[0]["gate"]["output"] == "pass" and its[0]["gate"]["record"] == "checkpoint" and os.path.isfile(f"{iv.art}/last-review.json"),
       "H:F: the check passes; the round is saved into the ticket; the last review where interviewed reads it")
@@ -1013,7 +1020,7 @@ check("{{" not in its[1]["pick"]["prompt"] + its[0]["commit"]["review_prompt"] a
 check(done(its) and kinds(its) == ["none1", "author1"] and [it["pick"]["writer"] for it in its] == ["none", "apply"]
       and not asks(its), "H:S: the first turn only looks; the correction runs on apply; the second look ends it", str(kinds(its)))
 check(git("log", "--format=%s", cwd=iv.repo).out.strip() == "base" and not any(it["gate"]["save"] for it in its)
-      and jload(sstate(iv, "turns.json")) == ["turn: run-s-proof none1", "turn: run-s-proof author1"],
+      and jload(sstate(iv, "turns.json")) == ["turn: run-s-proof source none1", "turn: run-s-proof source author1"],
       "H:S: nothing committed and nothing saved into the ticket in the loop (as rc.22); each turn marked in the run's artifacts")
 check(its[0]["gate"]["output"] == "pass" and "== requirements.py: pass" not in its[0]["gate"]["output"]
       and its[1]["gate"]["verdict"] == "pass", "H:S: the first look's turn runs no gate; the correction's runs the source table")
@@ -1077,7 +1084,7 @@ iv, its = scase("s-e15", writer=by_turn({1: lambda pk, pr: (write("docs/x.md", "
                                         same_s))
 st = stopped(its)
 check(st and st[0] == "after" and "changed paths outside its write-set: docs/x.md" in st[1] and "git reset --soft" not in st[1]
-      and jload(sstate(iv, "turns.json")) == ["turn: run-s-e15 none1"], "E15:S: a path outside home.yaml stops the correction at after", str(st))
+      and jload(sstate(iv, "turns.json")) == ["turn: run-s-e15 source none1"], "E15:S: a path outside home.yaml stops the correction at after", str(st))
 again = iv.iterate(in_repo(then_to("R4.d", "Software that lasts")), page_look)
 check(again.get("stop", ("",))[0] == "pick" and "docs/x.md" in again["stop"][1], "E15:S: the resume stops at pick while the path is there")
 os.remove(f"{iv.repo}/docs/x.md")
@@ -1194,7 +1201,7 @@ iv, its = scase("s-e29w", writer=by_turn({1: then_to("R4.d", "Software that last
 died = iv.iterate(in_repo(by_turn({1: then_to("R4.d", "Software that lasts")}, same_s)), page_look, kill="write")
 again = iv.loop(writer=in_repo(then_to("R4.d", "Software that lasts")), reviewer=page_look)
 check(died.get("killed") == "write" and [it["pick"]["writer"] for it in again] == ["apply"] and done(again)
-      and jload(sstate(iv, "turns.json")) == ["turn: run-s-e29w none1", "turn: run-s-e29w author1"],
+      and jload(sstate(iv, "turns.json")) == ["turn: run-s-e29w source none1", "turn: run-s-e29w source author1"],
       "E29w:S: a correction that died before it was recorded is written again on resume", str(kinds(again)))
 
 # E48: the first look finds R4.d, the second R12.b (R4.d now holds): each corrected example is looked
@@ -1876,14 +1883,14 @@ check(log.count(ANS_R7) == 1 and f"<!-- bdd-round {key} ids: home/R7.a -->" in l
 sub = subjects(iv)
 body = git("log", "-1", "--format=%B", "--grep=clarification:", cwd=iv.repo).out
 check(sub[:3] == ["tests: round 2", "clarification: the owner's answer on the tests, applied to the sprint order", "tests: round 1"]
-      and f"bdd-round-amendment: {key}" in body and f"turn: run-t-proof amend1" in body and remote_subjects(iv)[:3] == sub[:3],
+      and f"bdd-round-amendment: {key}" in body and "turn: run-t-proof tests amend1" in body and remote_subjects(iv)[:3] == sub[:3],
       "E1:T, E51: the answer's commit comes before the next round's tests, with its key and the turn's marker; all pushed", str(sub[:4]))
 check(revision(iv) == 3 and R7_NEW in git("show", f"HEAD:{TREQ}", cwd=iv.repo).out and its[1]["gate"]["record"] == "amend"
       and sorted(its[1]["gate"]["paths"].split()) == sorted(["docs/order.yaml", "docs/pack/frozen.json", TLOG, TREQ])
       and its[1]["gate"]["save"], "E1:T: the order written again (revision 3); the amend turn's paths saved into the ticket (amend mode)",
       str(its[1]["gate"]))
-check("turn: run-t-proof author1" in git("log", "--format=%B", "--grep=^tests: round 1", cwd=iv.repo).out
-      and jload(tstate(iv, "turns.json")) == ["turn: run-t-proof author1", "turn: run-t-proof amend1", "turn: run-t-proof author2"],
+check("turn: run-t-proof tests author1" in git("log", "--format=%B", "--grep=^tests: round 1", cwd=iv.repo).out
+      and jload(tstate(iv, "turns.json")) == ["turn: run-t-proof tests author1", "turn: run-t-proof tests amend1", "turn: run-t-proof tests author2"],
       "T: every commit carries its turn's marker (rule 2)")
 check(not os.path.isfile(f"{iv.repo}/tests/changes.md") and clean_tree(iv), "E39:T: an answer before the code writes no `requirements:` line")
 r2 = its[2]["commit"]["review_prompt"]
@@ -2227,6 +2234,583 @@ iv, its = tcase("t-unused", writer=lambda pk, pr: good_t(pk, pr, questions="anyt
 check(done(its) and its[0]["after"]["note"] == "the reply filled fields this turn does not use, left out: ask, questions",
       "text 23:T: filled unused fields are left out and named; nothing stops")
 check(revision(iv) == 2, "T: an author turn writes no order")
+
+# ---------------------------------------------------------------------------------------------
+# Column D: the delivery rounds (rc.23 S7), the second place that commits and the only one with nodes
+# of its own in the block. Its author turn is the code writer (`code`, bdd-implement: here a function
+# that changes the checkout and writes the turn's writer.json); after its commit come the block's
+# mutate (a no-op here), validate (deliver_check.py: its verdict from the case's plan), the pull
+# request, the reviewer of the order's kind (bdd-review-sprint's publish: verdict, report, report_json,
+# asks), the threads and `ready`, each a stand-in with the node's output; `decide` is given them all as
+# the block gives them. The pack's real amend.py, order.py, frozen.py, mutate.py, publish.py and
+# tests.py (static and history, on a tests turn) run; validate.sh is T's stand-in (its requirements
+# mode fails a requirements file that holds BROKEN). The product is an older one (app.yaml v1 whose
+# app folder is not there: a blank page), and its tests/run.sh a fake runner that lists the tests of
+# tests/*.spec.ts and reports each failing on a check, so tests.py history runs for real.
+PD = f"{FAKE_ROOT}/pack-d"
+shutil.copytree(PT, PD)
+shutil.copytree(f"{PACK}/.shared/tasks", f"{PD}/.shared/tasks")
+# tests.py history runs the requirements gate on the tree before the code (as fakes/deliver does, a
+# stand-in that passes: this column's requirements are the round's, not the format's).
+write(f"{PD}/.shared/gates/requirements.py", 'print("requirements: stand-in, pass")\n')
+DREQ, DLOG, DARCH, DSPEC = TREQ, TLOG, "docs/architecture/data.yaml", "tests/home.spec.ts"
+DARCH0 = """area: data
+decisions:
+  - id: A22
+    decision: "TypeScript 7."
+    verify: {review: read package.json}
+  - id: A25
+    decision: "The linter pinned at 8."
+    verify: {review: read package.json}
+"""
+DAPP = "version: 1\napp:\n  cwd: app\n  start: [bash, app/start.sh]\n  ready: {path: /}\n"
+DRUNNER = r'''import json, os, re, sys
+here = os.path.dirname(os.path.abspath(__file__))
+out = os.environ["PLAYWRIGHT_JSON_OUTPUT_FILE"]
+listing = "--list" in sys.argv
+specs = []
+for f in sorted(os.listdir(here)):
+    if f.endswith(".spec.ts"):
+        text = open(os.path.join(here, f)).read()
+        for m in re.finditer(r'^test\("([^"]+)"', text, re.M):
+            err = None if listing else ("Error: expect(locator).toContainText(expected)\nExpected substring: \"x\"\n"
+                                        "Received string: \"\"")
+            specs.append({"title": m.group(1), "file": f, "line": text[:m.start()].count("\n") + 1, "tags": [],
+                          "tests": [{"status": "expected" if listing else "unexpected",
+                                     "results": [] if listing else [{"duration": 5, "errors": [{"message": err}]}]}]})
+json.dump({"suites": [{"title": "tests", "file": "tests", "specs": specs, "suites": []}], "errors": []}, open(out, "w"))
+sys.exit(0 if listing else 1)
+'''
+DTESTS = {"tests/home.spec.ts": 'import { test, expect } from "@playwright/test";\n\n'
+          'test("@R1.a the title reads Home", async ({ page }) => {\n  await page.goto(process.env.BASE_URL + "/");\n'
+          '  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Home");\n});\n\n'
+          'test("@R5.a the next slide shows", async ({ page }) => {\n  await page.goto(process.env.BASE_URL + "/");\n'
+          '  await expect(page.getByText("Slide 2")).toBeVisible();\n});\n\n'
+          'test("@R7.a each of the 8 testimonial photos has a text alternative", async ({ page }) => {\n'
+          '  await page.goto(process.env.BASE_URL + "/");\n  await expect(page.getByRole("img")).toHaveCount(8);\n});\n',
+          "tests/about.spec.ts": 'import { test, expect } from "@playwright/test";\n\n'
+          'test("@R20.a the team\'s names show", async ({ page }) => {\n  await page.goto(process.env.BASE_URL + "/about");\n'
+          '  await expect(page.getByText("Ada")).toBeVisible();\n});\n'}
+R7_TITLE = "@R7.a each of the 8 testimonial photos has a text alternative"
+
+
+def d_repo(name, kind="coding"):
+    """A sprint's checkout as bdd-deliver starts on it: the foundation (a sealed ops/reset.sh, the fake
+    runner), the order committed and frozen (the record holds ops/reset.sh as sealed), and in a feature
+    sprint the tests of bdd-tests (`tests: round 4`); the remote holds all of it."""
+    import hashlib
+    d = f"{FAKE_ROOT}/{name}"
+    must(["git", "init", "-q", "--bare", "-b", "main", f"{d}.git"])
+    os.makedirs(d)
+    for p, t in {"README.md": "A small site.\n", "ops/reset.sh": "#!/bin/bash\ntrue\n", "src/app.py": "print('site')\n",
+                 "docs/architecture/app.yaml": DAPP, "tests/run.sh": '#!/usr/bin/env bash\npython3 "$(dirname "$0")/report.py" "$@"\n',
+                 "tests/report.py": DRUNNER}.items():
+        write(f"{d}/{p}", t)
+    git("init", "-q", "-b", "main", cwd=d)
+    git("remote", "add", "origin", f"file://{d}.git", cwd=d)
+    git("add", "-A", cwd=d)
+    git("commit", "-qm", "seal: the foundation", cwd=d)
+    base = git("rev-parse", "HEAD", cwd=d).out.strip()
+    files = [DARCH, DLOG] if kind == "foundation" else [DREQ, "docs/requirements/about.yaml", DLOG, DARCH]
+    for p, t in {DREQ: TREQ0, "docs/requirements/about.yaml": AREQ0, DLOG: TLOG0, DARCH: DARCH0}.items():
+        if p in files:
+            write(f"{d}/{p}", t)
+    sha = lambda p: hashlib.sha256(open(f"{d}/{p}", "rb").read()).hexdigest()  # noqa: E731
+    feats = "[]" if kind == "foundation" else "[home, about]"
+    write(f"{d}/docs/order.yaml", f"order: 1\nrevision: 2\nsprint: 6\nproduct: 1\nkind: {kind}\nfeatures: {feats}\nbase: {base}\n"
+          "files:\n" + "".join(f"- path: {p}\n  sha256: {sha(p)}\n" for p in files)
+          + f"done: {'foundation' if kind == 'foundation' else 'all'}\nreview: []\noperator: []\n")
+    rec = {p: sha(p) for p in files + ["docs/architecture/app.yaml", "ops/reset.sh"]}
+    write(f"{d}/docs/pack/frozen.json", json.dumps(rec, indent=1, sort_keys=True) + "\n")
+    git("add", "-A", cwd=d)
+    git("commit", "-qm", "requirements: home and about (sprint of #1)", cwd=d)
+    if kind == "coding":
+        for p, t in DTESTS.items():
+            write(f"{d}/{p}", t)
+        git("add", "-A", cwd=d)
+        git("commit", "-qm", "tests: round 4", cwd=d)
+    git("push", "-q", "-u", "origin", "main", cwd=d)
+    return d, base
+
+
+class DeliverRun(TestsRun):
+    """One run of bdd-deliver's loop on the block: the delivery's parameters, and its nine nodes after
+    the commit as stand-ins with their outputs (the case's `plan`: per author turn n, the validation's
+    {verdict, stage, class, command, reason}; `reviewer(n)`: the review's {verdict, findings, asks})."""
+
+    def __init__(self, name, repo=None, rid=None, kind="coding"):
+        if repo is None:
+            repo, base = d_repo(name, kind)
+        else:
+            base = git("rev-list", "--max-parents=0", "HEAD", cwd=repo).out.split()[0]
+        self.base = base
+        pl = {"key": "deliver", "log": DLOG, "cat": "none", "own_file": "src/app.py",
+              "inputs": {"place": "deliver", "upstream": "order", "review": "code", "policy": "deliver", "whom": "ids", "bound": "6",
+                         "order": "docs/order.yaml", "repo": f"file:{repo}.git", "pull_request": "3", "base": base, "since": "",
+                         "mutate": "Sprint #6"}}
+        Interview.__init__(self, name, repo=repo, rid=rid, pl=pl)
+        self.vplan, self.threads = {}, {}
+
+    def step(self, step, **env):
+        e = {"ARTIFACTS_DIR": self.art, "ARCHON_NODE_EXECUTION": compact({"runId": self.rid}), "PACK_DIR": PD,
+             **{f"INPUTS_{k.upper()}": v for k, v in self.pl["inputs"].items()}, **env}
+        r = run(["python3", "-B", f"{PD}/.shared/gates/round.py", step], cwd=self.repo, extra_env=e)
+        if r.rc:
+            return None, r.err
+        return json.loads(r.out), r.err
+
+    def review_out(self, pk, rv):
+        """bdd-review-sprint's (or -foundation's) publish: the report and its JSON written where the
+        reviewer writes them, the asks as a JSON string."""
+        folder = pk["dir"]
+        rj, rm = f"{folder}/report.json", f"{folder}/report.md"
+        jdump(rj, {"findings": [{"id": f["id"], "for": f.get("for", "writer"), "ids": f.get("ids", [])} for f in rv.get("findings", [])]})
+        write(rm, "# The review\n")
+        return {"verdict": rv.get("verdict", "ready"), "report": rm, "report_json": rj, "summary": "s",
+                "asks": compact(rv.get("asks", []))}
+
+    def iterate(self, writer, reviewer, kill=None):
+        it, outs = {}, {}
+        for node in ("pick", "write", "after", "gate", "commit", "mutate", "validate", "pr", "review", "settle", "threads", "ready",
+                     "decide"):
+            pk = it.get("pick", {})
+            deliver = bool(pk.get("order_kind"))
+            if node == "write":
+                r = writer(pk, pk["prompt"]) if pk["writer"] in ("code", "apply") else ""
+                it["reply"] = r if isinstance(r, str) else compact(r)
+            elif node == "mutate":
+                continue
+            elif node == "validate":
+                if deliver:
+                    v = {"verdict": "pass", "stage": "gates", "class": "", "command": "", "reason": "", **self.vplan.get(str(pk["n"]), {})}
+                    write(f"{pk['dir']}/validation.txt", f"== the validation: {v['verdict']}\n{v['reason']}\n")
+                    outs["validate"] = {**v, "head": it["commit"]["head"], "output": f"{pk['dir']}/validation.txt"}
+            elif node == "pr":
+                if outs.get("validate", {}).get("verdict") == "pass":
+                    outs["pr"] = {"url": "https://example.invalid/pull/3", "number": 3}
+            elif node == "review":
+                if "pr" in outs:
+                    rv = reviewer(pk["n"], "")
+                    outs["review"] = self.review_out(pk, rv)
+                    it["review"] = outs["review"]
+            elif node == "settle":
+                if "pr" in outs and pk.get("threads_open", 0) > 0:
+                    outs["settle"] = {"answers": [], "ask": False, "summary": "settled"}
+            elif node == "threads":
+                if "pr" in outs:
+                    outs["threads"] = {"open": int(self.threads.get(str(pk["n"]), 0)), "summary": "s"}
+            elif node == "ready":
+                if "pr" in outs:
+                    ok = outs["review"]["verdict"] == "ready" and outs["threads"]["open"] == 0
+                    outs["ready"] = {"ready": ok, "head": it["commit"]["head"], "url": outs["pr"]["url"]}
+            else:
+                wrote = pk.get("writer")
+                g = compact(it["gate"]) if "gate" in it else ""
+                rv = "THIS_REVIEW_SPRINT" if CUR_KIND[0] == "coding" else "THIS_REVIEW_FOUNDATION"
+                env = {"pick": {"PREV_ASK": self.prev_ask, "PREV_DECIDE": self.prev_decide},
+                       "after": {"THIS_WRITE": "", "THIS_APPLY": it.get("reply", "") if wrote == "apply" else "",
+                                 "THIS_CODE": it.get("reply", "") if wrote == "code" else ""},
+                       "commit": {"THIS_GATE": g},
+                       "decide": {"THIS_GATE": g, "THIS_REVIEW": "", "THIS_REVIEW_SOURCE": "", "THIS_REVIEW_TESTS": "",
+                                  "THIS_AFTER": compact(it["after"]) if "after" in it else "",
+                                  "THIS_VALIDATE": compact(outs["validate"]) if "validate" in outs else "",
+                                  "THIS_PR": compact(outs["pr"]) if "pr" in outs else "",
+                                  "THIS_REVIEW_FOUNDATION": "", "THIS_REVIEW_SPRINT": "",
+                                  rv: compact(outs["review"]) if "review" in outs else "",
+                                  "THIS_SETTLE": compact(outs["settle"]) if "settle" in outs else "",
+                                  "THIS_THREADS": compact(outs["threads"]) if "threads" in outs else "",
+                                  "THIS_READY": compact(outs["ready"]) if "ready" in outs else ""}}.get(node, {})
+                out, err = self.step(node, **env)
+                if out is None:
+                    it["stop"] = (node, err)
+                    return it
+                it[node] = out
+            label = f"{it['pick']['kind']}{it['pick']['k']}"
+            if kill and kill.get(label) == node:
+                kill.pop(label)
+                it["killed"] = node
+                return it
+        it["outs"] = outs
+        self.prev_decide = compact(it["decide"])
+        return it
+
+
+CUR_KIND = ["coding"]
+
+
+def writer_json(pk, **doc):
+    """The code writer's file, where its text told it (`writer.json` in the turn's folder)."""
+    jdump(f"{pk['dir']}/writer.json", {"answers": [], "conflicts": [], "machine": [], **doc})
+
+
+def code_good(pk, prompt, **doc):
+    """The code writer: a change of code, its file; the answer's writer applies an answer about R7 to
+    R7.a; the tests' writer rewrites the R7.a test with its line in tests/changes.md."""
+    if pk["kind"] == "amend":
+        if "R7" in prompt.split("The answer:")[-1][:400]:
+            write(DREQ, read(DREQ).replace(R7_OLD, R7_NEW, 1))
+        return {**REPLY0, "summary": "applied"}
+    if pk["kind"] == "tests":
+        write(DSPEC, read(DSPEC).replace('toHaveCount(8);', 'toHaveCount(8);\n  await expect(page.getByRole("img", { name: /.+/ })).toHaveCount(8);'))
+        with open("tests/changes.md", "a") as f:
+            f.write(f"- `{R7_TITLE}`: the answer changed R7.a; the text alternative is read from the alt attribute.\n")
+        return {**REPLY0, "summary": R7_TITLE}
+    with open("src/app.py", "a") as f:
+        f.write(f"# code turn {pk['n']}\n")
+    writer_json(pk, **doc)
+    return {"done": True, "green": True, "red_cause": "", "summary": f"code turn {pk['n']}"}
+
+
+def ready_r(n, prompt):
+    return {"verdict": "ready", "findings": [], "asks": []}
+
+
+def review_d(table):
+    return lambda n, prompt: table.get(n, {"verdict": "ready", "findings": [], "asks": []})
+
+
+def dcase(name, writer=None, reviewer=None, plan=None, threads=None, pre=None, repo=None, rid=None, kind="coding", **kw):
+    global CUR
+    CUR_KIND[0] = kind
+    CUR = DeliverRun(name, repo=repo, rid=rid, kind=kind)
+    CUR.vplan, CUR.threads = plan or {}, threads or {}
+    if pre:
+        pre(CUR.repo)
+    its = CUR.loop(writer=in_repo(writer or code_good), reviewer=reviewer or ready_r, **kw)
+    return CUR, its
+
+
+def dstate(iv, f):
+    return f"{iv.art}/round/deliver/{f}"
+
+
+ASK_R7 = {"verdict": "ask", "findings": [{"id": "F2", "for": "owner", "ids": ["home/R7"]}],
+          "asks": [{"finding": "F2", "role": "owner", "question": "R7.a counts photos on slides not shown: what should it read?"}]}
+ANS_D = "Q1: R7.a reads each photo's text alternative from its alt attribute; the count stays 8."
+CONFLICT = lambda ids, why="the content step's record does not exist": {"conflicts": [{"ids": ids, "why": why}]}  # noqa: E731
+
+# The proof that the prompts moved (S7): the code writer's two texts (first.md, again.md), the answer's
+# text and the wait, as rendered, against rc.22's (bdd-deliver/texts/, bdd-deliver.yaml's `apply` and
+# `ask`) with its values filled in, differ only by texts 9 (first.md); 34, 32, 33 and 23 (the answer's).
+# H:D, E1:D, E52: author turn 1's review asks the owner about R7 (verdict ask): the answer is its own
+# turn (amend1, on `apply`), then a tests turn (tests1, on `apply`) rewrites the test of R7.a, since the
+# answer changed a rule a committed test checks; then author turn 2, reviewed ready: done.
+iv, its = dcase("d-proof", reviewer=review_d({1: ASK_R7}), answers=[ANS_D])
+rcd = {k: read(f"{HERE}/rc22/deliver.{k}.txt") for k in ("first", "again", "amend", "ask")}
+check(done(its) and kinds(its) == ["author1", "amend1", "tests1", "author2"]
+      and [it["pick"]["writer"] for it in its] == ["code", "apply", "apply", "code"],
+      "E1:D, E52: the code turn, the answer's turn, the tests turn, the code turn; done", str((kinds(its), stopped(its))))
+tasktext = read(f"{PD}/.shared/tasks/coding.md").strip()
+DOCS = ", ".join(f"`{PD}/.shared/docs/{x}`" for x in ("requirements-format.md", "architecture-format.md", "tests-format.md"))
+
+
+def dfill(text, pk, n, left=""):
+    for a, b in (("{{task}}", tasktext), ("{{order}}", "docs/order.yaml"), ("{{pack}}", PD), ("{{docs}}", DOCS),
+                 ("{{engineering}}", f"{PD}/.shared/docs/engineering.md"), ("{{writer}}", f"{pk['dir']}/writer.json"),
+                 ("{{threads}}", f"{iv.art}/threads.json"), ("{{round}}", str(n)), ("{{left}}", left)):
+        text = text.replace(a, b)
+    return text
+
+
+T9 = ("A conflict goes to the person who owns those ids (one that names only `task` or `format` has no such person and stops the "
+      "run); a machine failure stops the run.")
+why = only_plan_edits(dfill(rcd["first"], its[0]["pick"], 1), its[0]["pick"]["prompt"],
+                      [("A conflict goes to the person who owns those ids; a machine failure stops the run. Neither is a way "
+                        "to leave work undone that you can do.", f"{T9} Neither is a way to leave work undone that you can do.")])
+check(not why and "{{" not in its[0]["pick"]["prompt"],
+      "the prompt move (D): round 1's code writer is given rc.22's first text, word for word with brief.ts's values, but text 9",
+      "; ".join(why))
+LEFT2 = (f"- The last review's report is `{its[0]['outs']['review']['report']}`: its open findings for the writer are yours to fix or "
+         "decline. Its notes and its list of what is checked elsewhere are not work for you.\n"
+         f"- A person answered a question this delivery asked; the answer is in `{DLOG}`, word for word, and has been applied to "
+         "the order's files. It changed home/R7: build to their text as it now stands.")
+why = only_plan_edits(dfill(rcd["again"], its[3]["pick"], 2, LEFT2), its[3]["pick"]["prompt"], [])
+check(not why, "the prompt move (D): round 2's code writer is given rc.22's second text, with what round 1 left (brief.ts's words)",
+      "; ".join(why))
+QD = its[0]["decide"]["questions"].split("applied to the sprint's files.\n\n", 1)[-1]
+why = only_plan_edits(rcd["ask"].replace("$round.output.questions", QD), asks(its)[0] if asks(its) else "", [])
+check(not why and QD.startswith("**Q1** (for the owner; home/R7): R7.a counts photos on slides not shown: what should it read? "
+                                 "(the review's F2)"),
+      "the prompt move (D): the wait is rc.22's, the questions as round.ts rendered them", "; ".join(why) or QD[:200])
+T34A = ("For a feature sprint (`kind: coding` in the order), a test whose example the answer changed is rewritten to check the "
+        "changed example, and each test you change gets its line in `tests/changes.md` as "
+        f"`{PD}/.shared/docs/tests-format.md` (\"After the code\") says.")
+T34B = "The tests are not yours: where the answer changes an example a test checks, the next step rewrites that test."
+amend_d = its[1]["pick"]["prompt"]
+why = only_plan_edits(rcd["amend"].replace("$record.output.logged", compact([DLOG])).replace("$LOOP_PREV.round.output.questions", QD)
+                      .replace("$LOOP_PREV.ask.output.text", ANS_D).replace("$start.output.order", "docs/order.yaml")
+                      .replace("$PACK_DIR", PD), amend_d,
+                      [("not yours. " + T34A, "not yours. " + T34B),
+                       ("This step may be running again after an interruption", f"{T32} {T33} This step may be running again after an interruption"),
+                       ("Never touch the answer logs, `docs/order.yaml`, `docs/pack/frozen.json`, the code, or any",
+                        "Never touch the answer logs, `docs/order.yaml`, `docs/pack/frozen.json`, the code, `tests/`, or any"),
+                       ("`summary`: what you changed, by file and id, or that the answer changes no text.",
+                        "`summary`: what you changed, by file and id, or that the answer changes no text; and `blocked`, as above "
+                        f"(an empty list when the answer could be applied). {T23}")])
+check(not why, "the prompt move (D): the answer's prompt is rc.22's `apply` with its values, and only texts 34, 32, 33 and 23",
+      "; ".join(why))
+t35 = its[2]["pick"]["prompt"]
+check(t35.startswith("An answer during this sprint's delivery changed these rules: home/R7. The requirements\nalready say so; the "
+                     f"answer is in {compact([DLOG])}, word for word.") and "nothing: the checks refused no attempt before this one."
+      in t35 and t35.endswith(TEXT23) and "{{" not in t35,
+      "text 35: the tests turn is told the rules a committed test checks that the answer changed, and the log", t35[:300])
+log = iv.file(DLOG)
+key = its[1]["pick"]["key"]
+check(log.count(ANS_D) == 1 and f"<!-- bdd-round {key} ids: home/R7 -->" in log and not os.path.isfile(f"{iv.repo}/{ALOG}"),
+      "E1:D: the answer logged once, word for word, in home's log, its marker naming the ids asked about", log[-300:])
+sub = subjects(iv)
+check(sub[:5] == ["code: round 2", "tests: the answer's tests, round 1", "clarification: a person's answer, applied to the sprint order",
+                  "code: round 1", "tests: round 4"] and remote_subjects(iv)[:5] == sub[:5] and revision(iv) == 3,
+      "E1:D, E52: the answer's commit, then the tests' own commit, before the next code round; all pushed; revision 3", str(sub[:6]))
+ch = git("show", "HEAD~1:tests/changes.md", cwd=iv.repo).out
+check(its[2]["gate"]["verdict"] == "pass" and "== tests.py history: pass" in read(dstate(iv, "gate-tests.txt"))
+      and "history: requirements and tests before code at" in read(dstate(iv, "gate-tests.txt")),
+      "E52: the tests turn's gate (tests.py static and the pack's real tests.py history) passes", its[2]["gate"]["output"][:600])
+check("requirements: the answer in round 1 of this delivery changed" in ch and f"- `{R7_TITLE}`:" in ch,
+      "E39:D, E52: the `requirements:` line (amend.py check) and the test's own line by its title in tests/changes.md", ch)
+rv2 = its[3]
+check(its[3]["pick"]["reopened"] == '["home/R7"]' and json.loads(rv2["pick"]["reopened"]) == ["home/R7"]
+      and jload(dstate(iv, "reopened.json")) == [],
+      "E51:D: the next review is given the reopened ids (pick's `reopened`), which leave once a review has read them",
+      str((its[3]["pick"]["reopened"], read(dstate(iv, "reopened.json")))))
+check(its[3]["decide"]["pr_url"] == "https://example.invalid/pull/3" and its[3]["decide"]["reason"] == "delivered"
+      and its[3]["decide"]["report"].endswith("report.md"),
+      "D: the decision gives update-pr-body and report what round.ts gave (pr_url, report_json, reason)", str(its[3]["decide"]))
+check(all("turn: run-d-proof deliver " + k in git("log", "--format=%B", cwd=iv.repo).out for k in ("author1", "amend1", "tests1", "author2"))
+      and clean_tree(iv), "D: every commit carries its turn's marker (rule 2); the tree equals HEAD")
+check(its[0]["pick"]["order_kind"] == "coding" and its[1]["pick"]["order_kind"] == "" and its[2]["pick"]["order_kind"] == ""
+      and "validate" not in its[1]["outs"] and "validate" not in its[2]["outs"],
+      "D: the delivery's nodes run on the author turn only (pick's order_kind empty on the amend and tests turns)")
+
+# H:D in a foundation: one code turn, validated, reviewed ready, the pull request ready: done.
+iv, its = dcase("d-h", kind="foundation")
+check(done(its) and kinds(its) == ["author1"] and subjects(iv)[0] == "code: round 1" and remote_subjects(iv)[0] == "code: round 1"
+      and its[0]["pick"]["order_kind"] == "foundation" and "/.shared/tasks/foundation.md" in its[0]["pick"]["task"]
+      and "code turn 1" in git("log", "-1", "--format=%B", cwd=iv.repo).out,
+      "H:D: a foundation's code turn committed and pushed as `code: round 1` with the writer's summary; done", str(kinds(its)))
+
+# E9, E41:D: a failing validation: no review, the round's code committed anyway; turn 2 is given the
+# validation's output; the second validation passes: done.
+iv, its = dcase("d-e9", plan={"1": {"verdict": "repair", "reason": "the validation fails"}})
+check(done(its) and kinds(its) == ["author1", "author2"] and "review" not in its[0]["outs"] and subjects(iv)[1] == "code: round 1"
+      and "validation failed at the last head; its output is" in its[1]["pick"]["prompt"] and its[0]["decide"]["verdict"] == "red",
+      "E9, E41:D: a red validation: no review, the code committed, turn 2 given its output", str(kinds(its)))
+
+# E11:D, E54b: a validation that cannot run stops at decide; E11b:D: a machine failure the writer names.
+iv, its = dcase("d-e54b", plan={"1": {"verdict": "stop", "reason": "deploy.provision exited 2: the credential refused"}})
+st = stopped(its)
+check(st and st[0] == "decide" and "the validation could not run: deploy.provision exited 2" in st[1], "E54b:D: a stop", str(st))
+iv, its = dcase("d-e11b", writer=lambda pk, pr: code_good(pk, pr, machine=["the browser did not start: ENOSPC"]))
+st = stopped(its)
+check(st and st[0] == "decide" and "the machine failed it: the browser did not start" in st[1], "E11b:D: a machine failure stops", str(st))
+
+# E15, E17b, E19:D: the code writer's write-set (2.3): a path under docs/ or a sealed file the order does
+# not unseal stops at after, nothing of the turn committed; a resume with the path still there stops at
+# pick; one that committed it itself is told to reset its commit softly first.
+iv, its = dcase("d-e15", writer=lambda pk, pr: (write("docs/x.md", "x\n"), code_good(pk, pr))[1])
+st = stopped(its)
+check(st and st[0] == "after" and "the code writer changed paths outside its write-set: docs/x.md" in st[1]
+      and remote_subjects(iv)[0] == "tests: round 4", "E15:D: a path under docs/ stops the code turn; nothing committed", str(st))
+again = iv.iterate(in_repo(code_good), ready_r)
+check(again.get("stop", ("",))[0] == "pick" and "docs/x.md" in again["stop"][1], "E15:D: a resume with the path still there stops at pick")
+iv, its = dcase("d-e19", writer=lambda pk, pr: (write("ops/reset.sh", "#!/bin/bash\necho changed\n"), code_good(pk, pr))[1])
+st = stopped(its)
+check(st and st[0] == "after" and "ops/reset.sh" in st[1], "E19:D: a sealed file the order does not unseal stops the code turn", str(st))
+iv, its = dcase("d-e17b", writer=lambda pk, pr: (code_good(pk, pr), write(DLOG, read(DLOG) + "\nQ9: mine\n"), git("add", "-A", cwd="."),
+                                                  git("commit", "-qm", "writer's own commit", cwd="."))[0])
+st = stopped(its)
+check(st and st[0] == "after" and DLOG in st[1] and "first `git reset --soft" in st[1] and remote_subjects(iv)[0] == "tests: round 4",
+      "E17b:D: a writer that commits an answer log itself stops, told to reset its commit softly first", str(st))
+iv, its = dcase("d-e17", writer=lambda pk, pr: (code_good(pk, pr), git("add", "-A", cwd="."), git("commit", "-qm", "writer's own commit", cwd="."))[0])
+check(done(its) and "writer's own commit" in remote_subjects(iv) and "code: round 1" not in subjects(iv),
+      "E17:D: a writer that commits its code itself: pushed, nothing more committed", str(subjects(iv)[:3]))
+
+# E20, E20b:D: before the first writer, a path that differs from HEAD stops at pick; a mutant a stopped
+# mutation step left is put back (its journal in the git folder) and never committed.
+iv, its = dcase("d-e20", pre=lambda d: (open(f"{d}/docs/order.yaml", "a").write("# by hand\n"), git("add", "docs/order.yaml", cwd=d)))
+st = stopped(its)
+check(st and st[0] == "pick" and "pack's fault" in st[1] and "docs/order.yaml" in st[1], "E20:D: a staged order stops at pick", str(st))
+iv, its = dcase("d-e20b", pre=lambda d: (open(f"{d}/src/app.py", "a").write("# MUTANT\n"),
+                                         write(f"{d}/.git/bdd-mutation.json", '{"paths": ["src/app.py"], "created": [], "dirty": []}')))
+check(done(its) and "MUTANT" not in git("log", "-p", "--all", cwd=iv.repo).out, "E20b:D: a stopped mutant put back, never committed")
+
+# E21, E26:D: fixable work outranks a question: a conflict named in a red round is carried and asked once
+# nothing is fixable; the answer is its own turn.
+iv, its = dcase("d-e26", writer=lambda pk, pr: code_good(pk, pr, **(CONFLICT(["home/R7", "home/R34"], "R34 hides the photos R7.a counts")
+                                                                   if pk["n"] == 1 else {})),
+                plan={"1": {"verdict": "repair"}}, answers=["Q1: R7: read the alt attribute"])
+at = [it["decide"]["n"] for it in its if it.get("decide", {}).get("ask")]
+check(at == [2] and "home/R7, home/R34" in asks(its)[0] and done(its) and "amend" in [it["pick"]["kind"] for it in its],
+      "E21, E26:D: a conflict named in a red round is carried and asked at turn 2, when nothing is fixable", str((at, kinds(its))))
+
+# B1 (texts 8, 9): a conflict that names only `task` or `format` stops; one that names a rule or a
+# decision besides is a question of its owner, `task` and `format` left out of the ids shown, text 8 last.
+iv, its = dcase("d-b1-owner", writer=lambda pk, pr: code_good(pk, pr, **(CONFLICT(["task", "home/R26"], "the task asks to copy the content")
+                                                                       if pk["n"] == 1 else {})), answers=["Q1: R26: the operator enters it"])
+a = asks(its)
+check(a and "**Q1** (for the owner; home/R26): The writer cannot meet both: the task asks to copy the content One side of this is the "
+      "pack's own text, which no answer changes: an answer can change, drop or move only the rule or decision named here." in a[0]
+      and json.loads(its[0]["decide"]["asks"])[0]["ids"] == ["home/R26"] and its[0]["decide"]["whom"] == "owner",
+      "B1, E57:D: [task, home/R26] is asked of the owner with ids [home/R26] and text 8", a[0] if a else str(stopped(its)))
+iv, its = dcase("d-b1-arch", writer=lambda pk, pr: code_good(pk, pr, **(CONFLICT(["task", "A22"], "the task text forbids what A22 needs")
+                                                                      if pk["n"] == 1 else {})), answers=["Q1: A22: keep"])
+check(its[0]["decide"]["ask"] and json.loads(its[0]["decide"]["asks"])[0] == {
+    "role": "architect", "ids": ["A22"], "question": "The writer cannot meet both: the task text forbids what A22 needs One side of this "
+    "is the pack's own text, which no answer changes: an answer can change, drop or move only the rule or decision named here."}
+    and its[0]["decide"]["whom"] == "architect" and "architecture.owner.md" in its[1]["pick"]["prompt"],
+      "B1:D: [task, A22] is asked of the architect with ids [A22]; the answer goes to the architect's log", its[0]["decide"]["asks"])
+for ids in (["task"], ["task", "format"]):
+    iv, its = dcase(f"d-b1-{'-'.join(ids)}", writer=lambda pk, pr, ids=ids: code_good(pk, pr, **CONFLICT(ids, "the task contradicts itself")))
+    st = stopped(its)
+    check(st and st[0] == "decide" and "the writer finds the pack's own text in conflict" in st[1] and not asks(its),
+          f"B1, E57b:D: a conflict that names only {ids} is a technical stop", str(st))
+
+# E58:D: a conflict of two decisions is the architect's.
+iv, its = dcase("d-e58", writer=lambda pk, pr: code_good(pk, pr, **(CONFLICT(["A22", "A25"], "TypeScript 7 against the pinned linter")
+                                                                  if pk["n"] == 1 else {})), answers=["Q1: A22: keep TypeScript 5.9"])
+check(its[0]["decide"]["whom"] == "architect" and done(its) and "## Round" in iv.file("docs/architecture/architecture.owner.md"),
+      "E58:D: a conflict of decisions is asked of the architect and logged in the architect's log", str(kinds(its)))
+
+# E59 (5.1, text 36): the same conflict, asked and answered, and the answer changed none of its ids: the
+# writer names it again: a technical stop at decide, not a second ask.
+R26 = lambda pk, pr: code_good(pk, pr, **CONFLICT(["home/R26"]))  # noqa: E731
+iv, its = dcase("d-e59", writer=R26, answers=["Q1: R26: as written", "Q1: R26: as written", "Q1: R26: as written"])
+st = stopped(its)
+check(st and st[0] == "decide" and len(asks(its)) == 1 and "The conflict on home/R26 was asked and answered (docs/requirements/home.owner.md, "
+      "round 2), and the answer changed none of them; the writer still cannot meet both: the content step's record does not exist. "
+      "No answer in this delivery reaches it. It is settled where its text is written: the requirements of home, the architecture, "
+      "or the pack's task text." in st[1],
+      "E59:D: the same conflict after an answer that changed none of its ids: text 36's stop, asked once", str((st, len(asks(its)))))
+# The second ask: the answer changed the rule, so the text is new: asked once more; a third time stops.
+R26_RULE = "  - id: R26\n    rule: \"The home page shall show the content step's record.\"\n    verify: review\n    how: \"read it\"\n"
+
+
+def r26_amend(pk, pr):
+    if pk["kind"] == "amend":
+        write(DREQ, read(DREQ).replace("step's record", "step's record, as entered" if pk["k"] == 1 else "step's record, by hand", 1))
+        return {**REPLY0, "summary": "R26"}
+    return R26(pk, pr)
+
+
+iv, its = dcase("d-e59b", writer=r26_amend, answers=["Q1: R26: add it", "Q1: R26: by hand", "Q1: R26: still"],
+                pre=lambda d: (write(f"{d}/{DREQ}", read(f"{d}/{DREQ}") + R26_RULE), git("add", "-A", cwd=d),
+                               git("commit", "-qm", "requirements: R26", cwd=d), git("push", "-q", cwd=d)))
+st = stopped(its)
+check(len(asks(its)) == 2 and st and st[0] == "decide" and "was asked and answered twice" in st[1],
+      "E59:D: an answer that changed the conflict's rule: asked once more; a third time is the stop", str((len(asks(its)), st)))
+
+# E56 (5.3, text 39): the rehearsal's deploy.provision fails with class `script` in two author turns
+# running, the code changed between them: a technical stop, once; the resume runs the rehearsal again with
+# no writer; failing the same way it is the writer's repair, and the stop is not taken again.
+REH = {"verdict": "repair", "stage": "rehearsal", "class": "script", "command": "provision", "reason": "deploy.provision exited 1"}
+iv, its = dcase("d-e56", plan={"1": REH, "2": REH, "3": REH}, kind="foundation")
+st = stopped(its)
+check(st and st[0] == "decide" and kinds(its) == ["author1", "author2"] and "The rehearsal's deploy.provision failed in two rounds "
+      "running, with the code changed between them. When the provider is down or refusing, this is not the writer's: resume the run "
+      "when it answers. A resume runs the rehearsal again without a writer; if it fails the same way, the writer gets its next turn."
+      in st[1], "E56:D: the same rehearsal failure in two author turns: text 39's stop", str(st))
+again = iv.iterate(in_repo(code_good), ready_r)
+check(again.get("pick", {}).get("writer") == "none" and again.get("decide", {}).get("done") is False and not again.get("stop"),
+      "E56:D: the resume runs the rehearsal again with no writer; failing the same way, the writer's repair", str(again.get("stop")))
+iv.prev_ask = ""
+nxt = iv.iterate(in_repo(code_good), ready_r)
+check(nxt.get("pick", {}).get("writer") == "code" and not nxt.get("stop"),
+      "E56:D: the next author turn is the writer's, and the same failure stops nothing again", str(nxt.get("stop")))
+iv, its = dcase("d-e56b", plan={"1": REH, "2": {**REH, "command": "deploy"}, "3": {**REH, "verdict": "repair", "stage": "gates",
+                                                                                  "class": "gates", "command": ""}}, kind="foundation")
+check(done(its) and not stopped(its), "E56:D: a different command, or a gates-stage failure, never stops", str((kinds(its), stopped(its))))
+
+# E36:D: a code turn that changes nothing and answers nothing, with work left, stops; one after an
+# answer does not.
+iv, its = dcase("d-e36", writer=lambda pk, pr: (writer_json(pk), {"done": True, "green": True, "red_cause": "", "summary": ""})[1]
+                if pk["n"] == 2 else code_good(pk, pr),
+                reviewer=review_d({n: {"verdict": "correct", "findings": [{"id": "F1", "for": "writer"}], "asks": []} for n in (1, 2)}))
+st = stopped(its)
+check(st and st[0] == "decide" and "round 2: the writer changed nothing and answered nothing" in st[1],
+      "E36:D: a turn that changed nothing and answered nothing, with findings left: a technical stop", str(st))
+check("**F1**: declined. No evidence given: the writer did not answer this finding." in read(f"{its[1]['pick']['dir']}/answers.md")
+      if os.path.isfile(f"{its[1]['pick']['dir']}/answers.md") else False,
+      "D: an open finding the writer did not answer goes to the reviewer as declined with no evidence (writer.ts)")
+iv, its = dcase("d-e2", writer=lambda pk, pr: (writer_json(pk), {"done": True, "green": True, "red_cause": "", "summary": ""})[1]
+                if pk["kind"] == "author" and pk["n"] == 2 else code_good(pk, pr),
+                reviewer=review_d({1: {"verdict": "ask", "findings": [{"id": "F2", "for": "owner", "ids": ["home/R1"]}],
+                                       "asks": [{"finding": "F2", "role": "owner", "question": "keep R1?"}]}}),
+                answers=["Q1: keep R1 as it is"])
+check(done(its) and kinds(its) == ["author1", "amend1", "author2"] and revision(iv) == 3,
+      "E2:D: an answer that changes no text is committed with its log; the code turn after it may change nothing", str(kinds(its)))
+
+# E6, E7, E10, E10b:D: the answer's turn as in the tests (S6): `blocked`, the ids check, a repair once.
+iv, its = dcase("d-e6", writer=by_kind({"amend1": lambda pk, pr: {**REPLY0, "blocked": [{"ids": ["home/R5"], "why": "it contradicts R5"}]}},
+                                       default=code_good), reviewer=review_d({1: ASK_R7}),
+                answers=[ANS_D, "B1: then R5 waits"])
+a = asks(its)
+check(len(a) >= 2 and "**B1** (answer) home/R5, home/R7: your answer cannot be applied as given: it contradicts R5" in a[1],
+      "E6:D: a blocked answer is asked again, the blocked id joining the ids asked", a[1][:300] if len(a) > 1 else str(stopped(its)))
+iv, its = dcase("d-e7", writer=by_kind({"amend1": in_place(lambda: (write(DREQ, read(DREQ).replace("nobody touches it", "nobody at all touches it")),
+                                                                    write(DREQ, read(DREQ).replace(R7_OLD, R7_NEW)))),
+                                        "amend2": in_place(lambda: write(DREQ, read(DREQ).replace("nobody at all touches it", "nobody touches it")))},
+                                       default=code_good), reviewer=review_d({1: ASK_R7}), answers=[ANS_D])
+check(its[1]["gate"]["verdict"] == "fail" and "changed ids nobody asked about: home/R5" in its[1]["gate"]["output"]
+      and kinds(its)[:3] == ["author1", "amend1", "amend2"] and done(its),
+      "E7, E10:D: an id nobody asked about fails the check; the repair is the same turn with the check's words", str(kinds(its)))
+iv, its = dcase("d-e15a", writer=by_kind({"amend1": lambda pk, pr: (write("src/app.py", "x\n"), code_good(pk, pr))[1]}, default=code_good),
+                reviewer=review_d({1: ASK_R7}), answers=[ANS_D])
+st = stopped(its)
+check(st and st[0] == "after" and "the amend writer changed paths outside its write-set: src/app.py" in st[1],
+      "E15a:D: the answer's turn writes outside its set (here the code): a stop", str(st))
+iv, its = dcase("d-e15t", writer=by_kind({"amend1": lambda pk, pr: (write(DSPEC, read(DSPEC) + "// the answer's writer\n"),
+                                                                    code_good(pk, pr))[1]}, default=code_good),
+                reviewer=review_d({1: ASK_R7}), answers=[ANS_D])
+st = stopped(its)
+check(st and st[0] == "after" and DSPEC in st[1], "S7, text 34: the answer's writer never writes tests/ in the delivery", str(st))
+iv, its = dcase("d-e52x", writer=by_kind({"tests1": lambda pk, pr: (write("src/app.py", "x\n"), code_good(pk, pr))[1]}, default=code_good),
+                reviewer=review_d({1: ASK_R7}), answers=[ANS_D])
+st = stopped(its)
+check(st and st[0] == "after" and "the tests writer changed paths outside its write-set: src/app.py" in st[1],
+      "E52:D: the tests turn writes only tests/", str(st))
+
+# E29c, E29w, E30:D: a turn recorded before a stop is not written again; one that died before is.
+iv, its = dcase("d-e29w", kills={"author1": "write"})
+check(done(its) and [it["pick"]["writer"] for it in its] == ["code", "code"] and subjects(iv).count("code: round 1") == 1,
+      "E29w:D: written again on resume; one commit")
+iv, its = dcase("d-e30", kills={"author1": "decide"})
+check(done(its) and kinds(its) == ["author1", "author1"] and its[1]["pick"]["writer"] == "none" and subjects(iv).count("code: round 1") == 1
+      and "validate" in its[1]["outs"],
+      "E30:D: resumed after the pack's commit of the turn: no writer, its validation, review and decision again; counts as changed")
+iv, its = dcase("d-e29c", reviewer=review_d({1: ASK_R7}), answers=[ANS_D], kills={"tests1": "decide"})
+check(done(its) and kinds(its) == ["author1", "amend1", "tests1", "tests1", "author2"] and its[3]["pick"]["writer"] == "none"
+      and subjects(iv).count("tests: the answer's tests, round 1") == 1,
+      "E29c:D: a tests turn recorded before a stop is that turn again (read from git), not written again", str(kinds(its)))
+
+# E31, E37:D: the bound is the script's, in author turns: 6, one more per answer.
+iv, its = dcase("d-e37", reviewer=lambda n, pr: {"verdict": "correct", "findings": [{"id": f"N{n}", "for": "writer"}], "asks": []})
+st = stopped(its)
+check(st and st[0] == "decide" and "the delivery is not done after 6 author turns, the bound (6, and one more for each answer)" in st[1]
+      and len([k for k in kinds(its) if k.startswith("author")]) == 6,
+      "E37:D: at the bound with work left: a technical stop at decide", str(st))
+iv, its = dcase("d-e31", reviewer=lambda n, pr: ASK_R7 if n == 6 else {"verdict": "correct", "findings": [{"id": f"N{n}", "for": "writer"}],
+                                                                        "asks": []} if n < 6 else {"verdict": "ready", "findings": [], "asks": []},
+                answers=["Q1: R7 stays"])
+check(done(its) and [k for k in kinds(its) if k.startswith("author")][-1] == "author7",
+      "E31:D: an answer at the bound permits one more author turn", str(kinds(its)))
+
+# E34:D: the run dies in the answer's turn after its commit; a new run goes on from the checkout.
+iv, its = dcase("d-e34", reviewer=review_d({1: ASK_R7}), answers=[ANS_D], kills={"amend1": "decide"}, most=2)
+iv2 = DeliverRun("d-e34", repo=iv.repo, rid="run-d-e34-2")
+its2 = iv2.loop(writer=in_repo(code_good), reviewer=ready_r)
+check(ANS_D in git("show", f"HEAD:{DLOG}", cwd=iv.repo).out and done(its2), "E34:D: the answer survives; a new run goes on",
+      str((kinds(its2), stopped(its2))))
+
+# Open threads (round.ts): a thread left open is another round; settle-threads runs when the last
+# round left one.
+iv, its = dcase("d-threads", threads={"1": 1})
+check(done(its) and kinds(its) == ["author1", "author2"] and its[1]["pick"]["threads_open"] == 1 and "settle" in its[1]["outs"],
+      "D: an open review thread: another round, whose settle-threads runs (pick's threads_open, from the carry)", str(kinds(its)))
+
+# The write-set check never fires on a turn that only changes code and tests (the code writer may
+# correct a test with its line, E53a).
+iv, its = dcase("d-e53", writer=lambda pk, pr: (write(DSPEC, read(DSPEC) + "// corrected\n"), code_good(pk, pr))[1])
+check(done(its) and not asks(its), "E53:D: the code writer corrects a test; nobody asked; committed with the code")
 
 
 # The round's ticket save (bdd-round/scripts/round-save.ts) against the fake forge host, as Archon

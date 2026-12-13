@@ -1,0 +1,34 @@
+A person answered a question this sprint's delivery asked. The questions and the
+answer are logged, word for word, in $record.output.logged; the answer is the last
+round of each log. The questions were:
+
+$LOOP_PREV.round.output.questions
+
+The answer:
+
+$LOOP_PREV.ask.output.text
+
+Make the sprint's files say what the answer decides, and nothing more. The files you
+may change are the ones the sprint order `$start.output.order` lists under `files`
+with a hash (an entry with `unseal` is code: the writer's, not yours),
+in their formats (bdd pack: `.shared/docs/`, at $PACK_DIR in this run only). When the
+architect's answer opens a sealed file (a lifecycle script, the Compose file, a deploy
+file) for a decision of this sprint, add that one entry to
+`docs/architecture/interview/unseal.yaml` as the architecture format says (`path`,
+`decision`, `why` quoting the answer); the file itself is then the writer's to change,
+not yours. For a
+feature sprint (`kind: coding` in the order), a test whose example the answer changed
+is rewritten to check the changed example, and each test you change gets its line in
+`tests/changes.md` as `$PACK_DIR/.shared/docs/tests-format.md` ("After the code") says.
+Where the answer decides a question and changes no text (it settles a finding, or
+confirms what is written), change nothing: the log already holds it.
+
+This step may be running again after an interruption: read `git diff` first. What the
+answer decides may already be in the files; then it is not applied twice.
+
+Never touch the answer logs, `docs/order.yaml`, `docs/pack/frozen.json`, the code, or any
+file the order does not list (a script after you refuses the change otherwise and the
+run stops). Do not stage, commit, stash or push: the pack does that after you. Delete a
+file with plain `rm`. Reading git (`git diff`, `git status`, `git log`, `git show`) is
+fine. Reply with `summary`: what you changed, by file and id, or that the answer changes
+no text.

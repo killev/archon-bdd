@@ -26,90 +26,6 @@ export interface WorkflowOutputs {
     };
   };
   'bdd-deliver': {
-    start: {
-      readonly round: number;
-      readonly kind: 'foundation' | 'coding';
-      readonly dir: string;
-      readonly order: string;
-      readonly features: string;
-      readonly amend: boolean;
-      readonly task: string;
-    };
-    record: {
-      readonly key: string;
-      readonly committed: boolean;
-      readonly logged: ReadonlyArray<string>;
-    };
-    apply: {
-      readonly summary: string;
-    };
-    check: {
-      readonly changed: ReadonlyArray<string>;
-      readonly reopened: ReadonlyArray<string>;
-    };
-    reorder: {
-      readonly amended: boolean;
-      readonly revision: number;
-      readonly reopened: ReadonlyArray<string>;
-      readonly paths: ReadonlyArray<string>;
-      readonly paths_text: string;
-    };
-    brief: {
-      readonly work: string;
-      readonly writer: string;
-      readonly reopened: string;
-    };
-    commit_round: {
-      readonly committed: boolean;
-      readonly head: string;
-    };
-    writer: {
-      readonly changed: boolean;
-      readonly answered: boolean;
-      readonly answers: string;
-      readonly conflicts: string;
-      readonly machine: string;
-      readonly unanswered: string;
-    };
-    validate: {
-      readonly verdict: 'pass' | 'repair' | 'stop';
-      readonly head: string;
-      readonly reason: string;
-      readonly output: string;
-    };
-    'settle-threads': {
-      readonly answers: ReadonlyArray<{
-        readonly thread: string;
-        readonly reply: string;
-      }>;
-      readonly ask: boolean;
-      readonly summary: string;
-    };
-    threads: {
-      readonly open: number;
-      readonly summary: string;
-    };
-    ready: {
-      readonly ready: boolean;
-      readonly head: string;
-      readonly url: string;
-    };
-    round: {
-      readonly done: boolean;
-      readonly ask: boolean;
-      readonly reason: string;
-      readonly summary: string;
-      readonly rounds: number;
-      readonly report: string;
-      readonly report_json: string;
-      readonly validation_red: string;
-      readonly pr_url: string;
-      readonly threads_open: number;
-      readonly verdict: string;
-      readonly questions: string;
-      readonly asks: string;
-      readonly conflicts: string;
-    };
     'update-pr-body': {
       readonly changed: boolean;
       readonly summary: string;
@@ -645,13 +561,19 @@ export interface WorkflowOutputs {
   'bdd-round': {
     pick: {
       readonly kind: 'author' | 'amend' | 'tests' | 'none';
-      readonly writer: 'write' | 'apply' | 'none';
+      readonly writer: 'write' | 'apply' | 'code' | 'none';
       readonly n: number;
       readonly k: number;
       readonly key: string;
       readonly logged: boolean;
       readonly logs: string;
       readonly prompt: string;
+      readonly order_kind: '' | 'foundation' | 'coding';
+      readonly order: string;
+      readonly dir: string;
+      readonly task: string;
+      readonly reopened: string;
+      readonly threads_open: number;
     };
     write: {
       readonly replies: ReadonlyArray<{
@@ -714,6 +636,7 @@ export interface WorkflowOutputs {
       readonly changed: ReadonlyArray<string>;
       readonly put_back: ReadonlyArray<string>;
       readonly note: string;
+      readonly answers: string;
     };
     gate: {
       readonly verdict: 'pass' | 'fail';
@@ -728,6 +651,32 @@ export interface WorkflowOutputs {
       readonly review: 'checker' | 'source' | 'tests' | 'none';
       readonly review_prompt: string;
       readonly subject: string;
+    };
+    validate: {
+      readonly verdict: 'pass' | 'repair' | 'stop';
+      readonly stage: string;
+      readonly class: string;
+      readonly command: string;
+      readonly head: string;
+      readonly reason: string;
+      readonly output: string;
+    };
+    'settle-threads': {
+      readonly answers: ReadonlyArray<{
+        readonly thread: string;
+        readonly reply: string;
+      }>;
+      readonly ask: boolean;
+      readonly summary: string;
+    };
+    threads: {
+      readonly open: number;
+      readonly summary: string;
+    };
+    ready: {
+      readonly ready: boolean;
+      readonly head: string;
+      readonly url: string;
     };
     review: {
       readonly findings: ReadonlyArray<{
@@ -771,6 +720,12 @@ export interface WorkflowOutputs {
       readonly asked: boolean;
       readonly note: string;
       readonly turn: string;
+      readonly reason: string;
+      readonly summary: string;
+      readonly report: string;
+      readonly report_json: string;
+      readonly pr_url: string;
+      readonly threads_open: number;
     };
   };
   'bdd-snapshot': {
@@ -954,12 +909,6 @@ export const OUTPUT_ENUMS = {
     },
   },
   'bdd-deliver': {
-    start: {
-      kind: ['foundation', 'coding'],
-    },
-    validate: {
-      verdict: ['pass', 'repair', 'stop'],
-    },
     report: {
       outcome: ['delivered'],
     },
@@ -1050,7 +999,8 @@ export const OUTPUT_ENUMS = {
   'bdd-round': {
     pick: {
       kind: ['author', 'amend', 'tests', 'none'],
-      writer: ['write', 'apply', 'none'],
+      writer: ['write', 'apply', 'code', 'none'],
+      order_kind: ['', 'foundation', 'coding'],
     },
     write: {
       'replies[].done': ['fixed', 'declined'],
@@ -1064,6 +1014,9 @@ export const OUTPUT_ENUMS = {
     },
     commit: {
       review: ['checker', 'source', 'tests', 'none'],
+    },
+    validate: {
+      verdict: ['pass', 'repair', 'stop'],
     },
     review: {
       'findings[].fix_by': ['writer', 'owner', 'architect'],

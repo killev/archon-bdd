@@ -108,7 +108,7 @@ ANSWERS = json.dumps([{"thread": "T1", "reply": "It is not any more: fixed in th
 def threads(name):
     art = f"{F}/art-{name}"
     os.makedirs(art)
-    return host("bdd-deliver/scripts/threads.ts", state=STATE, cwd=F, log=f"{F}/{name}.log",
+    return host("bdd-round/scripts/threads.ts", state=STATE, cwd=F, log=f"{F}/{name}.log",
                 inputs={"pr": json.dumps({"repo": REPO, "number": 3, "url": "https://github.com/acme/shop/pull/3"}),
                         "answers": ANSWERS},
                 engine={"ARTIFACTS_DIR": art})

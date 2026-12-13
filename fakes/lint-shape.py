@@ -7,11 +7,14 @@ Fails on:
   used); an entry point (archon-plugin.json) whose file is not there; a binding, an include or a
   child run that names a workflow the pack does not have;
 - **symmetry**: the two requirements workflows, and the two ships, have the same step ids in the
-  same order (a step one branch lacks is there as an explicit "none"); the amendment's six steps,
-  written out in bdd-deliver and in bdd-tests, have the same ids in the same order and call the
-  same scripts (the same script node, or the same `<gate>.py <command>` from bash). Since rc.23 S6
-  bdd-tests runs its answers on the shared round (bdd-round), so it is left out by name until
-  bdd-deliver follows in S7 and the rule goes; bdd-deliver alone still has the six in order;
+  same order (a step one branch lacks is there as an explicit "none"). (The amendment's six steps,
+  once written out in bdd-deliver and in bdd-tests, are the shared round's amend turn since rc.23
+  S6 and S7: the rule that held the two copies equal went with them);
+- **the delivery's nodes in the round** (rc.23 S7): the block's nine nodes of the delivery (`code`,
+  `mutate`, `validate`, `pr`, the two review includes, `settle-threads`, `threads`, `ready`) and
+  `decide` read what rc.22's `start`, `brief`, `writer`, `commit_round` and `round` gave them from
+  `pick`, `after`, `commit` and the carry: none names one of those five, or `$LOOP_PREV` (only
+  `pick` reads the last iteration);
 - **waits**: every wait for a person is a loop's last step: inside a `loop_group`, and no step of
   that loop depends on it; or, in a workflow that is only ever included as the single node of a
   `loop_group` (the shared round, bdd-round), a step of that workflow no other step depends on;
@@ -40,8 +43,8 @@ PACK = os.path.dirname(FAKES)
 
 ROUND = "bdd-round"
 PAIRS = [("bdd-foundation-requirements", "bdd-sprint-requirements"), ("bdd-foundation-ship", "bdd-sprint-ship")]
-AMENDMENT = ("record", "apply", "check", "reorder", "save", "commit")
-AMENDED = ("bdd-deliver",)  # bdd-tests left out by name: its answers are the shared round's (rc.23 S6)
+DELIVERY = ("code", "mutate", "validate", "pr", "review_foundation", "review_sprint", "settle-threads", "threads", "ready", "decide")
+GONE = ("start", "brief", "writer", "commit_round", "round")
 CHILD = ("features", "bdd-interview-feature")
 
 
@@ -152,23 +155,20 @@ def main():
         ib = [n["id"] for n in wfs[b][1]["nodes"]]
         if ia != ib:
             problems.append(f"symmetry: {a} has steps {ia}, {b} has {ib}; a step one branch lacks is an explicit none")
-    copies = []
-    for name in AMENDED:
-        if name not in wfs:
-            problems.append(f"amendment: {name} is not in the pack")
-            continue
-        loop = next((n["loop_group"]["nodes"] for n in wfs[name][1]["nodes"] if "loop_group" in n), [])
-        steps = [n for n in loop if n["id"] in AMENDMENT]
-        copies.append((name, [n["id"] for n in steps], {n["id"]: calls(n) for n in steps}))
-        if [n["id"] for n in steps] != list(AMENDMENT):
-            problems.append(f"amendment: {name} has {[n['id'] for n in steps]}; it has {list(AMENDMENT)}, in that order")
-    if len(copies) == 2:
-        (a, ia, ca), (b, ib, cb) = copies
-        if ia != list(AMENDMENT) or ib != list(AMENDMENT):
-            problems.append(f"amendment: {a} has {ia}, {b} has {ib}; both have {list(AMENDMENT)}, in that order")
-        for step in AMENDMENT:
-            if ca.get(step) != cb.get(step):
-                problems.append(f"amendment: step {step} runs {ca.get(step)!r} in {a} and {cb.get(step)!r} in {b}")
+    block = wfs.get(ROUND, (None, None))[1]
+    if block is None:
+        problems.append(f"the round: {ROUND} is not in the pack")
+    else:
+        ids = {n["id"] for n in block["nodes"]}
+        for nid in DELIVERY:
+            if nid not in ids:
+                problems.append(f"{ROUND}: the delivery's node {nid} is not in the block")
+                continue
+            text = yaml.safe_dump(next(n for n in block["nodes"] if n["id"] == nid))
+            named = sorted({g for g in GONE if re.search(rf"\${re.escape(g)}\.", text)} | ({"$LOOP_PREV"} if "$LOOP_PREV" in text else set()))
+            if named:
+                problems.append(f"{ROUND}: {nid} reads {', '.join(named)}: rc.22's nodes are no nodes of the block; "
+                                "it reads pick, after, commit and the carry")
     for p in problems:
         print(f"FAIL {p}")
     print(f"lint-shape: {len(problems)} finding(s), {len(wfs)} workflows, {len(seen)} reached")

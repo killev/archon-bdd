@@ -232,23 +232,67 @@ if r.rc == 0 and head() == held and there() == head() and '"outcome": "committed
     ok("result after it commits nothing and passes")
 else:
     fail(f"result: exit {r.rc}: {r.out.rstrip()}")
-# bdd-deliver's commit_round (rc.19): the writer's files committed and pushed by the pack.
-put("src/e.txt", "e\n")
-node_bash(f"{PACK}/bdd-deliver/bdd-deliver.yaml", "commit_round", f"{W}/commit_round_code.sh",
-          {"$start.output.round": "'1'", "$implement.output.summary": "'built e'"})
-r = run(["bash", f"{W}/commit_round_code.sh"], cwd=CO, merge=True)
-if r.rc == 0 and there() == head() and subject() == "code: round 1":
-    ok("bdd-deliver's commit_round commits the writer's files and pushes them")
+# bdd-deliver's author turn (rc.23 S7: rc.22's commit_round is the shared round's `commit`, place deliver):
+# pick, the code writer's files, after, gate, commit, in the same checkout and the same run as the tests'
+# turn above (in a ship bdd-tests and bdd-deliver are includes of one run). The delivery reads the order.
+put("docs/order.yaml", "order: 1\nrevision: 1\nsprint: 2\nproduct: 1\nkind: coding\nfeatures: [f]\nbase: "
+    + g("rev-list", "--max-parents=0", "HEAD") + "\nfiles: []\ndone: all\nreview: []\noperator: []\n")
+r = pub("commit", "-m", "requirements: the order, frozen", "--", "docs/order.yaml")
+if r.rc != 0 or there() != head():
+    fail(f"the order's commit: exit {r.rc}: {r.out}")
+
+
+def deliver_env(rid):
+    return {"ARTIFACTS_DIR": RART, "ARCHON_NODE_EXECUTION": json.dumps({"runId": rid}), "PACK_DIR": PACK,
+            **{f"INPUTS_{k.upper()}": v for k, v in {"place": "deliver", "upstream": "order", "review": "code", "policy": "deliver",
+                                                      "whom": "ids", "bound": "6", "order": "docs/order.yaml",
+                                                      "repo": "file:" + f"{W}/remote.git", "pull_request": "", "base": "", "since": "",
+                                                      "mutate": ""}.items()}}
+
+
+def deliver_turn(rid, writer):
+    """One author turn of the delivery up to its commit: the outputs as the block passes them."""
+    env, out = deliver_env(rid), {}
+    for step in ("pick", "after", "gate", "commit"):
+        extra = {"THIS_CODE": json.dumps({"summary": "built e"}), "THIS_WRITE": "", "THIS_APPLY": ""} if step == "after" else \
+            {"THIS_GATE": json.dumps(out["gate"])} if step == "commit" else {}
+        r = run(["python3", "-B", f"{PACK}/.shared/gates/round.py", step], cwd=CO, extra_env={**env, **extra})
+        if r.rc:
+            return out, f"{step}: exit {r.rc}: {r.err.rstrip()[-600:]}"
+        out[step] = json.loads(r.out)
+        if step == "pick":
+            writer()
+    return out, ""
+
+
+turn, err = deliver_turn("run-push", lambda: put("src/e.txt", "e\n"))
+if not err and there() == head() and subject() == "code: round 1" and turn["commit"]["committed"] \
+        and g("show", "--name-only", "--format=", "HEAD") == "src/e.txt" and "turn: run-push deliver author1" in g("log", "-1", "--format=%B"):
+    ok("bdd-deliver's author turn commits the writer's files as `code: round 1` and pushes them")
 else:
-    fail(f"commit_round (deliver): exit {r.rc}: {r.out.rstrip()}")
-put("src/f.txt", "f\n")
-g("add", "src/f.txt")
-git("commit", "-q", "-m", "the implementer committed and did not push", cwd=CO)
-held = head()
-r = run(["bash", f"{W}/commit_round_code.sh"], cwd=CO, merge=True)
-if r.rc == 0 and head() == held and there() == head():
+    fail(f"the delivery's commit: {err} {turn.get('commit')} {subject()}")
+# The same run's bdd-tests turn committed `turn: run-push tests author1` above: the delivery's own author turn 1
+# is not that one, so its code writer runs (a turn found as recorded gets no writer).
+if turn.get("pick", {}).get("writer") == "code":
+    ok("the delivery's author turn 1 after bdd-tests' in the same run gets its code writer")
+else:
+    fail(f"the delivery's author turn 1 after bdd-tests' in the same run: pick gave writer {turn.get('pick', {}).get('writer')!r} "
+         f"(resumed: the marker of bdd-tests' commit is taken for the delivery's own), want 'code'")
+# A writer that committed by itself and did not push (another run: a fresh turn 1).
+RART = f"{W}/round-art-2"
+os.makedirs(RART)
+
+
+def own_commit():
+    put("src/f.txt", "f\n")
+    g("add", "src/f.txt")
+    git("commit", "-q", "-m", "the implementer committed and did not push", cwd=CO)
+
+
+turn, err = deliver_turn("run-push-2", own_commit)
+if not err and turn["commit"]["committed"] is False and subject() == "the implementer committed and did not push" and there() == head():
     ok("and pushes a commit the writer made itself, committing nothing more")
 else:
-    fail(f"commit_round (deliver) after a writer's commit: exit {r.rc}: {r.out.rstrip()}")
+    fail(f"the delivery's commit after a writer's commit: {err} {turn.get('commit')} {subject()}")
 
 finish()

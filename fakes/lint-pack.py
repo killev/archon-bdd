@@ -23,6 +23,8 @@ Fails on, anywhere in the pack outside fakes/ and the allow-list (fakes/lint-all
   holds the git sentence is a writer's, its role the place's (architecture: A; feature, source,
   product: R; tests, deliver: C); a `*.write.md` text is the block's `write` node's and holds its
   role's sentence exactly once and no other; any other writer text is `apply`'s and holds none;
+  `first.md` and `again.md` are the delivery's code writer's (rc.23 S7: the block's `code`, an
+  include of bdd-implement, whose `turn` holds the role's sentence and the `mcp`) and hold none;
   a text without the git sentence holds none. In the block, `write` declares exactly that `mcp`
   and no other node declares one.
 
@@ -208,6 +210,7 @@ def context7_findings():
     return out
 
 
+CODE_TEXTS = ("first.md", "again.md")  # the code writer's: its role's sentence is bdd-implement's command's
 TEXT_ROLES = {"architecture": "A", "feature": "R", "source": "R", "product": "R", "tests": "C", "deliver": "C"}
 ROUND_WF = "bdd-round"
 
@@ -222,7 +225,7 @@ def round_text_findings():
         rel = f"{ROUND_WF}/texts/{f}"
         folded = _fold(open(os.path.join(texts, f), encoding="utf-8").read())
         counts = {r: folded.count(_fold(t)) for r, t in CONTEXT7.items()}
-        place, what = (f[:-3].split(".", 1) + [""])[:2]
+        place, what = ("deliver", "code") if f in CODE_TEXTS else (f[:-3].split(".", 1) + [""])[:2]
         if GIT_SENTENCE not in folded:
             if any(counts.values()):
                 out.append((rel, "context7: a context7 sentence in a text that is no writer's", f, 0))

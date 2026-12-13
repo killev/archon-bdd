@@ -5,7 +5,8 @@ applied, before the order and the changed files are saved into the ticket and co
 
   amend.py check --kind foundation|coding --round <n> [--keep <file>]
       Checks what the working tree changed against HEAD (the last commit, before the answer):
-      only the order's hashed files, the answer logs, and for a feature sprint the tests; never a
+      only the order's hashed files, the answer logs, and for a feature sprint tests/changes.md
+      (the `requirements:` line below; since rc.23 S7 the tests are a `tests` turn's); never a
       file the order lists as `unseal` (sealed code for the writer, not an answer's text). An
       answer may open a sealed file for this sprint (a feature sprint's delivery only): an entry
       added to docs/architecture/interview/unseal.yaml, checked as the architecture interview's
@@ -14,7 +15,7 @@ applied, before the order and the changed files are saved into the ticket and co
       feature sprint whose requirements or architecture changed, one `requirements:` line in
       tests/changes.md (before the gates: the tests' form reads it); the kind's gates
       (foundation: the architecture and app.yaml's form; coding: the requirements' and the
-      architecture's forms, the tests' form); the frozen record written again. Prints JSON
+      architecture's forms); the frozen record written again. Prints JSON
       {changed: [paths], reopened: [ids]} and exits 0; exits 1 with the problems when a path
       outside those, or a failing gate, is found. With --keep, the reopened ids are added to that
       JSON list, where they wait until a review has read them (bdd-deliver's round script takes
@@ -102,7 +103,9 @@ def allowed(path, order, kind, stage="deliver"):
         return True
     if path == orders.UNSEAL:
         return kind == "coding" and stage == "deliver"
-    return kind == "coding" and path.startswith("tests/")
+    # The tests are not the answer's (rc.23 S7: a `tests` turn rewrites them after it); only the
+    # `requirements:` line this check writes into tests/changes.md is.
+    return kind == "coding" and stage == "deliver" and path == CHANGES
 
 
 def unseal_problems(order):
@@ -135,8 +138,7 @@ def gates(kind, stage="deliver"):
         cmds = [[sys.executable, "-B", os.path.join(GATES, "architecture.py"), "--form-only"],
                 [sys.executable, "-B", os.path.join(GATES, "launch.py"), "form", "--kind", "foundation"]]
     else:
-        cmds = [["bash", os.path.join(GATES, "validate.sh"), "requirements"],
-                [sys.executable, "-B", os.path.join(GATES, "tests.py"), "static"]]
+        cmds = [["bash", os.path.join(GATES, "validate.sh"), "requirements"]]
     problems = []
     for cmd in cmds:
         code, out = run_gate(cmd)

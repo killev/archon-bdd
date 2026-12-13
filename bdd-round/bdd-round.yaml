@@ -8,31 +8,36 @@ description: |
   step is a command of .shared/gates/round.py, which keeps the round's state in
   $ARTIFACTS_DIR/round/<place>/.
 
+  The delivery (bdd-deliver) has nine nodes of its own, skipped in every other place: its code
+  writer (`code`, bdd-implement), then after its commit the mutation step (a feature sprint), the
+  validation at that head, and on a passing validation the pull request, the reviewer of the
+  order's kind, the review threads and the pull request marked ready.
+
   NOT for: running by hand. Each place includes it as the only node of its loop_group, whose
   until_bash reads `$round.output.done`.
 
 inputs:
   place:
     required: true
-    description: "The place: `architecture`, `feature`, `source`, `product` or `tests` (the places switched so far)."
+    description: "The place: `architecture`, `feature`, `source`, `product`, `tests` or `deliver`."
   feature:
     default: ""
     description: "The feature's id, in the feature interview and the source loop."
   own:
-    required: true
-    description: "The author turn's write-set: paths and globs, space-separated (a folder ends with `/`)."
+    default: ""
+    description: "The author turn's write-set: paths and globs, space-separated (a folder ends with `/`); none in the delivery, whose code writer may change all but docs/ and the sealed files."
   gate:
-    required: true
-    description: "The author turn's gate table (round.py's TABLES)."
+    default: ""
+    description: "The author turn's gate table (round.py's TABLES); empty: the place's own."
   review:
     required: true
-    description: "The reviewer of an author turn: `checker`, `source` or `tests`."
+    description: "The reviewer of an author turn: `checker`, `source`, `tests`, or `code` (the delivery's two review includes)."
   policy:
     required: true
-    description: "What a turn's result decides (round.py's POLICIES): `interview`, `source`, `product` or `tests`."
+    description: "What a turn's result decides (round.py's POLICIES): `interview`, `source`, `product`, `tests` or `deliver`."
   whom:
     default: owner
-    description: "Who is asked: `owner` or `architect`."
+    description: "Who is asked: `owner`, `architect`, or `ids` (the delivery: by the ids of each question)."
   kind:
     default: ""
     description: "The sprint's kind: `foundation` or `coding`."
@@ -63,6 +68,18 @@ inputs:
   repo:
     default: ""
     description: "The sprint's repository, `<host>/<owner>/<name>`: a place that commits pushes there at once (publish.py)."
+  order:
+    default: ""
+    description: "The delivery: the sprint order the ship committed and froze (empty: docs/order.yaml)."
+  pull_request:
+    default: ""
+    description: "The delivery: the number of the sprint's draft pull request (the rehearsal needs it)."
+  since:
+    default: ""
+    description: "The delivery: the commit the writer starts from (the reviewers' first diff starts there); empty: the order's base."
+  mutate:
+    default: ""
+    description: "The delivery: the heading of tests/mutations.md under which bdd-mutate runs, once, in a feature sprint."
 
 returns: decide
 
@@ -81,14 +98,22 @@ nodes:
       type: object
       properties:
         kind: { type: string, enum: [author, amend, tests, none] }
-        writer: { type: string, enum: [write, apply, none] }
+        writer: { type: string, enum: [write, apply, code, none] }
         n: { type: integer }
         k: { type: integer }
         key: { type: string }
         logged: { type: boolean }
         logs: { type: string }
         prompt: { type: string }
-      required: [kind, writer, n, k, key, logged, logs, prompt]
+        # The delivery's (S7): what start and brief gave its nodes. Empty in every other place, and on
+        # the delivery's amend and tests turns `order_kind` is empty, which keeps the nine nodes out.
+        order_kind: { type: string, enum: ["", foundation, coding] }
+        order: { type: string }
+        dir: { type: string }
+        task: { type: string }
+        reopened: { type: string }
+        threads_open: { type: integer }
+      required: [kind, writer, n, k, key, logged, logs, prompt, order_kind, order, dir, task, reopened, threads_open]
 
   # The answer's log into the ticket at once, beside the writer's turn: a run cancelled while the
   # writer works keeps the answer.
@@ -169,17 +194,28 @@ nodes:
     output_format: *reply
     prompt: "$pick.output.prompt"
 
+  # The delivery's code writer: bdd-implement (its own model and loop), on the task text and the order
+  # (first.md, again.md); it hands back its answers, conflicts and machine failures in writer.json.
+  - id: code
+    depends_on: [pick]
+    when: "$pick.output.writer == 'code'"
+    include: bdd-implement
+    with:
+      work: "$pick.output.prompt"
+
   # The write-set: a protected input is put back, any other path outside the turn's set stops the
-  # run with nothing of the turn recorded; the reply kept.
+  # run with nothing of the turn recorded; the reply kept (the code writer's: its writer.json, and
+  # the answers for the reviewer).
   - id: after
-    depends_on: [pick, write, apply]
+    depends_on: [pick, write, apply, code]
     trigger_rule: none_failed_min_one_success
     bash: |
       exec 3>&1 1>&2
       set -euo pipefail
       w=$write.output
       a=$apply.output
-      export THIS_WRITE="$w" THIS_APPLY="$a"
+      c=$code.output
+      export THIS_WRITE="$w" THIS_APPLY="$a" THIS_CODE="$c"
       python3 -B "$PACK_DIR/.shared/gates/round.py" after >&3
     output_format:
       type: object
@@ -188,7 +224,8 @@ nodes:
         changed: { type: array, items: { type: string } }
         put_back: { type: array, items: { type: string } }
         note: { type: string }
-      required: [ok, changed, put_back, note]
+        answers: { type: string }
+      required: [ok, changed, put_back, note, answers]
 
   # The place's gate table, before anything is recorded.
   - id: gate
@@ -239,6 +276,158 @@ nodes:
         review_prompt: { type: string }
         subject: { type: string }
       required: [head, committed, review, review_prompt, subject]
+
+  # --- The delivery's own nodes (S7), after its commit: rc.22's order, commit -> mutate -> validate
+  # (bdd-mutate refuses a checkout that differs from HEAD outside tests/; ready holds the validated
+  # head to the checkout's). Each is skipped in every other place: `order_kind` is empty there.
+
+  # A feature sprint only, once (its heading in tests/mutations.md): realistic mistakes put
+  # into the code, the tests strengthened against those they let through.
+  - id: mutate
+    depends_on: [commit]
+    # Not gated on the writer's own `green`: the step's `needed` runs the baseline itself.
+    when: "$pick.output.order_kind == 'coding'"
+    include: bdd-mutate
+    with:
+      heading: "$INPUTS.mutate"
+
+  # The full validation the order's `done` names, at this head; with a deploy target, with
+  # the rehearsal on the test environment (plan R5, rc.17 L1). A failing
+  # validation ends the round here: no review of a red tree.
+  - id: validate
+    depends_on: [commit, mutate]
+    trigger_rule: none_failed_min_one_success
+    when: "$pick.output.order_kind != ''"
+    display: { label: "Validate the head" }
+    bash: |
+      exec 3>&1 1>&2
+      set -euo pipefail
+      order=$pick.output.order
+      dir=$pick.output.dir
+      repo=$INPUTS.repo
+      pr=$INPUTS.pull_request
+      base=$INPUTS.base
+      set -- --order "$order" --out "$dir/validation.txt"
+      if [ -n "$base" ]; then set -- "$@" --base "$base"; fi
+      if [ -n "$pr" ]; then set -- "$@" --repo "$repo" --pr "$pr"; fi
+      python3 "$PACK_DIR/.shared/gates/deliver_check.py" "$@" >&3
+    output_format:
+      type: object
+      properties:
+        verdict: { type: string, enum: [pass, repair, stop] }
+        stage: { type: string }
+        class: { type: string }
+        command: { type: string }
+        head: { type: string }
+        reason: { type: string }
+        output: { type: string }
+      required: [verdict, stage, class, command, head, reason, output]
+
+  # The round's head onto the ship's own pull request: a script with what the ship holds
+  # (the repository and the pull request's number); no model judges it.
+  - id: pr
+    depends_on: [validate]
+    when: "$validate.output.verdict == 'pass'"
+    include: archon-pr
+    with:
+      repo: "$INPUTS.repo"
+      pull_request: "$INPUTS.pull_request"
+      draft: "true"
+      publish_description: "true"
+
+  # The reviewer of the order's kind; the other is skipped.
+  - id: review_foundation
+    depends_on: [after, validate, pr]
+    when: "$pick.output.order_kind == 'foundation' && $validate.output.verdict == 'pass'"
+    include: bdd-review-foundation
+    with:
+      validation: "$validate.output.output"
+      order: "$pick.output.order"
+      since: "$INPUTS.since"
+      answers: "$after.output.answers"
+      reopened: "$pick.output.reopened"
+      pr: "$pr.output"
+
+  - id: review_sprint
+    depends_on: [after, validate, pr]
+    when: "$pick.output.order_kind == 'coding' && $validate.output.verdict == 'pass'"
+    include: bdd-review-sprint
+    with:
+      validation: "$validate.output.output"
+      order: "$pick.output.order"
+      since: "$INPUTS.since"
+      answers: "$after.output.answers"
+      reopened: "$pick.output.reopened"
+      pr: "$pr.output"
+
+  # Review threads are work too, whoever opened them: the writer judged the threads the
+  # last round read; this agent checks each disposition at the head and writes the replies.
+  - id: settle-threads
+    command: settle-threads
+    model: ['@settle-threads', medium]
+    context: fresh
+    mutates_checkout: false
+    depends_on: [pr, review_foundation, review_sprint]
+    trigger_rule: none_failed_min_one_success
+    when: "$validate.output.verdict == 'pass' && $pick.output.threads_open > 0"
+    with:
+      pr: "$pr.output"
+      task: "$pick.output.task"
+    output_format:
+      type: object
+      properties:
+        answers:
+          type: array
+          items:
+            type: object
+            properties:
+              thread: { type: string, pattern: '\S' }
+              reply: { type: string, pattern: '\S' }
+            required: [thread, reply]
+        ask: { type: boolean }
+        summary: { type: string, pattern: '\S' }
+      required: [answers, ask, summary]
+
+  # Posts and resolves the settled answers, then counts what is still open.
+  - id: threads
+    script: threads
+    runtime: bun
+    depends_on: [pr, review_foundation, review_sprint, settle-threads]
+    trigger_rule: none_failed_min_one_success
+    when: "$validate.output.verdict == 'pass'"
+    with:
+      pr: "$pr.output"
+      answers: { from: "$settle-threads.output.answers", if_skipped: null }
+    output_format:
+      type: object
+      properties:
+        open: { type: integer, minimum: 0 }
+        summary: { type: string }
+      required: [open, summary]
+
+  # Ready (design, section 5): the review's verdict is ready, no thread is open, the
+  # validation ran at this head. The script decides and flips the draft; otherwise it
+  # says not ready and touches nothing.
+  - id: ready
+    depends_on: [validate, pr, review_foundation, review_sprint, threads]
+    trigger_rule: none_failed_min_one_success
+    when: "$validate.output.verdict == 'pass'"
+    script: ready
+    runtime: bun
+    display: { label: "Mark the pull request ready" }
+    with:
+      pr: "$pr.output"
+      validated: "$validate.output.head"
+      foundation_verdict: { from: "$review_foundation.output.verdict", if_skipped: null }
+      sprint_verdict: { from: "$review_sprint.output.verdict", if_skipped: null }
+      open: { from: "$threads.output.open", if_skipped: null }
+    output_format:
+      type: object
+      properties:
+        ready: { type: boolean }
+        head: { type: string }
+        url: { type: string }
+      required: [ready, head, url]
 
   # The reviewers, one node per reply form: the interviews' checker, the look at the source, the
   # tests' reviewer.
@@ -307,10 +496,11 @@ nodes:
               what: { type: string }
     prompt: "$commit.output.review_prompt"
 
-  # What comes next: done, another turn, or a question. A skipped reviewer's output is empty. In
-  # the source loop it first writes what the look saw into the feature's parts (look.py record).
+  # What comes next: done, another turn, a question, or a technical stop. A skipped node's output is
+  # empty, so every one is read whole. In the source loop it first writes what the look saw into the
+  # feature's parts (look.py record).
   - id: decide
-    depends_on: [gate, commit, review, review_source, review_tests]
+    depends_on: [gate, commit, review, review_source, review_tests, validate, pr, review_foundation, review_sprint, settle-threads, threads, ready]
     trigger_rule: none_failed_min_one_success
     bash: |
       exec 3>&1 1>&2
@@ -320,6 +510,16 @@ nodes:
       s=$review_source.output
       t=$review_tests.output
       export THIS_GATE="$g" THIS_REVIEW="$r" THIS_REVIEW_SOURCE="$s" THIS_REVIEW_TESTS="$t"
+      af=$after.output
+      v=$validate.output
+      p=$pr.output
+      rf=$review_foundation.output
+      rs=$review_sprint.output
+      st=$settle-threads.output
+      th=$threads.output
+      rd=$ready.output
+      export THIS_AFTER="$af" THIS_VALIDATE="$v" THIS_PR="$p" THIS_REVIEW_FOUNDATION="$rf" THIS_REVIEW_SPRINT="$rs"
+      export THIS_SETTLE="$st" THIS_THREADS="$th" THIS_READY="$rd"
       python3 -B "$PACK_DIR/.shared/gates/round.py" decide >&3
     output_format:
       type: object
@@ -337,7 +537,14 @@ nodes:
         asked: { type: boolean }
         note: { type: string }
         turn: { type: string }
-      required: [done, ask, questions, asks, whom, n, kind, verdict, review, conflicts, asked, note, turn]
+        # the delivery's result for update-pr-body and report (round.ts's); empty in every other place
+        reason: { type: string }
+        summary: { type: string }
+        report: { type: string }
+        report_json: { type: string }
+        pr_url: { type: string }
+        threads_open: { type: integer }
+      required: [done, ask, questions, asks, whom, n, kind, verdict, review, conflicts, asked, note, turn, reason, summary, report, report_json, pr_url, threads_open]
 
   # Asked last, only when the round has a question: the loop body's only terminal node.
   - id: ask

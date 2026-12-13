@@ -19,13 +19,14 @@ logs, git, and the place's folder in the run's artifacts, `$ARTIFACTS_DIR/round/
   carry.json   what the next author turn needs from the last one: the gate's result, the review,
                the count of author turns and of each kind, the quiet rounds, what was asked
   turn.json    the turn pick chose: its kind, its numbers, the answer, what its prompt was given
-  turns.json   the marker of every turn this run recorded (`turn: <run> <kind><k>`): a turn found
+  turns.json   the marker of every turn this run recorded (`turn: <run> <place> <kind><k>`): a turn found
                there is not written again when the iteration runs again after a stop
   base.json    the checkout as the pack last left it (every path that differs from HEAD, with its
                hash): pick stops when the checkout differs from it outside the place's own files
   start.json   the checkout when the turn began: after compares the writer's work with it
   gate.json, gate.txt, reply.json   this turn's gate result (whole: gate.txt is the last author or
-               `none` turn's, an amend turn's is gate-amend.txt), and the writer's reply as kept
+               `none` turn's, an amend turn's is gate-amend.txt, a delivery's tests turn's
+               gate-tests.txt), and the writer's reply as kept
   commit.json  the head the turn's commit left (the tests: the next review's range starts there)
   upward.json  the feature interview's `upward` entries this turn's quote check refused (gate reads it)
   parts.md, questions.yaml   the source loop's own copies of the feature's parts and catalogue, which
@@ -34,8 +35,8 @@ logs, git, and the place's folder in the run's artifacts, `$ARTIFACTS_DIR/round/
                workflow writes a log and its copy; any other change is put back from the copy
 
 The places (PLACES) switched to the round so far: the architecture interview (rc.23 S2), the
-feature interview (S3), the source loop (S4), the product interview (S5) and the tests rounds of a
-feature sprint (S6). A place's row names its writers' texts (bdd-round/texts/<place>.<what>.md), its
+feature interview (S3), the source loop (S4), the product interview (S5), the tests rounds of a
+feature sprint (S6) and the delivery of a sprint order (S7). A place's row names its writers' texts (bdd-round/texts/<place>.<what>.md), its
 log and the inputs a writer may not change (put back, as rc.22 did); its gate table is in TABLES and
 its policy in POLICIES.
 
@@ -46,7 +47,7 @@ then written into the order again (amend.py order), saved into the sprint ticket
 `clarification: …` with `bdd-round-amendment: <key>`; a failing check is the same turn again, once,
 and a second failure goes back to the owner with the files as before the answer. Every author turn's
 tests are committed and pushed as `tests: round <n>`, whatever the gates said. Every commit carries
-its turn's marker (`turn: <run> <kind><k>`), so a turn found in git or in turns.json is not written
+its turn's marker (`turn: <run> <place> <kind><k>`), so a turn found in git or in turns.json is not written
 again; the answer logs are put back as the workflow wrote them and staged with every commit, so a
 writer's own commit of a log never reaches the push (Fable's S4 check).
 
@@ -57,6 +58,19 @@ to docs/requirements/<feature>.upward.json, by script (JSON, as the feature's ot
 records the workflow writes: every docs/requirements/*.yaml but a catalogue is read as a feature); an entry whose quote is not there is not
 written and is a failing line of the turn's gate. bdd-sprint-requirements' publish carries the file
 to the product ticket.
+
+The delivery (bdd-deliver, rc.23 S7) is the second place that commits, and the only one with nodes of
+its own in the block: its author turn is the code writer (`code`, an include of bdd-implement) on the
+order's task text and the order (first.md, again.md, as brief.ts rendered them), held to everything
+but docs/ and the sealed files the order does not unseal, and committed as `code: round <n>`; then the
+block's `mutate` (a feature sprint), `validate` (deliver_check.py at that head), and on a passing
+validation the pull request, the reviewer of the order's kind, the review threads and `ready`. An
+answer is an amend turn as in the tests; when it changed a rule a committed test checks, a `tests`
+turn (`apply`, deliver.tests.md) rewrites those tests before the next code turn and commits them as
+`tests: the answer's tests, round <n>`. The policy is round.ts's (`deliver`), with B1 (a conflict
+that names only `task` or `format` stops; any other is a question with those two left out), E59 (a
+conflict asked and answered is asked at most once more, and only when the answer changed its text)
+and E56 (the same rehearsal command failing in two author turns running is one technical stop).
 """
 import fnmatch
 import hashlib
@@ -168,8 +182,32 @@ ARCH_HEADER = "# The architect's answers\n\nWord for word, as given, written by 
 
 
 def features():
-    """The order's features, as the host gives them (comma-separated)."""
+    """The order's features, as the host gives them (comma-separated); in the delivery, the order's own."""
+    if PLACE == "deliver" and not inp("features").strip():
+        return [str(f) for f in order_doc().get("features") or []]
     return [f for f in re.split(r"[\s,\[\]\"']+", inp("features")) if f]
+
+
+ORDER_DOC = {}
+
+
+def order_doc():
+    """The sprint order the delivery delivers (start.ts's checks): its kind and its `done` agree."""
+    if not ORDER_DOC:
+        path = inp("order") or ORDER
+        try:
+            import yaml
+            doc = yaml.safe_load(open(path, encoding="utf-8"))
+        except OSError:
+            stop("place", f"there is no sprint order at {path}; the ship commits it before the delivery")
+        except Exception as e:  # noqa: BLE001 - a broken order is the ship's, named
+            stop("place", f"{path} does not parse: {e}")
+        if not isinstance(doc, dict) or doc.get("kind") not in ("foundation", "coding"):
+            stop("place", f"{path} names no kind (foundation or coding)")
+        if (doc["kind"] == "foundation") != (doc.get("done") == "foundation"):
+            stop("place", f"{path}: a {doc['kind']} sprint whose done is {doc.get('done')}")
+        ORDER_DOC.update(doc)
+    return ORDER_DOC
 
 
 def tests_place():
@@ -191,6 +229,30 @@ def tests_place():
     }
 
 
+def deliver_place():
+    """The delivery of a sprint order (rc.23 S7, bdd-deliver): the author turn is the code writer
+    (`code`), an answer an amend turn on `apply`, the tests an answer invalidated a `tests` turn on
+    `apply`. The answer logs of the order's features and the architect's are the workflow's: put back
+    from the run's copies on an amend or a tests turn; the code writer that changes one stops (2.3)."""
+    if inp("upstream") != "order":
+        stop("place", f"the deliver place needs upstream `order`, not {inp('upstream')!r}")
+    doc = order_doc()
+    logs = [f"docs/requirements/{f}.owner.md" for f in features()] + [ARCH_LOG]
+    return {
+        "logs": logs,
+        "protected": [(p, f"round/deliver/logs/{p}") for p in logs],
+        "lint_left": False,
+        "texts": "deliver",
+        "writer": {"author": "code", "amend": "apply", "tests": "apply"},
+        "used": {"author": [], "amend": ["blocked", "summary"], "tests": ["summary"]},
+        "last_review": "",
+        "commits": True,
+        "saves": False,
+        "upstream": "order",
+        "order_kind": doc["kind"],
+    }
+
+
 REPLY_FIELDS = ["replies", "unchecked", "blocked", "upward", "rewritten", "unmarked", "questions", "ask", "summary"]
 GATE_BUDGET = 20000
 
@@ -201,13 +263,15 @@ def place():
         if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", f):
             stop("place", f"the {PLACE} place needs the feature's id, not {f!r}")
         return feature_place(f) if PLACE == "feature" else source_place(f)
+    if PLACE == "deliver":
+        return deliver_place()
     if PLACE == "tests":
         if not features() or inp("upstream") != "order":
             stop("place", f"the tests place needs the order's features and upstream `order`, not {inp('features')!r}, "
                           f"{inp('upstream')!r}")
         return tests_place()
     if PLACE not in PLACES:
-        stop("place", f"{PLACE!r} is not a place of the round (the places so far: {', '.join([*PLACES, 'feature', 'source', 'tests'])})")
+        stop("place", f"{PLACE!r} is not a place of the round (the places so far: {', '.join([*PLACES, 'feature', 'source', 'tests', 'deliver'])})")
     return PLACES[PLACE]
 
 
@@ -229,6 +293,13 @@ def run_id():
         return json.loads(os.environ["ARCHON_NODE_EXECUTION"])["runId"]
     except (KeyError, ValueError, TypeError):
         stop("state", "ARCHON_NODE_EXECUTION names no run: a turn's marker needs the run's id")
+
+
+def turn_marker(kind, k):
+    """A turn's marker (rule 2): `turn: <run> <place> <kind><k>`. The place is in it because two places
+    run in one run and commit to one history (a feature sprint's ship: bdd-tests, then bdd-deliver):
+    the tests' author turn 1 is not the delivery's (found by S7's fakes of the two ships)."""
+    return f"turn: {run_id()} {PLACE} {kind}{k}"
 
 
 def stop(step, why):
@@ -362,7 +433,13 @@ CARRY0 = {"author_n": 0, "kinds": {}, "review": "", "verdict": "", "gate_output"
           # the tests: an answer whose amendment failed its check once (the same turn again), the
           # question asked again for a `blocked` answer, the answers given (each permits one more
           # author turn), the head of the last author turn's commit
-          "amend": None, "reask": None, "bonus": 0, "last_head": ""}
+          "amend": None, "reask": None, "bonus": 0, "last_head": "",
+          # the delivery (S7): what round.ts carried (the last report, the failing validation's output, the
+          # pull request, the open threads, the conflicts not asked yet), the last author turn's
+          # validation (E56), the logs of an answer applied since the last author turn, the tests turns
+          # that failed their checks since the answer
+          "report": "", "report_json": "", "validation_red": "", "pr_url": "", "threads_open": 0, "conflicts": [],
+          "last_validation": None, "last_logged": [], "tests_fails": 0}
 
 
 def carry():
@@ -588,19 +665,31 @@ def logs_for(asks):
     """The logs an answer goes into (amend-record.ts's): the architect's for a question of the
     architect, else the owner's log of each feature its ids name, or of every feature of the order."""
     logs = set()
+    foundation = PLACE == "deliver" and order_doc()["kind"] == "foundation"
     for a in asks or []:
         if not isinstance(a, dict):
             continue
-        if a.get("role") == "architect":
+        if a.get("role") == "architect" or foundation:
             logs.add(ARCH_LOG)
         else:
             logs |= {f"docs/requirements/{f}.owner.md" for f in (named_features([a]) or features())}
-    return sorted(logs) or [f"docs/requirements/{features()[0]}.owner.md"]
+    return sorted(logs) or [ARCH_LOG if foundation or not features() else f"docs/requirements/{features()[0]}.owner.md"]
 
 
 def amend_set(asks):
-    """The amend turn's write-set (plan 2.3): the requirements of the features the answer is about."""
-    return [f"docs/requirements/{f}.yaml" for f in (named_features(asks) or features())]
+    """The amend turn's write-set (plan 2.3): the requirements of the features the answer is about. In
+    the delivery also the architecture's files of the order when the architect was asked, the sprint is
+    a foundation or an id asked about is a decision; unseal.yaml (an answer that opens a sealed file);
+    and tests/changes.md, for the `requirements:` line amend.py check writes (a repair meets it)."""
+    reqs = [f"docs/requirements/{f}.yaml" for f in (named_features(asks) or features())]
+    if PLACE != "deliver":
+        return reqs
+    arch = order_doc()["kind"] == "foundation" or any(
+        isinstance(a, dict) and (a.get("role") == "architect" or any("/" not in str(i) for i in a.get("ids") or []))
+        for a in asks or [])
+    hashed = [str(f.get("path")) for f in order_doc().get("files") or [] if isinstance(f, dict) and "sha256" in f]
+    archs = [p for p in hashed if p.startswith("docs/architecture/")] + ["docs/architecture/interview/unseal.yaml"] if arch else []
+    return reqs + archs + ["tests/changes.md"]
 
 
 def record_order_answer(key, questions, answer, asks):
@@ -665,21 +754,143 @@ def asked_only(turn):
     return True, f"only ids asked about changed, or new ones: {', '.join(sorted(changed | new)) or 'none'}"
 
 
+# ---------------------------------------------------------------------------------------------
+# The delivery (rc.23 S7): what start.ts, brief.ts and writer.ts did, and what git says of answers.
+
+FIXED_DOCS = {"foundation": ["architecture-format.md", "tests-format.md"],
+              "coding": ["requirements-format.md", "architecture-format.md", "tests-format.md"]}
+
+
+def commits_since_round():
+    """(sha, subject) of every commit since the last `code: round` or `tests: the answer's tests`
+    commit, newest first (read from git, rule 4: an iteration that dies before decide loses nothing)."""
+    out = []
+    for line in git("log", "--format=%H%x1f%s", "HEAD").splitlines():
+        sha, _, subj = line.partition("\x1f")
+        if subj.startswith(("code: round", "tests: the answer's tests")):
+            break
+        out.append((sha, subj))
+    return out
+
+
+def ids_changed_by(sha):
+    """The ids a commit changed: `<feature>/<rule id>` of the requirements, the decision ids of the
+    architecture (as amend.py's reopened ids are written)."""
+    import yaml
+    out = set()
+    for f in git("diff-tree", "--no-commit-id", "--name-only", "-r", sha, check=False).split():
+        if f.startswith("docs/requirements/") and f.count("/") == 2 and f.endswith(".yaml") and not f.endswith("questions.yaml"):
+            key, field = os.path.basename(f)[:-5], "rules"
+        elif f.startswith("docs/architecture/") and f.endswith(".yaml"):
+            key, field = None, "decisions"
+        else:
+            continue
+        docs = []
+        for ref in (f"{sha}^", sha):
+            try:
+                d = yaml.safe_load(git("show", f"{ref}:{f}", check=False) or "") or {}
+            except yaml.YAMLError:
+                d = {}
+            docs.append({str(x.get("id")): x for x in (d.get(field) or []) if isinstance(x, dict)} if isinstance(d, dict) else {})
+        old, new = docs
+        for i in set(old) | set(new):
+            if old.get(i) != new.get(i):
+                out.add(f"{key}/{i}" if key else i)
+    return out
+
+
+def tested_rules():
+    """The rules a committed test checks (its title names `@R7.a`): R7."""
+    rules = set()
+    for f in git("ls-files", "-z", "--", "tests").split("\0"):
+        if f and os.path.isfile(f) and f.endswith((".ts", ".js", ".mjs")):
+            rules |= set(re.findall(r"@(R\d+)\.[a-z0-9]+", Path(f).read_text(errors="replace")))
+    return rules
+
+
+def tests_due():
+    """The rules whose tests a `tests` turn rewrites (plan 2.2): an answer's commit since the last code
+    round changed them, a committed test checks one of their examples, and no `tests: the answer's
+    tests` commit followed (read from git)."""
+    if order_doc()["kind"] != "coding":
+        return []
+    changed = set()
+    for sha, subj in commits_since_round():
+        if subj.startswith("clarification:"):
+            changed |= {i for i in ids_changed_by(sha) if "/" in i}
+    tested = tested_rules()
+    return sorted(i for i in changed if i.split("/")[-1] in tested)
+
+
+def answer_logs():
+    """The answer logs the answers' commits since the last round changed (read from git: a tests turn
+    in a new run still names them)."""
+    logs = set()
+    for sha, subj in commits_since_round():
+        if subj.startswith("clarification:"):
+            logs |= {f for f in git("diff-tree", "--no-commit-id", "--name-only", "-r", sha, check=False).split()
+                     if f.endswith(".owner.md")}
+    return sorted(logs)
+
+
+def pending_reopened(st):
+    """The ids an answer changed that no review has read yet (amend.py check --keep, as rc.22)."""
+    v = load(st / "reopened.json", [])
+    return [str(i) for i in v] if isinstance(v, list) else []
+
+
+def left_text(report, validation, reopened, logged):
+    """What the last round left, for again.md (brief.ts's `left`, word for word)."""
+    parts = []
+    if validation:
+        parts.append(f"- The pack's validation failed at the last head; its output is `{validation}`. A round whose "
+                     "validation fails has no review, so it is the first thing to fix.")
+    if report:
+        parts.append(f"- The last review's report is `{report}`: its open findings for the writer are yours to fix or "
+                     "decline. Its notes and its list of what is checked elsewhere are not work for you.")
+    if reopened and logged:
+        parts.append(f"- A person answered a question this delivery asked; the answer is in {', '.join(f'`{l}`' for l in logged)}, "
+                     f"word for word, and has been applied to the order's files. It changed {', '.join(reopened)}: build to their "
+                     "text as it now stands.")
+    elif reopened:
+        parts.append(f"- An answer earlier in this delivery changed {', '.join(reopened)}, and no review has read them since: "
+                     "build to their text as it now stands.")
+    elif logged:
+        parts.append(f"- A person answered a question this delivery asked; the answer is in {', '.join(f'`{l}`' for l in logged)}, "
+                     "word for word. It changed no id of the order; where it settles a finding, it is settled.")
+    return "\n".join(parts) if parts else "- Nothing: the last round left no finding and no failing validation."
+
+
+def brief_values(c, n, folder, reopened):
+    """first.md's and again.md's values, filled as brief.ts filled them."""
+    kind = order_doc()["kind"]
+    pack = str(PACK)
+    if not inp("repo"):
+        stop("pick", "no repository to commit to (the input repo)")
+    return {"task": (PACK / ".shared" / "tasks" / f"{kind}.md").read_text().strip(), "order": inp("order") or ORDER,
+            "pack": pack, "docs": ", ".join(f"`{pack}/.shared/docs/{d}`" for d in FIXED_DOCS[kind]),
+            "engineering": f"{pack}/.shared/docs/engineering.md", "repo": inp("repo"), "writer": str(folder / "writer.json"),
+            "threads": str(artifacts() / "threads.json"), "round": str(n),
+            "left": left_text(c["report"], c["validation_red"], reopened, c["last_logged"])}
+
+
 def pick_order(pl, st, c, prev, ask, answer):
-    """pick in a place upstream of an order (the tests): an answer is an amend turn, logged at once
-    into the logs it is about; an amendment whose check failed once is the same turn again; every
-    other turn is an author turn. The checkout is held to HEAD before the first turn (rc.22's
-    `contract.py before`), and to what the pack recorded after."""
+    """pick in a place upstream of an order (the tests, the delivery): an answer is an amend turn,
+    logged at once into the logs it is about; an amendment whose check failed once is the same turn
+    again; in the delivery, the tests an answer invalidated are a tests turn; every other turn is an
+    author turn. The checkout is held to HEAD before the first turn (rc.22's `contract.py before`),
+    and to what the pack recorded after."""
     restored = mutant_back()
     base = load(st / "base.json", None)
     head = git("rev-parse", "HEAD").strip()
     protected = {p for p, _ in pl["protected"]}
+    deliver = PLACE == "deliver"
     if base is None:
         # The loop's first turn: the pack committed everything before it (the order, frozen), so a
-        # path that differs from HEAD outside tests/ is not this run's.
-        stray = [p for p in differs({"head": head, "paths": {}}) if not match(p, own())]
+        # path that differs from HEAD outside tests/ (in the delivery: any path) is not this run's.
+        stray = [p for p in differs({"head": head, "paths": {}}) if deliver or not match(p, own())]
         if stray:
-            stop("pick", f"the checkout differs from HEAD outside {' '.join(own())} before the first writer, at "
+            stop("pick", f"the checkout differs from HEAD{'' if deliver else ' outside ' + ' '.join(own())} before the first writer, at "
                          f"{', '.join(stray)}: the pack commits everything before a writer, so this is the pack's fault or "
                          "a change made by hand, and not the writer's. Put each back (a file git tracks: \"git checkout HEAD "
                          "-- <path>\", which unstages it too; a file it does not track: remove it), then resume. An answer log among "
@@ -701,16 +912,29 @@ def pick_order(pl, st, c, prev, ask, answer):
         logged_to = record_order_answer(key, c["questions"], answer, c["asks"])
         pending = {"key": key, "asks": c["asks"], "questions": c["questions"], "answer": answer, "logs": logged_to,
                    "fails": 0, "gate": "", "reask": c.get("reask")}
-    kind = "amend" if pending else "author"
+    def found(m):
+        return m in markers() or bool(git("log", "--format=%H", "--fixed-strings", f"--grep={m}", "HEAD").strip())
+
+    kind, due = ("amend" if pending else "author"), []
+    if deliver and not pending:
+        # A tests turn (plan 2.2, E52): one this run recorded is that turn again; else git says one is due.
+        due = tests_due()
+        if found(turn_marker("tests", c["kinds"].get("tests", 0) + 1)) or (due and c["tests_fails"] < 2):
+            kind = "tests"
     k = c["kinds"].get(kind, 0) + 1
     n = c["author_n"] + (1 if kind == "author" else 0)
-    marker = f"turn: {run_id()} {kind}{k}"
-    resumed = marker in markers() or bool(git("log", "--format=%H", "--fixed-strings", f"--grep={marker}", "HEAD").strip())
+    marker = turn_marker(kind, k)
+    resumed = found(marker)
     writer = "none" if resumed else pl["writer"][kind]
     if base is not None:
         # What the pack last recorded; an amend turn resumed before its commit finds its own work too.
         allowed = own() + (amend_set(pending["asks"]) + [ORDER, FROZEN] if kind == "amend" else [])
-        stray = [p for p in differs(base) if not match(p, allowed) and p not in protected]
+        if deliver:
+            # The delivery's author and tests turns may leave any path the code writer may write (a turn
+            # stopped before its commit, a mutation step's commit); what is held is not (2.3).
+            stray = [p for p in differs(base) if code_held(p) and not match(p, allowed) and p not in protected]
+        else:
+            stray = [p for p in differs(base) if not match(p, allowed) and p not in protected]
         if stray:
             stop("pick", f"the checkout differs from what the pack recorded at {', '.join(stray)}, outside this "
                          "place's own files. Put each back, then resume: a file git tracks with \"git checkout -- "
@@ -723,8 +947,30 @@ def pick_order(pl, st, c, prev, ask, answer):
         given = {"gate": pending["gate"] or "nothing: the check refused no attempt before this one.", "review": ""}
         values = {**common_values(), **given, "logged": compact(pending["logs"]), "questions": pending["questions"],
                   "answer": pending["answer"]}
-    # The answer's text is `<place>.amend.md` (plan 7.1), written on `apply`.
-    prompt = render(f"{pl['texts']}.{'amend' if kind == 'amend' else writer}.md", values) if writer != "none" else ""
+    folder, reopened = st / f"round-{n}", pending_reopened(st)
+    if deliver:
+        folder.mkdir(parents=True, exist_ok=True)
+        if kind == "author":
+            values = {**common_values(), **brief_values(c, n, folder, reopened)}
+            given = {"report": c["report"], "report_json": c["report_json"], "validation": c["validation_red"],
+                     "verdict": c["verdict"], "reopened": reopened, "logged": c["last_logged"]}
+        elif kind == "tests":
+            # Text 35: the rules the answers changed that a committed test checks; what the checks said of a
+            # first attempt, when this is the second.
+            values = {**common_values(), "reopened": ", ".join(due), "logged": compact(answer_logs() or c["last_logged"]),
+                      "gate": c["gate_output"] if c["tests_fails"] else "nothing: the checks refused no attempt before this one."}
+            given = {"gate": values["gate"], "reopened": due}
+        else:
+            values["order"] = inp("order") or ORDER
+    # The answer's text is `<place>.amend.md` (plan 7.1), written on `apply`; the delivery's tests turn
+    # `deliver.tests.md`; its code turn `first.md` in round 1, `again.md` after (brief.ts).
+    name = {"amend": "amend", "tests": "tests"}.get(kind, writer)
+    if deliver and kind == "author":
+        name = "first" if n == 1 else "again"
+    text = f"{pl['texts']}.{name}.md" if name not in ("first", "again") else f"{name}.md"
+    prompt = render(text, values) if writer != "none" else ""
+    if deliver and kind == "author" and prompt:
+        (folder / "work.md").write_text(prompt)
     start = tree()
     save(st / "start.json", start)
     save(st / "base.json", start)
@@ -732,14 +978,45 @@ def pick_order(pl, st, c, prev, ask, answer):
             "resumed": resumed, "answer": pending["answer"] if pending else "", "questions": pending["questions"] if pending else "",
             "asks": pending["asks"] if pending else [], "logs": pending["logs"] if pending else [],
             "fails": pending["fails"] if pending else 0, "reask": pending.get("reask") if pending else None,
-            "head": start["head"], "given": given, "verdict": c["verdict"], "restored": restored}
+            "head": start["head"], "given": given, "verdict": c["verdict"], "restored": restored,
+            "dir": str(folder) if deliver else "", "writer_json": str(folder / "writer.json") if deliver else "",
+            "reopened": reopened if deliver and kind == "author" else [], "due": due}
     save(st / "turn.json", turn)
     if resumed:
         print(f"round pick: {kind}{k} was recorded before the stop: not written again", file=sys.stderr)
     # The answer reaches the sprint ticket with the amendment's own save (`amend`, which keeps the
     # ticket complete), as in rc.22; save_answer (an interview's checkpoint) does not run here.
+    okind = order_doc()["kind"] if deliver else ""
     print(json.dumps({"kind": kind, "writer": writer, "n": n, "k": k, "key": turn["key"], "logged": False, "logs": "",
-                      "prompt": prompt}, ensure_ascii=False))
+                      "prompt": prompt, **delivery_fields(
+                          order_kind=okind if kind == "author" else "", order=(inp("order") or ORDER) if deliver else "",
+                          dir=str(folder) if deliver else "",
+                          task=str(PACK / ".shared" / "tasks" / f"{okind}.md") if deliver else "",
+                          reopened=compact(reopened) if deliver else "", threads_open=int(c["threads_open"] or 0))},
+                     ensure_ascii=False))
+
+
+def delivery_fields(**kw):
+    """pick's fields for the delivery's nodes (S7's rewiring): empty in every other place."""
+    out = {"order_kind": "", "order": "", "dir": "", "task": "", "reopened": "", "threads_open": 0}
+    out.update(kw)
+    return out
+
+
+def code_held(p):
+    """A path the code writer may not change (plan 2.3, the stand's set): anything under docs/ (the
+    order and its files, the answer logs, the pack's records), and every sealed file the record at
+    HEAD holds that the order does not unseal."""
+    if p.startswith("docs/"):
+        return True
+    if "record" not in HELD:
+        rec = jload_text(git("show", f"HEAD:{FROZEN}", check=False)) or {}
+        unsealed = {str(f.get("path")) for f in order_doc().get("files") or [] if isinstance(f, dict) and "unseal" in f}
+        HELD["record"] = {str(k) for k in (rec if isinstance(rec, dict) else {})} - unsealed
+    return p in HELD["record"]
+
+
+HELD = {}
 
 
 def pick():
@@ -808,7 +1085,7 @@ def pick():
         kind = pl["first"] if pl.get("first") and not c["kinds"] else "author"
     k = c["kinds"].get(kind, 0) + 1
     n = c["author_n"] + (1 if kind == "author" else 0)
-    marker = f"turn: {run_id()} {kind}{k}"
+    marker = turn_marker(kind, k)
     resumed = marker in markers()
     writer = "none" if resumed else pl["writer"].get(kind, "none")
     given = {"gate": c["gate_output"], "review": c["review"]}
@@ -834,7 +1111,7 @@ def pick():
     if resumed:
         print(f"round pick: {kind}{k} was recorded before the stop: not written again", file=sys.stderr)
     print(json.dumps({"kind": kind, "writer": writer, "n": n, "k": k, "key": key, "logged": logged,
-                      "logs": log if logged else "", "prompt": prompt}, ensure_ascii=False))
+                      "logs": log if logged else "", "prompt": prompt, **delivery_fields()}, ensure_ascii=False))
 
 
 def after():
@@ -846,8 +1123,11 @@ def after():
     raw = os.environ.get("THIS_WRITE", "").strip() or os.environ.get("THIS_APPLY", "").strip()
     reply = jenv("THIS_WRITE") or jenv("THIS_APPLY") or {}
     if turn["resumed"]:  # its reply was kept when it was written
-        print(json.dumps({"ok": True, "changed": [], "put_back": [], "note": "resumed: the turn was recorded before the stop"}))
+        print(json.dumps({"ok": True, "changed": [], "put_back": [], "note": "resumed: the turn was recorded before the stop",
+                          "answers": load(st / "reply.json", {}).get("answers_path", "")}))
         return
+    if PLACE == "deliver" and turn["kind"] == "author":
+        return after_code(pl, st, turn)
     if turn["writer"] != "none":
         lacks = [f for f in pl["used"].get(turn["kind"], []) if not isinstance(reply, dict) or f not in reply]
         if lacks:
@@ -870,7 +1150,7 @@ def after():
     protected = {p for p, _ in pl["protected"]}
     # The write-set by kind (plan 2.3): an amend turn writes the requirements of the features the
     # answer is about, and never tests/.
-    ws = amend_set(turn["asks"]) if turn["kind"] == "amend" else own()
+    ws = amend_set(turn["asks"]) if turn["kind"] == "amend" else ["tests/"] if turn["kind"] == "tests" else own()
     outside = [p for p in changed if not match(p, ws) and p not in left and p not in protected]
     if outside:
         moved = git("rev-parse", "HEAD").strip() != turn["head"]
@@ -884,7 +1164,70 @@ def after():
     if pl.get("upstream") == "order" and turn["kind"] == "author":
         tests_writer_did(turn, kept)
     note = f"the reply filled fields this turn does not use, left out: {', '.join(extra)}" if extra else ""
-    print(json.dumps({"ok": True, "changed": changed, "put_back": back, "note": note}, ensure_ascii=False))
+    print(json.dumps({"ok": True, "changed": changed, "put_back": back, "note": note, "answers": ""}, ensure_ascii=False))
+
+
+def writer_file(path):
+    """The code writer's file (first.md, again.md; writer.ts's reading): its answers to the last
+    report's findings, its conflicts, its machine failures. Absent reads as three empty lists; a file
+    that is not the agreed shape stops the run, since the round cannot tell an answer from noise."""
+    if not os.path.isfile(path):
+        return [], [], []
+    try:
+        doc = json.load(open(path))
+    except ValueError as e:
+        stop("after", f"{path} is no JSON ({e}); nothing of the turn is recorded. Resume: the turn is written again")
+    doc = doc if isinstance(doc, dict) else {}
+    answers, conflicts, machine = (doc.get(k) if isinstance(doc.get(k), list) else [] for k in ("answers", "conflicts", "machine"))
+
+    def text(v):
+        return isinstance(v, str) and v.strip() != ""
+    for a in answers:
+        if not (isinstance(a, dict) and text(a.get("finding")) and a.get("answer") in ("fixed", "declined") and text(a.get("evidence"))):
+            stop("after", f"{path}: an answer is {{ finding, answer: fixed|declined, evidence }}, not {compact(a)}; nothing of the "
+                          "turn is recorded. Resume: the turn is written again")
+    for x in conflicts:
+        if not (isinstance(x, dict) and isinstance(x.get("ids"), list) and x["ids"] and all(text(i) for i in x["ids"])
+                and text(x.get("why"))):
+            stop("after", f"{path}: a conflict is {{ ids: [...], why }}, not {compact(x)}; nothing of the turn is recorded. "
+                          "Resume: the turn is written again")
+    if not all(text(m) for m in machine):
+        stop("after", f"{path}: machine is a list of sentences; nothing of the turn is recorded. Resume: the turn is written again")
+    return answers, conflicts, machine
+
+
+def after_code(pl, st, turn):
+    """The code writer's turn (S7): its write-set (2.3: a changed path under docs/ or a sealed file the
+    order does not unseal stops the run, naming the paths, before anything is committed), and what it
+    handed back (writer.ts): the answers for the reviewer, every open finding for the writer the last
+    report left given one (an unanswered one declined with no evidence), its conflicts and its
+    machine failures, kept for decide."""
+    changed = differs(load(st / "start.json", tree()))
+    held = [p for p in changed if code_held(p)]
+    if held:
+        moved = git("rev-parse", "HEAD").strip() != turn["head"]
+        stop("after", f"the code writer changed paths outside its write-set: {', '.join(held)}; nothing of the turn is "
+                      "recorded. " + (f"The writer also committed: first `git reset --soft {turn['head']}`. " if moved else "")
+                      + "Put each back as it was when the turn began (a file git tracks: \"git checkout -- <path>\"; a new "
+                      "file: remove it), then resume: the turn is written again.")
+    answers, conflicts, machine = writer_file(turn["writer_json"])
+    code = jenv("THIS_CODE")
+    summary = str(code.get("summary") or "") if isinstance(code, dict) else ""
+    c = carry()
+    report = jload_text(Path(c["report_json"]).read_text()) if c["report_json"] and os.path.isfile(c["report_json"]) else None
+    open_ids = [str(f.get("id")) for f in (report or {}).get("findings") or [] if isinstance(f, dict) and f.get("for") == "writer"] \
+        if isinstance(report, dict) else []
+    given = {str(a["finding"]) for a in answers}
+    unanswered = [{"finding": i, "answer": "declined", "evidence": "No evidence given: the writer did not answer this finding."}
+                  for i in open_ids if i not in given]
+    path = ""
+    if answers or unanswered:
+        path = str(Path(turn["dir"]) / "answers.md")
+        lines = [f"- **{a['finding']}**: {a['answer']}. {a['evidence'].strip()}" for a in answers + unanswered]
+        Path(path).write_text("# The writer's answers to the last report\n\n" + "\n".join(lines) + "\n")
+    save(st / "reply.json", {"answers": answers, "conflicts": conflicts, "machine": machine, "summary": summary,
+                             "answered": bool(answers), "unanswered": [a["finding"] for a in unanswered], "answers_path": path})
+    print(json.dumps({"ok": True, "changed": changed, "put_back": [], "note": "", "answers": path}, ensure_ascii=False))
 
 
 def tests_writer_did(turn, reply):
@@ -1031,8 +1374,28 @@ def table_tests(turn):
     return [(f"validate.sh tests --base {base}", ["bash", str(G / "validate.sh"), "tests", "--base", base])]
 
 
+def table_deliver(turn):
+    """The delivery (rc.23 S7). Its author turn has none: the commit comes first, then the block's
+    `mutate` and `validate` (deliver_check.py), as rc.22's order (2.1). An amend turn: rc.22's
+    `amend.py check` (the order's files and the logs, tests/changes.md's `requirements:` line, the
+    kind's forms, the frozen record written again; the ids it changed kept until a review reads them)
+    and only the ids asked about changed, or new ones. A tests turn (E52): `tests.py static` and the
+    history, against the sprint's base."""
+    py = [sys.executable, "-B"]
+    if turn["kind"] == "amend":
+        return [("amend.py check", py + [str(G / "amend.py"), "check", "--kind", order_doc()["kind"], "--round", str(turn["n"] or 1),
+                                         "--keep", str(state_dir() / "reopened.json")]),
+                ("only the ids asked about", lambda: asked_only(turn))]
+    if turn["kind"] == "tests":
+        base = inp("base") or str(order_doc().get("base") or "")
+        env = dict(os.environ, BASE=base) if base else None
+        return [("tests.py static", py + [str(G / "tests.py"), "static"]),
+                ("tests.py history", (py + [str(G / "tests.py"), "history"], env))]
+    return []
+
+
 TABLES = {"architecture": table_architecture, "requirements": table_requirements, "source": table_source, "plan": table_plan,
-          "tests": table_tests}
+          "tests": table_tests, "deliver": table_deliver}
 
 
 def head_lines(name, ok, out):
@@ -1057,8 +1420,9 @@ def gate():
             ok, out = cmd()
             results.append((name, ok, out))
             continue
+        cmd, env = cmd if isinstance(cmd, tuple) else (cmd, None)
         try:
-            p = subprocess.run(cmd, capture_output=True, text=True)
+            p = subprocess.run(cmd, capture_output=True, text=True, env=env)
         except OSError as e:
             stop("gate", f"{name} cannot run: {e}")
         results.append((name, p.returncode == 0, (p.stdout + p.stderr).strip()))
@@ -1066,7 +1430,7 @@ def gate():
     whole = "\n\n".join(f"== {n}: {'pass' if ok else 'FAIL'}\n{o}" for n, ok, o in results)
     # An amend turn's result is kept apart: gate.txt stays the last author turn's, which the next
     # writer and the reviewer are pointed at.
-    txt = "gate-amend.txt" if turn["kind"] == "amend" else "gate.txt"
+    txt = {"amend": "gate-amend.txt", "tests": "gate-tests.txt"}.get(turn["kind"], "gate.txt")
     (st / txt).write_text(whole + "\n")
     if verdict == "pass":
         output = "pass"
@@ -1083,7 +1447,8 @@ def gate():
     if turn["kind"] == "amend" and verdict == "pass":
         # As `reorder` follows `check` in rc.22: the order written again (revision + 1 over HEAD's),
         # so that `save` and `commit` carry the amended order and its paths.
-        p = subprocess.run([sys.executable, "-B", str(G / "amend.py"), "order", "--round", str(turn["n"] or 1), "--stage", "tests"],
+        stage = [] if PLACE == "deliver" else ["--stage", "tests"]
+        p = subprocess.run([sys.executable, "-B", str(G / "amend.py"), "order", "--round", str(turn["n"] or 1), *stage],
                            capture_output=True, text=True)
         try:
             o = json.loads(p.stdout)
@@ -1133,7 +1498,23 @@ def commit_order(pl, st, turn, g):
     kind, n, verdict = turn["kind"], turn["n"], g["verdict"]
     before = git("rev-parse", "HEAD").strip()
     logs = [p for p, _ in pl["protected"] if os.path.exists(p) or at_head(p)]
-    if kind == "author":
+    if PLACE == "deliver" and kind == "author":
+        # rc.22's commit_round: everything the writer left (changed, new, deleted, staged or not), in one
+        # commit, pushed at once, whatever comes after; with nothing to commit, a push of what a stop or
+        # the writer's own commit left unpushed. `after` held the turn to its write-set first.
+        git("-c", "core.fsmonitor=false", "add", "-A", "--", ".", ":(exclude).archon")
+        summary = str(load(st / "reply.json", {}).get("summary") or "").strip()
+        publish("commit", "--staged", "-m", f"code: round {n}", *(["-m", summary] if summary else []), "-m", turn["marker"])
+    elif PLACE == "deliver" and kind == "tests":
+        # The tests an answer invalidated, rewritten (E52): committed on a passing check only; a failing
+        # one is the same turn again, from the tree.
+        paths = ["tests"] + logs
+        if verdict == "pass" and git("status", "--porcelain", "--untracked-files=all", "--", *paths).strip():
+            publish("commit", "-m", f"tests: the answer's tests, round {n}", "-m", f"{', '.join(turn.get('due') or [])}; the gates: pass",
+                    "-m", turn["marker"], "--", *paths)
+        elif verdict == "pass":
+            publish("push")
+    elif kind == "author":
         # What the test runner leaves behind is never committed, whatever the repository ignores.
         if os.path.isdir("tests") and not os.path.isfile("tests/.gitignore"):
             Path("tests/.gitignore").write_text("node_modules/\ntest-results/\nplaywright-report/\n")
@@ -1146,7 +1527,8 @@ def commit_order(pl, st, turn, g):
             publish("push")
     elif kind == "amend" and verdict == "pass":
         if g["paths"].split():
-            publish("commit", "-m", "clarification: the owner's answer on the tests, applied to the sprint order",
+            publish("commit", "-m", "clarification: a person's answer, applied to the sprint order" if PLACE == "deliver"
+                    else "clarification: the owner's answer on the tests, applied to the sprint order",
                     "-m", f"bdd-round-amendment: {turn['key']}\n{turn['marker']}", "--", *sorted(set(g["paths"].split()) | set(logs)))
         else:
             publish("push")  # recorded before a stop: nothing new
@@ -1427,7 +1809,7 @@ def amend_decision(pl, c, turn, verdict, reply):
         said = "\n".join("  " + l for l in GATE_NOW.get("output", "").splitlines()[:12])
         q = (f"- **A1** (answer) {', '.join(ids) or 'the last answer'}: your answer could not be applied: the check refused it "
              f"twice, and the files are as they were before it. What the check said:\n{said}")
-        c["_asks"] = [{"role": "owner", "ids": ids, "question": q}]
+        c["_asks"] = [{"role": answerer(turn), "ids": ids, "question": q}]
         return False, q, f"the amendment failed its check twice; put back: {', '.join(back) or 'nothing'}"
     c["amend"] = None
     c["_keep_asked"] = True  # the author turn after an answer may keep every test (rc.22's contract)
@@ -1450,10 +1832,17 @@ def amend_decision(pl, c, turn, verdict, reply):
         every |= set(joined)
         q = f"- **B{i}** (answer) {', '.join(joined)}: your answer cannot be applied as given: {b.get('why', '')}"
         lines.append(q)
-        asks.append({"role": "owner", "ids": joined, "question": q})
+        asks.append({"role": answerer(turn), "ids": joined, "question": q})
     c["reask"] = {"ids": sorted(every), "why": why, "logs": turn.get("logs") or []}
     c["_asks"] = asks
     return False, "\n".join(lines), ""
+
+
+def answerer(turn):
+    """The person who answered (asked again about the answer): the owner in the tests; in the delivery
+    the role the question went to, the architect when any of them was."""
+    roles = {str(a.get("role")) for a in turn.get("asks") or [] if isinstance(a, dict)}
+    return "architect" if "architect" in roles else "owner"
 
 
 def order_ids(ids):
@@ -1487,7 +1876,244 @@ def put_back_answer(pl):
     return back
 
 
-POLICIES = {"interview": policy_interview, "source": policy_source, "product": policy_product, "tests": policy_tests}
+# ---------------------------------------------------------------------------------------------
+# The delivery's policy (rc.23 S7): round.ts's, with B1, E59 and E56's decision.
+
+OWN_TEXT = ("task", "format")
+
+
+def role_of(ids):
+    """Who is asked about these ids (round.ts's roleOf): a decision, the architect; only rules, the
+    owner; none, the architect of a foundation and the owner of a feature sprint."""
+    if any("/" not in i for i in ids):
+        return "architect"
+    if ids:
+        return "owner"
+    return "architect" if order_doc()["kind"] == "foundation" else "owner"
+
+
+def answered_entries(pl):
+    """Every answer the logs hold, by its key (plan 5.1): the ids asked about (each log's marker
+    names that log's), the logs and their rounds."""
+    out = {}
+    for log in pl["logs"]:
+        if not os.path.isfile(log):
+            continue
+        n = 0
+        for line in Path(log).read_text().splitlines():
+            m = re.match(r"^## Round (\d+)\s*$", line)
+            if m:
+                n = int(m.group(1))
+            m = MARK.search(line)
+            if m:
+                e = out.setdefault(m.group(1), {"ids": set(), "where": []})
+                e["ids"] |= {i.strip() for i in m.group(2).split(",") if i.strip()}
+                e["where"].append(f"{log}, round {n}")
+    return out
+
+
+def amended_ids(key):
+    """The ids the amendment of the answer `key` changed (its commit, by the trailer), at rule level."""
+    sha = git("log", "-1", "--format=%H", "--fixed-strings", f"--grep=bdd-round-amendment: {key}", "HEAD").strip()
+    return {re.sub(r"\.[a-z0-9]+$", "", i) for i in ids_changed_by(sha)} if sha else set()
+
+
+def asked_before(pl, conflict):
+    """E59 (plan 5.1): a conflict whose ids (without task and format) were all asked about in an answer
+    the logs hold. Asked once and the answer changed none of them, or asked twice already: the
+    technical stop's words; asked once and the answer changed one: None (asked once more, the text
+    is new)."""
+    ids = sorted({str(i) for i in conflict.get("ids") or []} - set(OWN_TEXT))
+    if not ids:
+        return None
+    hits = [(k, e) for k, e in answered_entries(pl).items() if set(ids) <= e["ids"]]
+    if not hits:
+        return None
+    feats = sorted({i.split("/")[0] for i in ids if "/" in i})
+    where = "; ".join(w for _, e in hits for w in e["where"])
+    settle = (f"It is settled where its text is written: the requirements of {', '.join(feats) or 'the features named'}, "
+              "the architecture, or the pack's task text.")
+    if len(hits) >= 2:
+        return (f"The conflict on {', '.join(ids)} was asked and answered twice ({where}); the writer still cannot meet "
+                f"both: {conflict.get('why', '')}. No answer in this delivery reaches it. {settle}")
+    rules = {re.sub(r"\.[a-z0-9]+$", "", i) for i in ids}
+    if amended_ids(hits[0][0]) & rules:
+        return None
+    return (f"The conflict on {', '.join(ids)} was asked and answered ({where}), and the answer changed none of them; "
+            f"the writer still cannot meet both: {conflict.get('why', '')}. No answer in this delivery reaches it. {settle}")
+
+
+def rehearsal_stop(st, c, turn, v, changed):
+    """E56 (plan 5.3): the rehearsal failed with class `script` at the same deploy command in this author
+    turn and the last one, with the code changed between them: a technical stop (text 39), once per
+    failure: a resume runs the rehearsal again with no writer, and if it fails the same way it is the
+    writer's repair. Kept in e56.json, written before the stop, so the resume knows it was taken."""
+    f = st / "e56.json"
+    held = load(f, {})
+    same = v.get("verdict") == "repair" and v.get("stage") == "rehearsal" and v.get("class") == "script"
+    if not same:
+        if held:
+            f.unlink()
+        return
+    last = c.get("last_validation") or {}
+    cmd = str(v.get("command") or "")
+    if held.get("command") == cmd:
+        return  # taken for this failure already: the writer's repair
+    if changed and last.get("verdict") == "repair" and last.get("stage") == "rehearsal" and last.get("class") == "script" \
+            and str(last.get("command") or "") == cmd:
+        save(f, {"command": cmd, "turn": turn["marker"]})
+        stop("decide", f"The rehearsal's deploy.{cmd or '?'} failed in two rounds running, with the code changed between them. "
+                       "When the provider is down or refusing, this is not the writer's: resume the run when it answers. A "
+                       "resume runs the rehearsal again without a writer; if it fails the same way, the writer gets its next "
+                       "turn.")
+
+
+def node_json(name):
+    v = jenv(name)
+    return v if isinstance(v, dict) else {}
+
+
+def policy_deliver(pl, c, turn, verdict, reply, review):
+    """round.ts (rc.22's `round`), the delivery's policy. A machine failure the writer reported, a
+    validation that could not run, or a conflict that names nothing but the pack's own text (`task`,
+    `format`; B1) stops the run. Fixable work outranks a question: a failing validation, findings for
+    the writer, an open review thread start another author turn and no person is asked. With nothing
+    fixable left every question goes to a person at once: the reviewer's questions, the writer's
+    conflicts (with `task` and `format` left out of the ids that choose who is asked and of the ids
+    shown, and text 8 at the end when one was named), a thread that needs a decision. Done: the
+    validation passed at this head, the review is ready, no thread is open, the pull request was
+    marked ready. A turn whose writer changed nothing and answered nothing, with no answer applied
+    since the last, is a technical stop. New: a conflict asked and answered is asked once more only
+    when the answer changed its text (E59); the same rehearsal failure twice running is one stop
+    (E56). The bound: 6 author turns, one more per answer, counted here. An amend turn:
+    amend_decision; a tests turn: another on a failing check, at most twice."""
+    if turn["kind"] == "amend":
+        out = amend_decision(pl, c, turn, verdict, reply)
+        if verdict == "pass" and not c.get("reask"):
+            c["last_logged"], c["tests_fails"] = list(turn.get("logs") or []), 0
+        return out
+    if turn["kind"] == "tests":
+        if verdict == "pass":
+            c["tests_fails"] = 0
+            return False, "", ""
+        c["tests_fails"] = int(c.get("tests_fails") or 0) + 1
+        c["gate_output"] = GATE_NOW.get("output", "")
+        return False, "", ("the tests turn's checks fail: the same turn again, with what they said" if c["tests_fails"] < 2 else
+                           "the tests turn's checks failed twice: the code turn follows, and its validation holds the tests")
+    st = state_dir()
+    n = turn["n"]
+    v = node_json("THIS_VALIDATE")
+    kind = order_doc()["kind"]
+    rv = node_json("THIS_REVIEW_FOUNDATION" if kind == "foundation" else "THIS_REVIEW_SPRINT")
+    threads, ready, settle, pr = node_json("THIS_THREADS"), node_json("THIS_READY"), node_json("THIS_SETTLE"), node_json("THIS_PR")
+    after_out = node_json("THIS_AFTER")
+    machine = [str(m) for m in reply.get("machine") or []]
+    named = [x for x in reply.get("conflicts") or [] if isinstance(x, dict)]
+
+    def key(x):
+        return ",".join(sorted(str(i) for i in x.get("ids") or []))
+    conflicts = named + [x for x in c["conflicts"] if isinstance(x, dict) and key(x) not in {key(m) for m in named}]
+    validation = str(v.get("verdict") or "")
+    review = str(rv.get("verdict") or "")
+    threads_open = int(threads.get("open") or 0) if threads else 0
+    report_json = str(rv.get("report_json") or "") or c["report_json"]
+    carried = {"report": str(rv.get("report") or "") or c["report"], "report_json": report_json,
+               "validation_red": str(v.get("output") or "") if validation == "repair" else "",
+               "pr_url": str(pr.get("url") or "") or c["pr_url"],
+               "threads_open": int(c["threads_open"] or 0) if review == "" else threads_open,
+               "verdict": review if review else ("red" if validation == "repair" else "")}
+    amended = bool(c["last_logged"])
+    changed = bool(turn.get("resumed")) or load(st / "commit.json", {}).get("head", turn["head"]) != turn["head"] \
+        or bool(after_out.get("changed"))
+    c.update(carried)
+    c["last_logged"], c["tests_fails"] = [], 0
+    last_validation = c.get("last_validation")
+    c["last_validation"] = {k: v.get(k, "") for k in ("verdict", "stage", "class", "command")}
+
+    if machine:
+        stop("decide", f"the writer reports that the machine failed it: {' | '.join(machine)}")
+    if validation == "stop":
+        stop("decide", f"the validation could not run: {v.get('reason') or 'no reason given'}")
+    if validation not in ("pass", "repair"):
+        stop("decide", f"the validation gave no verdict ({json.dumps(validation)})")
+    own = [x for x in conflicts if not ({str(i) for i in x.get("ids") or []} - set(OWN_TEXT))]
+    if own:
+        stop("decide", "the writer finds the pack's own text in conflict (fixed after the run, plan R9): "
+                       + " | ".join(str(x.get("why", "")) for x in own))
+    rehearsal_stop(st, {**c, "last_validation": last_validation}, turn, v, changed)
+
+    questions = []
+    if review:
+        report = jload_text(Path(report_json).read_text()) if report_json and os.path.isfile(report_json) else None
+        fids = {str(f.get("id")): [str(i) for i in f.get("ids") or []]
+                for f in ((report or {}).get("findings") or [] if isinstance(report, dict) else []) if isinstance(f, dict)}
+        raw_asks = rv.get("asks")
+        for a in (raw_asks if isinstance(raw_asks, list) else jload_text(str(raw_asks or "")) or []):
+            if isinstance(a, dict):
+                questions.append({"role": a.get("role") or role_of([]), "ids": fids.get(str(a.get("finding")), []),
+                                  "question": f"{a.get('question', '')} (the review's {a.get('finding', '')})"})
+    for x in conflicts:
+        ids = [str(i) for i in x.get("ids") or [] if str(i) not in OWN_TEXT]
+        own_side = len(ids) != len(x.get("ids") or [])
+        questions.append({"role": role_of(ids), "ids": ids, "question": f"The writer cannot meet both: {x.get('why', '')}"
+                          + (" One side of this is the pack's own text, which no answer changes: an answer can change, drop "
+                             "or move only the rule or decision named here." if own_side else ""), "conflict": x})
+    if settle.get("ask") is True:
+        questions.append({"role": role_of([]), "ids": [],
+                          "question": f"A review thread needs a decision this run cannot make: {settle.get('summary', '')}"})
+    if review:
+        # The ids an answer changed wait until a review has read them: those it was given leave.
+        given = set(turn.get("reopened") or [])
+        if given and (st / "reopened.json").is_file():
+            save(st / "reopened.json", [i for i in pending_reopened(st) if i not in given])
+
+    fixable = validation == "repair" or review == "correct" or c["threads_open"] > 0
+    stuck = not changed and not reply.get("answered") and not amended
+    asked, done, note = [], False, ""
+    if fixable:
+        if stuck and not named:
+            what = "the validation fails" if validation == "repair" else "findings for the writer" if review == "correct" \
+                else "open review threads"
+            stop("decide", f"round {n}: the writer changed nothing and answered nothing, and the round still has work ({what}); "
+                           "another round would repeat it")
+        if stuck:
+            asked, reason, summary = questions, "writer_conflict", \
+                f"The writer changed nothing and names {len(conflicts)} conflict(s) for a person."
+        else:
+            why = "the validation fails" if validation == "repair" else "findings for the writer are open" if review == "correct" \
+                else "review threads are open"
+            reason, summary = "another_round", f"Round {n}: {why}; another round."
+    elif questions:
+        asked, reason, summary = questions, "ask", f"Round {n}: {len(questions)} question(s) for a person, nothing fixable left."
+    elif review == "ready" and ready.get("ready") is True:
+        done, reason, summary = True, "delivered", f"Round {n}: the validation passed, the review is ready, the pull request is ready."
+    else:
+        stop("decide", f"round {n} ended with nothing to fix, nothing to ask and no ready pull request (review {json.dumps(review)}, "
+                       f"ready {json.dumps(ready.get('ready'))})")
+    # E59: a conflict asked and answered is asked again only when the answer changed its text, once.
+    for q in asked:
+        if q.get("conflict"):
+            why = asked_before(pl, q["conflict"])
+            if why:
+                stop("decide", why)
+    # Asked conflicts are settled by the answer; those not asked yet wait for the next round.
+    c["conflicts"] = [] if asked else conflicts
+    c["_out"] = {"reason": reason, "summary": summary}
+    if asked:
+        c["_asks"] = [{k: q[k] for k in ("role", "ids", "question")} for q in asked]
+        return False, "\n\n".join(f"**Q{i}** (for the {q['role']}{'; ' + ', '.join(q['ids']) if q['ids'] else ''}): {q['question']}"
+                                   for i, q in enumerate(asked, 1)), note
+    if not done:
+        bound = int(inp("bound") or 0)
+        if bound and n >= bound + c["bonus"]:
+            stop("decide", f"the delivery is not done after {n} author turns, the bound ({bound}, and one more for each answer): "
+                           f"{summary} Every turn's code is committed and pushed. A resume runs this turn's validation, review and "
+                           "decision again, with no writer, and stops here again unless they now pass.")
+    return done, "", note
+
+
+POLICIES = {"interview": policy_interview, "source": policy_source, "product": policy_product, "tests": policy_tests,
+            "deliver": policy_deliver}
 GATE_NOW = {}  # this turn's gate result, as decide read it
 
 
@@ -1544,9 +2170,17 @@ def decide():
                                                  "note": note if done else ""})
     out = {"done": done, "ask": bool(questions), "questions": "", "asks": "[]", "whom": "", "n": n, "kind": kind,
            "verdict": c["verdict"], "review": c["review"], "conflicts": "[]", "asked": bool(questions), "note": note,
-           "turn": turn["marker"]}
+           "turn": turn["marker"],
+           # the delivery's result, as round.ts gave it to update-pr-body and report (empty elsewhere)
+           "reason": "", "summary": "", "report": c["report"], "report_json": c["report_json"], "pr_url": c["pr_url"],
+           "threads_open": int(c["threads_open"] or 0)}
+    out.update(c.pop("_out", {}))
+    if PLACE == "deliver":
+        out["conflicts"] = compact(c["conflicts"])
     if questions:
         whom = inp("whom") or "owner"
+        if asks_given and whom == "ids":
+            whom = " ".join(sorted({str(a.get("role")) for a in asks_given}))
         asks = asks_given or [{"role": whom, "ids": [], "question": questions}]
         c.update({"questions": questions, "asks": asks, "answers": c["answers"] + 1, "asked": True})
         if pl["commits"]:
