@@ -29,9 +29,10 @@ decisions:
   rule guards what the code could break unnoticed and fails when the decision is broken:
   imports between folders (`import_gate`), forbidden files (secrets, dumps), a required
   value in a configuration file. No decision is written only so that a rule can hold it.
-- What the pack's standards give (`architecture-standards.md`) is written without asking,
-  as `by: standard` decisions naming their item
-  (`bdd pack: .shared/docs/architecture-standards.md, T1`), with no `settles`.
+- A `by: standard` decision gives a question's `default`, with the practice the question names
+  in `standard`, and only when the architect left that question to its default. The base
+  questions of a foundation (`architecture-standards.md`, "Asked") are questions of the
+  catalogue like the lenses'. No decision enters without the architect's word.
 - A question of the catalogue that is not architecture (what the platform decides by
   default, how a number is checked, how the product is operated) goes to
   `no-decision.yaml` as `Qn: not architecture: <why>`, unless the architect answered it
@@ -77,27 +78,29 @@ lint:
 ```
 
 The package knows no language: it runs `lint.command` and seals `lint.config`. The architecture
-names these paths and writes none of the files; what they must hold is a decision (standard
+names these paths and writes none of the files; what they must hold is a decision (base question
 C1). The foundation's delivery writes them with the code they check and runs the command until
 it passes; its reviewer holds them to the decisions; the foundation's seal freezes them with
 the files `app.yaml` names, and a feature sprint changes one only as "A sealed file a sprint's
 data needs changed" says. Every setting of the linter and the formatter is in a file named
 here. `lint.command` calls the linter and the formatter themselves, with their flags written
-out, not a script the package file defines: that file is not sealed.
+out, not a script the package file defines: that file is not sealed. A product whose architect
+decided it has no linter writes `lint: none`; the validation then runs none. A missing block fails.
 
 ### `tests.yaml`: the environment and the budget
 
 ```yaml
 environment: "The app starts once from docs/architecture/app.yaml with the seeded data and no
   secret; every example runs against that one instance."
-budget: { suite_seconds: 110, test_seconds: 30 }   # the default per feature (standards T5)
+budget: { suite_seconds: 110, test_seconds: 30 }   # the default per feature (the contract, T5)
+standard_checks: { sizes: <the sizes the decision on T9 names> }   # the screen sizes the standard checks read each page at; none: they do not run
 standard_skip: []                   # pages the standard checks do not read (standards T9)
-costs:                              # estimated seconds per example, by kind (standards T6)
+costs:                              # estimated seconds per example, by kind (the contract, T6)
   default: 1.5
   interaction: 3
   layout-sweep: 8
   write: 10
-state:                          # what a test's setup writes directly (standards T1); absent: nothing
+state:                          # what a test's setup writes directly (the contract, T1); absent: nothing
   - { table: counter, columns: [value] }
   - { table: changes, columns: [id, direction, value, created_at] }
 ```
@@ -157,7 +160,8 @@ reference:                       # optional, as in version 1
   compose up -d`) and exits 0; a non-zero exit is the failure. The gates then wait for
   `ready.path` to answer 2xx for at most `ready.timeout_seconds`. `stop` is the only teardown:
   it removes the project's containers, networks and volumes (`docker compose down -v`). Without
-  `services`, `start` serves on `$PORT` in the foreground, as in version 1.
+  `services`, `start` serves on `$PORT` in the foreground, as in version 1. A foundation cannot be
+  started that way yet: the launch check runs Compose services only.
 - **The commands' variables.** Each command runs with `$NAME` and `$COMPOSE_PROJECT_NAME` (the
   Compose project, a name no other run uses: pass it as `-p "$NAME"`), `$COMPOSE_FILE` (the
   declared Compose file; every service must be started from it) and `$BDD_COMPOSE_OVERRIDE` (the
@@ -171,9 +175,10 @@ reference:                       # optional, as in version 1
   services that names no `revision`, and a container of a service the Compose file builds that
   runs an image not built for this run (Compose labels what it builds with the project). Nothing else,
   never a secret. Without `services` the commands reach no Docker.
-- **Ports.** Only the web service publishes a port, on `127.0.0.1` only, and Docker chooses it
-  (`ports: ["127.0.0.1::3000"]`); the gates read it back. A fixed host port is refused: two
-  copies of the app run side by side.
+- **Ports.** In the copies the gates start from `app.compose`, Docker chooses the host port of
+  whatever a service publishes (`ports: ["127.0.0.1::3000"]`); the gates read the web
+  service's back. A fixed host port is refused there: two copies of the app run side by side.
+  Which services publish a port, and on which address, is a decision (`security.yaml`).
 - **Probes.** Each answers `status` with `contains` in its body: a 200 alone proves nothing. A
   probe that `needs` a service fails while that service is stopped and passes once it is
   started again.
@@ -184,7 +189,7 @@ reference:                       # optional, as in version 1
 
   | Command | Given (besides the credential's variables and `$BDD_STATE_DIR`) | Must do | Last line of stdout |
   |---|---|---|---|
-  | `provision` | `$BDD_SEED_KEY`, when `deploy.seed` is there | Make everything the deployment needs exist: created only when missing, found again through the script's record. Store `$BDD_SEED_KEY` as the deployment's variable of that name. The addresses answer anyone (no sign-in in front: the pack's checks send no credential). | the permanent address |
+  | `provision` | `$BDD_SEED_KEY`, when `deploy.seed` is there | Make everything the deployment needs exist: created only when missing, found again through the script's record. Store `$BDD_SEED_KEY` as the deployment's variable of that name. The pack's requests carry no credential: the revision, the probes and the seed (with its key) answer them. Who else may reach the addresses is the product's decision (`security.yaml`). | the permanent address |
   | `deploy` | `$BDD_REVISION` | Deploy the files of the current folder as a deployment with an address of its own that answers `app.revision` with `$BDD_REVISION`. Leave the permanent address where it points. | that deployment's address |
   | `promote` | `$BDD_DEPLOYMENT` (the address `deploy` printed) | Point the permanent address at that deployment. | the permanent address |
 
@@ -297,9 +302,11 @@ Everything a writer needs from the gates is here; their source is not to be read
   From the foundation's first round on, the validation wants each of them on disk.
 - **`tests.yaml`.** `feasibility.py` adds up each feature's browser-checked examples at the
   cost of their `kind` (else `default`) and refuses a total over `budget.suite_seconds`.
-  `test_seconds` is the timeout of one test. The pack's standard checks (`tests.py final`)
-  read every page the tests opened, but those whose path is or starts with one of
-  `standard_skip`.
+  `test_seconds` is the timeout of one test. The standard checks (`tests.py final`: no text
+  cut off by its own box) read every page the tests opened at the sizes `standard_checks`
+  names, but the pages whose path is or starts with one of `standard_skip`.
+  `standard_checks: none` turns them off. A product founded before the key existed has none:
+  the checks run at the pack's eight sizes.
 - **`.alint.yml`.** `architecture.py` runs `alint validate-config` and `alint list` only;
   `alint check` runs in the full validation, once the code exists. So a rule about files
   the code will have is right even while those files are missing.

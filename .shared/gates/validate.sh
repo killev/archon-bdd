@@ -115,6 +115,10 @@ run() { echo "== $*"; if "$@"; then gate pass "$*"; else gate FAIL "$*"; fi; }
 lint() { python3 "$G/frozen.py" lint-value "$1"; }
 linter() {
   local install command
+  # `lint: none`: the architect decided the product has no linter (base question C1).
+  if [ "$(python3 "$G/frozen.py" lint-none)" = yes ]; then
+    echo "== lint: docs/architecture/code.yaml says lint: none, so no linter runs"; gate pass "lint: none"; return 0
+  fi
   install="$(lint install)"; command="$(lint command)"
   # Product commands: through run.py (no shell reads them; a short environment).
   if [ -n "$install" ]; then run python3 "$G/run.py" --cmd-json "$install"; fi

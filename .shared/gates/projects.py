@@ -61,7 +61,7 @@ class StackError(Exception):
 
 
 class PortError(StackError):
-    """The web port is published, but not as the standard says (127.0.0.1 only, one port)."""
+    """The web port is published on several host ports, so the gates cannot tell which is the copy's."""
 
 
 # ------------------------------------------------------------------- records
@@ -678,9 +678,9 @@ class Stack:
             binds = ((c.get("NetworkSettings") or {}).get("Ports") or {}).get(cp) or []
             hosts = [b for b in binds if b.get("HostPort")]
             if hosts:
-                if any(b.get("HostIp") != "127.0.0.1" for b in hosts):
-                    raise PortError(f"the web service publishes {cp} on {', '.join(b.get('HostIp') or '*' for b in hosts)}, "
-                                     "not on 127.0.0.1 only")
+                # Wherever it is bound (which address is the product's decision, base question D3);
+                # the gates reach it on 127.0.0.1, so an IPv4 binding is read before an IPv6 one.
+                hosts = [b for b in hosts if ":" not in (b.get("HostIp") or "")] or hosts
                 ports = {int(b["HostPort"]) for b in hosts}
                 if len(ports) != 1:
                     raise PortError(f"the web service publishes {cp} on several ports: {sorted(ports)}")
@@ -713,10 +713,10 @@ class Stack:
 
     def service_problems(self, deadline):
         """Every declared service runs (healthy, where it declares a health check) in exactly this
-        project, from the declared Compose file, and nothing else does; only the web port is
-        published, on 127.0.0.1, at a port Docker chose."""
+        project, from the declared Compose file, and nothing else does; what a service publishes
+        is at a host port Docker chose (which services publish, and on which address, is the
+        product's decision, base question D3)."""
         services = list(self.entry.get("services") or [])
-        web = self.entry["web"]
         while True:
             problems = []
             cs = self.docker.containers(self.project)
@@ -751,16 +751,6 @@ class Stack:
                 if svc in services and self.docker.labels(c).get(OVERRIDE_LABEL) != self.project:
                     problems.append(f"service {svc} was not started with the gates' override "
                                     '(-f "$COMPOSE_FILE" -f "$BDD_COMPOSE_OVERRIDE" in every docker compose call)')
-                ports = (c.get("NetworkSettings") or {}).get("Ports") or {}
-                for cp, binds in ports.items():
-                    for b in binds or []:
-                        if not b.get("HostPort"):
-                            continue
-                        if svc != web["service"] or cp != f"{int(web['container_port'])}/tcp":
-                            problems.append(f"service {svc} publishes {cp} on the host: only the web port may be")
-                        elif b.get("HostIp") != "127.0.0.1":
-                            problems.append(f"service {svc} publishes {cp} on {b.get('HostIp') or 'every address'}, "
-                                            "not on 127.0.0.1")
                 for cp, binds in ((c.get("HostConfig") or {}).get("PortBindings") or {}).items():
                     for b in binds or []:
                         if (b.get("HostPort") or "0") != "0":

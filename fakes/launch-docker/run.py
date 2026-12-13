@@ -251,6 +251,24 @@ def main():
             ok("the same file, new and not ignored: in the build, the check passes without a commit")
         else:
             fail(f"new file in the image (real): exit {rc}, ours: {left}: {out[-1500:]}")
+
+        # 5. rc.24 S3: which address the web port is published on is the product's decision (base
+        #    question D3): bound on every address, the gates read it and the check passes. A fixed
+        #    host port is still refused: two copies side by side cannot share it.
+        write(os.path.join(product, "compose.yaml"), COMPOSE.replace('ports: ["127.0.0.1::8000"]', 'ports: ["8000"]'))
+        rc, out = python([os.path.join(G, "launch.py"), "local"], product)
+        left = ours(d)
+        if rc == 0 and "launch local: pass" in out and left == "none":
+            ok("the web port published on every address (real Docker): the gates read it, the check passes")
+        else:
+            fail(f"web port on every address (real): exit {rc}, ours: {left}: {out[-1500:]}")
+        write(os.path.join(product, "compose.yaml"), COMPOSE.replace('ports: ["127.0.0.1::8000"]', 'ports: ["127.0.0.1:18000:8000"]'))
+        rc, out = python([os.path.join(G, "launch.py"), "local"], product)
+        left = ours(d)
+        if rc == 1 and "asks for host port 18000" in out and left == "none":
+            ok("a fixed host port (real Docker): still refused, and nothing is left")
+        else:
+            fail(f"fixed host port (real): exit {rc}, ours: {left}: {out[-1500:]}")
     finally:
         d.close()
 

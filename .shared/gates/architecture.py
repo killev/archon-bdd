@@ -17,17 +17,29 @@ Every docs/architecture/<area>.yaml but app.yaml (format:
 - when the architecture's catalogue docs/architecture/interview/questions.yaml exists,
   settle each of its questions: listed in some decision's `settles`, or in
   docs/architecture/interview/no-decision.yaml (`Qn: <why>`), not in both, and nothing
-  listed that the catalogue lacks.
+  listed that the catalogue lacks;
+- when the catalogue holds a base question (`base`: a foundation founded on rc.24 or later,
+  .shared/docs/architecture-base.yaml), hold every `by: standard` decision to the architect's
+  word: (a) it settles at least one question; (b) each has a `default`; (c) the architect's log
+  leaves each to its default (`Qn: standard`, `rest: standard` after it was asked, or
+  `all: standard`), and no `Qn:` line answers it in the architect's own words (the last `Qn:`
+  line of the log counts; `rest:` and `all:` never cover a question answered in words); (d) for
+  a base question, the decision holds the default's words and `source.standard` is the
+  question's; and (e) a base question is in no-decision.yaml only after the architect's
+  `Qn: none`. A catalogue with no base question (a product founded before rc.24) is read as
+  before: its `by: standard` decisions need no `settles`.
 And:
 - code.yaml gives the linter: `lint.config`, a list of its configuration files (paths
   from the repository root, each on disk; the foundation writes them; none under docs/ nor
   .alint.yml, tests/changes.md or tests/mutations.md, which the pack writes), and
-  `lint.command` (`lint.install` is optional);
+  `lint.command` (`lint.install` is optional); or `lint: none`, when the architect decided
+  the product has no linter (base question C1);
 - tests.yaml gives the `environment` every example runs in, the default `budget`
   (suite_seconds, test_seconds) and the `costs` of an example by kind, `default`
   among them, in seconds; and, when it is there, `state`: what a test's setup writes
   directly, a list of `{table, columns}` (names of letters, digits and `_`; `columns` not
-  empty, no column twice, no table twice). When it must be there is for review;
+  empty, no column twice, no table twice). When it must be there is for review. Its
+  `standard_checks`, when there, is `{sizes: [[<width>, <height>], ...]}` or `none`;
 - app.yaml says how the gates start the app. Version 1 (no `version`): `app.start` and
   `app.ready` (a path). Version 2 (`version: 2`, what a new foundation writes; appform.py): every
   command a list of words; `start` and `stop`; `ready: {path, timeout_seconds}`; with `services`,
@@ -62,7 +74,8 @@ sys.dont_write_bytecode = True  # before the pack's own modules: no cache beside
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import run  # noqa: E402  the one parser of product commands
 import appform  # noqa: E402  the form of app.yaml version 2
-from requirements import answered_text, norm  # noqa: E402  (the owner's log, read one way)
+from tests import standard_sizes  # noqa: E402  tests.yaml's standard_checks, read one way
+from requirements import DELEGATE, answered_text, norm, owner_rounds  # noqa: E402  (the owner's log, read one way)
 
 ARCH = "docs/architecture"
 ALINT = ".alint.yml"
@@ -163,6 +176,8 @@ def untouched(files, p):
 
 def lint_block(doc, p, mode):
     lint = doc.get("lint")
+    if lint == "none":
+        return  # the architect decided the product has no linter (base question C1)
     if not isinstance(lint, dict):
         return p("no `lint` block: the linter's and the formatter's configuration files (config) and command (command)")
     files = lint.get("config")
@@ -206,6 +221,9 @@ def tests_block(doc, p):
           + ", ".join(f"{k}: {v!r}" for k, v in costs.items() if not seconds(v)))
     if "state" in doc:
         state_block(doc["state"], p)
+    if "standard_checks" in doc and standard_sizes(doc["standard_checks"]) is False:
+        p("standard_checks must be {sizes: [[<width>, <height>], ...]}, the screen sizes the standard checks "
+          "read each page at, or none: they do not run")
 
 
 NAME = re.compile(r"^[A-Za-z0-9_]+$")
@@ -292,7 +310,7 @@ def reference_spec(doc, p):
                         p(f"reference.{key}, when given, {why}")
 
 
-def check(path, seen, links, problems, mode, settled):
+def check(path, seen, links, problems, mode, settled, standards=None):
     p = lambda msg: problems.append(f"{path}: {msg}")  # noqa: E731
     doc = load(path, p)
     if doc is None:
@@ -339,6 +357,8 @@ def check(path, seen, links, problems, mode, settled):
                     p(f"{where}: by: brief, and {BRIEF} is not there")
                 elif norm(src["quote"]) not in norm(brief):
                     p(f"{where}: by: brief needs the brief's words as they stand in {BRIEF}")
+            if by == "standard" and standards is not None:
+                standards.append((path, where, d))
             if by == "architect" and text(src.get("quote")):
                 lp = os.path.join(ARCH, LOG)
                 if said is None:
@@ -372,7 +392,78 @@ def check(path, seen, links, problems, mode, settled):
     return len(decisions)
 
 
-def coverage(settled, problems):
+def catalogue_entries():
+    """The catalogue's questions by id ({} when there is none)."""
+    if not os.path.isfile(CATALOGUE):
+        return {}
+    try:
+        doc = yaml.safe_load(open(CATALOGUE)) or []
+    except yaml.YAMLError:
+        return {}
+    return {str(q.get("id")): q for q in doc if isinstance(q, dict)} if isinstance(doc, list) else {}
+
+
+ANSWER_LINE = re.compile(r"^\s*[-*]?\s*(Q\d+|X\d+)\s*:[ \t]*(\S.*)$", re.I | re.M)
+
+
+class Log:
+    """The architect's log, read for the base questions' rule: which questions are left to their
+    default, and which are answered `none`. A `Qn:` line is the architect's word on Qn, and the
+    last one in the log counts: `Qn: standard` leaves it to its default, `Qn: none` decides
+    nothing, any other words answer it. `rest: standard` (every question asked so far) and
+    `all: standard` (every question) cover only a question no `Qn:` line answers: a question
+    answered in words beside them, or in a later round, is not left to its default (rc.24 S0,
+    P8: requirements.py's reading counts it, a gap kept there for now)."""
+
+    def __init__(self, path):
+        rounds = owner_rounds(open(path).read()) if os.path.isfile(path) else []
+        self.own, self.covered, asked = {}, set(), set()
+        for ids, answer in rounds:
+            asked |= ids
+            for m in ANSWER_LINE.finditer(answer):
+                q, said = m.group(1).upper(), m.group(2).strip()
+                self.own[q] = ("standard" if DELEGATE.match(f"{q}: {said}") else
+                               "none" if re.fullmatch(r"none\W*", said, re.I) else "words")
+            for m in DELEGATE.finditer(answer):
+                who = m.group(1).upper()
+                if who in ("REST", "ALL"):
+                    self.covered |= {"ALL"} if who == "ALL" else set(asked)
+
+    def left(self, q):
+        q = q.upper()
+        return self.own.get(q) == "standard" or (q not in self.own and bool({q, "ALL"} & self.covered))
+
+    def none(self, q):
+        return self.own.get(q.upper()) == "none"
+
+
+def base_rule(entries, standards, log, problems):
+    """rc.24: in a catalogue that holds a base question, every `by: standard` decision is a
+    question's default the architect left to it, (a) to (d) of the module's text."""
+    for path, where, d in standards:
+        p = lambda msg: problems.append(f"{path}: {where}: {msg}")  # noqa: E731
+        settles = d.get("settles")
+        settles = [q for q in settles if isinstance(q, str)] if isinstance(settles, list) else []
+        if not settles:
+            p("by: standard settles no question: a standard is written only as the default of a question the "
+              "architect left to it")
+            continue
+        for q in settles:
+            entry = entries.get(q)
+            if entry is None and q.startswith("Q"):
+                continue  # coverage says the catalogue has no such question
+            default = (entry or {}).get("default")
+            if not text(default):
+                p(f"by: standard, but {q} has no default: only the brief or the architect answers it")
+            elif not log.left(q):
+                p(f"by: standard, but the architect has not left {q} to its default ('{q}: standard', "
+                  f"'rest: standard' after it was asked, or 'all: standard'): ask it")
+            elif entry.get("base") and not (norm(default) in norm(d.get("decision", ""))
+                                            and norm((d.get("source") or {}).get("standard", "")) == norm(entry.get("standard", ""))):
+                p(f"by: standard must hold {q}'s default as the catalogue gives it, and name its `standard`")
+
+
+def coverage(settled, problems, entries=None, log=None):
     if not os.path.isfile(CATALOGUE):
         return
     catalogue = {str(q.get("id")) for q in (yaml.safe_load(open(CATALOGUE)) or []) if isinstance(q, dict)}
@@ -387,9 +478,24 @@ def coverage(settled, problems):
         problems.append(f"{CATALOGUE}: {q} is settled by no decision (`settles`) and not in {NO_DECISION}")
     for q in sorted(settled & none):
         problems.append(f"{q} is both settled by a decision and listed in {NO_DECISION}")
+    for q in sorted((none - settled) & catalogue, key=lambda x: int(x[1:]) if x[1:].isdigit() else 0):
+        if log is not None and (entries or {}).get(q, {}).get("base") and not log.none(q):
+            problems.append(f"{NO_DECISION}: {q} is a base question: it leaves only by the architect's '{q}: none'; "
+                            "settle it with a decision, or ask it")
     for q in sorted((settled | none) - catalogue):
         if q.startswith("Q"):
             problems.append(f"{q} is listed as settled, and {CATALOGUE} has no such question")
+
+
+def settled_check(settled, standards, problems):
+    """Every question of the catalogue settled (coverage), and, when the catalogue holds a base
+    question, every `by: standard` decision held to the architect's word (base_rule)."""
+    entries = catalogue_entries()
+    log = None
+    if any(q.get("base") for q in entries.values()):  # rc.24: no decision enters without the architect's word
+        log = Log(os.path.join(ARCH, LOG))
+        base_rule(entries, standards, log, problems)
+    coverage(settled, problems, entries, log)
 
 
 def alint_rules(problems, links):
@@ -426,13 +532,13 @@ def main():
         print(__doc__)
         return 2
     mode = args[0] if args else None
-    problems, seen, links, settled = [], {}, [], set()
+    problems, seen, links, settled, standards = [], {}, [], set(), []
     files = sorted(f for f in glob.glob(os.path.join(ARCH, "*.yaml")) if os.path.basename(f) != "app.yaml")
     for name in ("code.yaml", "tests.yaml"):
         if not os.path.isfile(os.path.join(ARCH, name)):
             problems.append(f"{ARCH}/{name} is missing")
-    count = sum(check(f, seen, links, problems, mode, settled) for f in files)
-    coverage(settled, problems)
+    count = sum(check(f, seen, links, problems, mode, settled, standards) for f in files)
+    settled_check(settled, standards, problems)
     app_spec(os.path.join(ARCH, "app.yaml"), problems)
     alint_rules(problems, links)
     for line in problems:

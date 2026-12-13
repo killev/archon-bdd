@@ -32,7 +32,10 @@ Fails on, anywhere in the pack outside fakes/ and the allow-list (fakes/lint-all
   bdd-mutate's `write_mutants` (it writes the mutants outside the checkout and runs their gate). A
   node of W without `Monitor` in `denied_tools` is a finding; no node outside W declares
   `denied_tools`. A writer waited 21 minutes on its own monitor in snf-site-5; without the tool a
-  command past the ten-minute cap goes to the background and its end wakes the writer.
+  command past the ten-minute cap goes to the background and its end wakes the writer;
+- the base question T9 (rc.24 S3): the screen sizes its default names, in
+  .shared/docs/architecture-base.yaml, are settings.yaml's `standard_sizes`, the ones the standard
+  checks read when a product's tests.yaml names none.
 
 The allow-list holds one entry per line: `<path> | <rule> | <what> | <reason>`, where <what> is
 the node id. An entry that no longer matches anything is reported, so the list only shrinks.
@@ -297,8 +300,20 @@ def monitor_findings():
     return out
 
 
+def base_sizes_findings():
+    """rc.24 S3: T9's default in architecture-base.yaml names exactly settings.yaml's standard_sizes."""
+    base = yaml.safe_load(open(os.path.join(PACK, ".shared", "docs", "architecture-base.yaml"), encoding="utf-8"))
+    t9 = next((b for b in base if isinstance(b, dict) and b.get("base") == "T9"), {})
+    named = [[int(w), int(h)] for w, h in re.findall(r"(\d+)×(\d+)", str(t9.get("default", "")))]
+    want = yaml.safe_load(open(os.path.join(PACK, ".shared", "gates", "settings.yaml"), encoding="utf-8"))["standard_sizes"]
+    if named == want:
+        return []
+    return [(".shared/docs/architecture-base.yaml", "T9's default names other sizes than settings.yaml standard_sizes",
+             f"{named} vs {want}", 0)]
+
+
 def findings():
-    out = provider_findings() + context7_findings() + round_text_findings() + monitor_findings()
+    out = provider_findings() + context7_findings() + round_text_findings() + monitor_findings() + base_sizes_findings()
     for p in files():
         text = open(os.path.join(PACK, p), encoding="utf-8", errors="replace").read()
         if p.endswith((".ts", ".mjs", ".cjs", ".js")) and p != FORGE_WRAPPER and imports_forge(text):

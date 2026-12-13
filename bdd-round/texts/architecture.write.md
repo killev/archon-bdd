@@ -44,7 +44,7 @@ In this pass:
    the log, quoting the architect's words (`by: architect`); or, only for a
    question the architect left to its default (`Qn: standard`, `rest: standard`
    after it was asked, or `all: standard`), with the question's `default`, its
-   practice named in `standard` (`by: standard`). The default is the lens's:
+   practice named in `standard` (`by: standard`). The default is the question's:
    never write your own. Anything else is a question for the architect, under
    `questions`, with `q`, `ask`, why it matters, and the question's default (none
    for a question without one), so the architect can take it in one word. A
@@ -84,12 +84,18 @@ In this pass:
    check of its own. Never write a decision only so
    that a rule can hold it. The rule kinds, each with an example, are in the
    format; `alint list -c .alint.yml` shows whether yours load, and
-   `alint check -c .alint.yml` runs them on the files there are now. What the
-   pack's standards give (`{{pack}}/.shared/docs/architecture-standards.md`) and
-   this sprint's subject needs, write without asking, each as one short decision
-   `by: standard` naming its item (`bdd pack: .shared/docs/architecture-standards.md, T1`)
-   in the area it names, with no `settles`; the brief or the architect saying
-   otherwise wins. A question of the catalogue that goes beyond the subject (what
+   `alint check -c .alint.yml` runs them on the files there are now. A base
+   question (it has `base` in the catalogue) is a question like any other: settle
+   it as step 1 says, in the area file its `lenses` name. When the architect left
+   it to its default, the decision holds the default's words; add only what they
+   mean for the stack chosen (which linter, which lock file: the runtime's own
+   package manager, not one a framework's scaffold prefers). Write no
+   `by: standard` decision that settles no question: nothing enters the
+   architecture that the brief or the architect did not say or leave to a named
+   default. The pack's contract
+   (`{{pack}}/.shared/docs/architecture-standards.md`, "The pack's contract") is
+   not written as decisions: `app.yaml` and `tests.yaml` hold what it asks, as the
+   format gives it. A question of the catalogue that goes beyond the subject (what
    the platform decides by default, how a feature or a number is checked or
    accepted, how the product is operated outside its code, what another sprint
    decides) is settled in `docs/architecture/interview/no-decision.yaml` as
@@ -101,16 +107,19 @@ In this pass:
 4. `code.yaml` names the language's linter (its `lint` block): the path of every
    file that will configure the linter or the formatter, their ignore files among
    them, and the command, which calls the linter and the formatter themselves with
-   their flags written out. Write none of those files, and change none that is
-   there: the foundation's delivery writes them with the code they check and runs
-   the command until it passes (in a feature sprint they are sealed: step 5). What
-   they must hold is your decision under standard C1, in words their writer and
-   their reviewer are held to: which linter and which formatter, which rule sets,
-   that a warning fails, what is excluded. `tests.yaml` holds the environment,
-   the budget and the costs, and, when a decision has the tests write a store
+   their flags written out. When the decision on C1 is that the product has no
+   linter, write `lint: none` and name no file. Write none of those files, and
+   change none that is there: the foundation's delivery writes them with the code
+   they check and runs the command until it passes (in a feature sprint they are
+   sealed: step 5). What they must hold is the decision that settles base
+   question C1, in words their writer and their reviewer are held to: which
+   linter and which formatter, which rule sets, that a warning fails, what is
+   excluded. `tests.yaml` holds the environment,
+   the budget and the costs, `standard_checks` as the decision on T9 says (its
+   sizes, or `none`), and, when a decision has the tests write a store
    directly, `state`: every table that setup writes and each column it writes
    there. Where the decisions leave a name open, name it by the framework's
-   convention (standard C2) and write it there only: that is a name, not a
+   convention (the decision on names) and write it there only: that is a name, not a
    decision. `docs/architecture/app.yaml` says how the gates build, start, check,
    reset and stop the work, and the source it copies when there is one. For a foundation (an app.yaml not written yet) write version 2 as
    the format gives it: every service in Docker (`services`, the Compose file, the
@@ -154,8 +163,9 @@ to the decision it shaped.
 
 Reply with `questions`: the questions for the architect as Markdown, one per
 line, `**Qn** <question> — <why it matters> — default: <the question's default, or
-"none">`, and `ask: true`; or an empty `questions` and `ask: false` when nothing is
-left to ask.
+"none">` (a base question: `**Qn** (base <item>) <question> — …`), and
+`ask: true`; or an empty `questions` and `ask: false` when nothing is left to
+ask.
 
 Your reply has more fields than this task uses. Leave every field not named above empty (`[]`,
 `""`, `false`): a script reads each of them.

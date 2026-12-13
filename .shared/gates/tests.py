@@ -39,11 +39,12 @@ in BASE_URL; it stops everything after.
                       and the pack's standard checks hold on every page the tests
                       opened: no text is cut off by its own box (clipped.js), in the
                       tests' own pages as they left them (page-report.js, put in by
-                      the proxy) and in each page loaded afresh at every main screen
-                      size (standard.mjs, settings.yaml `standard_sizes`), but on the
-                      pages whose path is or starts with one of
-                      docs/architecture/tests.yaml's `standard_skip` (a vendor's
-                      admin the product does not style);
+                      the proxy) and in each page loaded afresh at every screen size
+                      docs/architecture/tests.yaml's `standard_checks` names (absent:
+                      settings.yaml `standard_sizes`; `none`: no standard check runs),
+                      in Chromium from the tests' own packages (standard.mjs), but on
+                      the pages whose path is or starts with one of its
+                      `standard_skip` (a vendor's admin the product does not style);
   tests.py history    the branch's history shows requirements and tests before any
                       code, the new tests failing on a check at the last commit
                       before code, and every test (by its full title), every other
@@ -559,10 +560,34 @@ def standard_pages(pages, root="."):
     return sorted(p for p in pages if not any(path(p) == x or path(p).startswith(x + "/") for x in skip if x))
 
 
+def standard_sizes(value):
+    """tests.yaml's `standard_checks`: None for `none`, the list of [width, height] for
+    `{sizes: ...}`, False for anything else."""
+    if value == "none":
+        return None
+    sizes = value.get("sizes") if isinstance(value, dict) and set(value) == {"sizes"} else None
+    pixels = lambda v: isinstance(v, int) and not isinstance(v, bool) and 0 < v <= 10000  # noqa: E731
+    if isinstance(sizes, list) and sizes and all(isinstance(x, list) and len(x) == 2 and all(map(pixels, x)) for x in sizes):
+        return sizes
+    return False
+
+
+CHROMIUM = ("They read each page in Chromium, from the tests' own packages: the tests' runner installs it, "
+            "or `tests.yaml` says `standard_checks: none`.")
+
+
 def standard(problems, url, reports, documents=()):
     """The pack's standard checks: what page-report.js saw in the tests' own pages, then
     every page the tests opened (its reports and the documents the proxy served), loaded
-    afresh at every main screen size (standard.mjs)."""
+    afresh at every screen size tests.yaml's `standard_checks` names (standard.mjs); with
+    `standard_checks: none`, none of it. Without the key (a product founded before it), the
+    pack's eight sizes (settings.yaml)."""
+    given = yaml_of(TESTS_YAML).get("standard_checks", "absent")
+    sizes = SETTINGS["standard_sizes"] if given == "absent" else standard_sizes(given)
+    if sizes is None:
+        print("standard: tests.yaml says standard_checks: none, so no standard check runs"); return
+    if sizes is False:
+        problems.append("standard: tests.yaml's standard_checks must be {sizes: [[<width>, <height>], ...]} or none"); return
     opened = {r["url"] for r in reports if isinstance(r, dict) and r.get("url")} | set(documents)
     seen_pages = standard_pages(opened)
     if not opened:
@@ -575,7 +600,6 @@ def standard(problems, url, reports, documents=()):
         if isinstance(r, dict) and r.get("url") in seen_pages:
             for what in r.get("cut") or []:
                 found.add((r["url"], f"{r['size'][0]}×{r['size'][1]}, in the state a test left it", what))
-    sizes = SETTINGS["standard_sizes"]
     out = None
     scratch = safe.make("gate-standard")
     try:
@@ -589,11 +613,11 @@ def standard(problems, url, reports, documents=()):
             out = json.loads(p.stdout.strip().splitlines()[-1])
     except (subprocess.TimeoutExpired, ValueError, run.Refused) as e:
         p = None
-        problems.append(f"standard: the checks at every size did not run: {e}")
+        problems.append(f"standard: the checks at every size did not run: {e}. {CHROMIUM}")
     finally:
         safe.discard_quietly(scratch)
     if out is None and p is not None:
-        problems.append("standard: the checks at every size did not run: " + (p.stderr or p.stdout)[-300:])
+        problems.append("standard: the checks at every size did not run: " + (p.stderr or p.stdout)[-300:].strip() + f". {CHROMIUM}")
     for x in (out or {}).get("cut", []):
         found.add((x["page"], x["size"], x["what"]))
     first = {}

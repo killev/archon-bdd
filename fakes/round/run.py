@@ -301,9 +301,73 @@ RC24_WRITE = [("""   naming a script under `ops/` (build, start, stop, reset, di
    the scheme and the host; the credential's variable names, none when it needs
    none; the seed endpoint when the deployment loads test content; the probes; never
    an id or a value). Keep an existing""")]
+# S3's (texts 34 and 35, the base questions): a base question settled like any other, no `by: standard`
+# decision that settles no question, `lint: none`, `standard_checks`, the decision on names, and a base
+# question marked in its line.
+RC24_WRITE += [("""   practice named in `standard` (`by: standard`). The default is the lens's:""",
+                """   practice named in `standard` (`by: standard`). The default is the question's:"""),
+               ("""   `alint check -c .alint.yml` runs them on the files there are now. What the
+   pack's standards give (`$PACK_DIR/.shared/docs/architecture-standards.md`) and
+   this sprint's subject needs, write without asking, each as one short decision
+   `by: standard` naming its item (`bdd pack: .shared/docs/architecture-standards.md, T1`)
+   in the area it names, with no `settles`; the brief or the architect saying
+   otherwise wins. A question""",
+                """   `alint check -c .alint.yml` runs them on the files there are now. A base
+   question (it has `base` in the catalogue) is a question like any other: settle
+   it as step 1 says, in the area file its `lenses` name. When the architect left
+   it to its default, the decision holds the default's words; add only what they
+   mean for the stack chosen (which linter, which lock file: the runtime's own
+   package manager, not one a framework's scaffold prefers). Write no
+   `by: standard` decision that settles no question: nothing enters the
+   architecture that the brief or the architect did not say or leave to a named
+   default. The pack's contract
+   (`$PACK_DIR/.shared/docs/architecture-standards.md`, "The pack's contract") is
+   not written as decisions: `app.yaml` and `tests.yaml` hold what it asks, as the
+   format gives it. A question"""),
+               ("""   their flags written out. Write none of those files, and change none that is
+   there: the foundation's delivery writes them with the code they check and runs
+   the command until it passes (in a feature sprint they are sealed: step 5). What
+   they must hold is your decision under standard C1, in words their writer and
+   their reviewer are held to: which linter and which formatter, which rule sets,
+   that a warning fails, what is excluded. `tests.yaml` holds the environment,
+   the budget and the costs, and, when a decision has the tests write a store""",
+                """   their flags written out. When the decision on C1 is that the product has no
+   linter, write `lint: none` and name no file. Write none of those files, and
+   change none that is there: the foundation's delivery writes them with the code
+   they check and runs the command until it passes (in a feature sprint they are
+   sealed: step 5). What they must hold is the decision that settles base
+   question C1, in words their writer and their reviewer are held to: which
+   linter and which formatter, which rule sets, that a warning fails, what is
+   excluded. `tests.yaml` holds the environment,
+   the budget and the costs, `standard_checks` as the decision on T9 says (its
+   sizes, or `none`), and, when a decision has the tests write a store"""),
+               ("""   convention (standard C2) and write""", """   convention (the decision on names) and write"""),
+               ("""\"none\">`, and `ask: true`; or an empty `questions` and `ask: false` when nothing is
+left to ask.""", """\"none\">` (a base question: `**Qn** (base <item>) <question> — …`), and
+`ask: true`; or an empty `questions` and `ask: false` when nothing is left to
+ask.""")]
 for old, new in RC24_WRITE:
     assert rc22["write"].count(old) == 1, old
     rc22["write"] = rc22["write"].replace(old, new)
+# S3's changes of the review's text (the base questions and the contract, `standard_checks` and `lint`)
+# and of the ask's (text 35), each in place of one passage of rc.22's.
+RC24_REVIEW = [("""   quote, the architect's words, the named practice or standard item.""",
+                """   quote, the architect's words, the named practice or the question's default."""),
+               ("""   and `tests.yaml` fits the brief; when a decision of yours has the tests write a""",
+                """   and `tests.yaml` fits the brief; `standard_checks` and the `lint` block say
+   what the decisions say; when a decision of yours has the tests write a"""),
+               ("""   about what the brief, the log, the pack's standards or a settled decision
+   answers.""", """   about what the brief, the log, the base questions and the contract or a
+   settled decision answers.""")]
+RC24_ASK = [("""`rest: standard` for every question left (`all: standard` for later
+questions too).""", """`rest: standard` for every question left (`all: standard` for later
+questions too). The questions marked `base` are the same for every product,
+each with the pack's default; `all: standard` takes every default, and one line
+changes one of them.""")]
+for key, changes in (("review", RC24_REVIEW), ("ask", RC24_ASK)):
+    for old, new in changes:
+        assert rc22[key].count(old) == 1, old
+        rc22[key] = rc22[key].replace(old, new)
 
 
 def filled(text, gate, decisions=None):
@@ -320,7 +384,8 @@ check(wrote.endswith(TEXT23) and wrote[:-len(TEXT23)] == filled(rc22["write"], "
       "it, nothing else",
       f"{len(wrote)} vs {len(filled(rc22['write'], '')) + len(TEXT23)}")
 check(its[0]["commit"]["review_prompt"] == filled(rc22["review"], "pass", ["A1", "A2"]),
-      "the prompt move: round 1's review prompt is rc.22's text with its values, word for word")
+      "the prompt move: round 1's review prompt is rc.22's text with its values and rc.24's S3 changes (the base "
+      "questions and the contract; `standard_checks` and `lint`), nothing else")
 check("{{" not in wrote and P in wrote and SUBJECT in wrote and CONTEXT in wrote,
       "every placeholder of the writer's text is filled (the pack's path, the subject, the context)")
 
@@ -349,6 +414,8 @@ check(its[1]["pick"]["logged"] and its[1]["pick"]["logs"] == LOG and not its[0][
       "E34: the turn after an answer saves the log into the ticket at once (save_answer)")
 check(asks(its)[0].startswith("Questions for the architect about this product's architecture. Answer one\n")
       and asks(its)[0].endswith(f"\n\n{ASKQ}\n"), "text 25: the wait shows the architecture's first paragraph, then the questions")
+check(asks(its)[0] == rc22["ask"].replace("$tally.output.questions", ASKQ),
+      "the prompt move: the wait is rc.22's text with rc.24's sentence on the base questions (text 35), and the questions")
 
 # E4: a second ask in the next turn, with its own questions.
 iv, its = run_case("e4", writer=by_turn({1: lambda pk, pr: good(pk, pr, ask=True, questions="**Q5** pause on hover?"),

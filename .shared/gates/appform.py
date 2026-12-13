@@ -288,7 +288,10 @@ def problems_v2(doc, root=".", complete=False, foundation=False):
         need = [k for k in ("services", "compose", "web", "build", "start", "stop", "reset", "dirty",
                             "fingerprint", "ready", "revision") if k not in app]
         if need:
-            out.append(f"a foundation's app.yaml gives every part the launch check runs; missing: {', '.join(need)}")
+            out.append(f"a foundation's app.yaml gives every part the launch check runs; missing: {', '.join(need)}"
+                       + ("; the gates of this release start a foundation only as Docker Compose services (base question "
+                          "D1): this is a limit of the pack, not a question for the architect"
+                          if {"services", "compose"} & set(need) else ""))
         if not probes:
             out.append("a foundation's app.yaml gives at least one probe (app.probes)")
     if "deploy" in doc:

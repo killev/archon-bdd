@@ -98,8 +98,9 @@ is removed after. `launch-docker` and `mutate-docker` use the test container's o
 - **Nothing in the pack protects the container's own data.** A product command that deletes
   `/.archon` or the home takes the run record with it; commits, pull requests and reports are on
   GitHub at once; a copy of a server's data volume belongs outside the pack.
-- **The test environment is public.** The product's `provision` makes its addresses answer
-  anyone (the pack's checks send no credential); it must hold no personal data or secret.
+- **The pack's checks send no credential.** What they ask (the revision, the probes, the seed
+  with its key) answers without one; who else may reach the test environment is the product's
+  decision.
 - **The provider is a fake here.** The fakes' stand-in serves deployments and is reached only
   through a fake product's own scripts; a real product's scripts are proved only in a real pass.
 - **Left to review alone** (rc.20): what a deploy script does to the place it deploys to. The

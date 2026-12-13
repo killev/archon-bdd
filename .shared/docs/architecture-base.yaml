@@ -1,0 +1,116 @@
+# The base questions (rc.24): what every foundation's architect is asked first, each with the
+# pack's default. architecture-standards.md, "Asked", names them. The architecture interview's
+# catalogue script puts them, in this order, before the lenses' questions of a foundation, each
+# as a question of the catalogue with `base: <item>` and `lenses: [<the area file's stem>]`.
+# `area` is the decision file an answer goes to; the architect reads `ask` and `default`.
+
+- base: T2
+  area: tests.yaml
+  ask: How do the tests sign in on this computer, where the product has a sign-in?
+  why: A test that needs a signed-in visitor must get one without a real account or a secret.
+  default: Where the product has a sign-in, the seed creates a test-only user whose fixed credential is
+    plainly not a secret, and seeding refuses any database but the local test one. That credential never
+    works on a deployment. A product with no sign-in has none of this.
+  standard: 'bdd pack: .shared/docs/architecture-standards.md, T2'
+- base: T3
+  area: tests.yaml
+  ask: May the started work call a host outside this computer while the examples run?
+  why: A test that calls an outside host fails when that host is slow or gone, and may change real data.
+  default: 'No: each outside service and store has a local stand-in, named in `tests.yaml`''s `environment`.'
+  standard: 'bdd pack: .shared/docs/architecture-standards.md, T3'
+- base: T4
+  area: tests.yaml
+  ask: In which browsers and at which window sizes do the UI tests run?
+  why: It decides what the tests' runner installs and which layout every example is checked in.
+  default: One engine, Chromium, with one phone profile (390 px wide, touch); other widths only where
+    an example names them.
+  standard: 'bdd pack: .shared/docs/architecture-standards.md, T4'
+- base: T8
+  area: tests.yaml
+  ask: 'When the work copies something that runs: how do the gates reach that original?'
+  why: The examples marked as taken from the original are looked at on it before the code is written.
+  default: 'By its address: `reference: {url: <the original>}` in `app.yaml`. A product that copies nothing
+    has no `reference`.'
+  standard: 'bdd pack: .shared/docs/architecture-standards.md, T8'
+- base: T9
+  area: tests.yaml
+  ask: Do the pack's standard checks run on this product, and at which screen sizes?
+  why: It is a check on every page that no example asks for; it costs a few seconds a page and size.
+  default: 'Yes: no text is cut off by its own box, on every page the tests open, read in Chromium from
+    the product''s own test packages, at 360×800, 390×844, 844×390, 768×1024, 1024×768, 1280×800, 1440×900
+    and 1920×1080. `standard_skip` lists only the paths of a user interface the work does not style itself.'
+  standard: 'bdd pack: .shared/docs/architecture-standards.md, T9'
+- base: C1
+  area: code.yaml
+  ask: Which linter and which formatter check the code, with which rules?
+  why: The foundation writes the configuration once and it is sealed; every later sprint's code is held
+    to it.
+  default: 'The language''s standard linter with its recommended rule set (and the framework''s, when
+    it has one) and the language''s standard formatter with its defaults; a warning fails. They check
+    the product''s own files only: generated files are excluded, and so are the files the pack writes
+    in its own format.'
+  standard: 'bdd pack: .shared/docs/architecture-standards.md, C1'
+- base: C2
+  area: code.yaml
+  ask: Which conventions do names, files and folders follow?
+  why: Names chosen one way in the foundation are followed by every feature.
+  default: The language's and the framework's official conventions.
+  standard: 'bdd pack: .shared/docs/architecture-standards.md, C2'
+- base: C3
+  area: code.yaml
+  ask: How strict is type checking?
+  why: Turned on later, strict checking fails code that is already written.
+  default: For a typed language, its strict mode; a type error fails the build.
+  standard: 'bdd pack: .shared/docs/architecture-standards.md, C3'
+- base: C4
+  area: code.yaml
+  ask: Where does generated code live, and how is it kept fresh?
+  why: Generated code changed by hand, or left stale, breaks the build with no change of its own to blame.
+  default: Committed at a fixed path, produced only by its generator; a check fails when it is stale.
+    A product that generates no code has none.
+  standard: 'bdd pack: .shared/docs/architecture-standards.md, C4'
+- base: C5
+  area: code.yaml
+  ask: How are packages installed and pinned?
+  why: An install that is not frozen builds a different app from the same commit.
+  default: The package manager that ships with the runtime; one committed lock file; every install from
+    it, frozen; direct dependencies at exact versions; the runtime version the brief names, pinned; stable
+    releases only.
+  standard: 'bdd pack: .shared/docs/architecture-standards.md, C5'
+- base: S1
+  area: security.yaml
+  ask: Where do secrets and configuration live?
+  why: A secret in the repository is in every clone and every log of it.
+  default: No secret in the repository; configuration from the environment, checked at start with a message
+    naming a missing variable; a committed example file with local-safe values only.
+  standard: 'bdd pack: .shared/docs/architecture-standards.md, S1'
+- base: D1
+  area: system.yaml
+  ask: How does the app run on this computer for the gates? In this release the gates start a foundation
+    only as Docker Compose services; another answer cannot be built yet.
+  why: It decides what the foundation builds first, and how the gates start and stop two copies.
+  default: Every service the app runs (its web server, its database, each local stand-in) is a service
+    of one Docker Compose file, named in `app.services`; nothing the app needs is installed on this computer.
+  standard: 'bdd pack: .shared/docs/architecture-standards.md, D1'
+- base: D3
+  area: security.yaml
+  ask: What does the app publish on this computer, and to whom?
+  why: What is published on this computer can be reached by whatever else runs on it, or on its network.
+  default: Only the web service publishes a port, on `127.0.0.1` only.
+  standard: 'bdd pack: .shared/docs/architecture-standards.md, D3'
+- base: D7
+  area: system.yaml
+  ask: 'When the product is deployed: how does the deployment get its secrets and its test content?'
+  why: The deploy scripts and the seed endpoint are written once, in the foundation, and sealed.
+  default: Its secrets are set by `provision` where it is deployed, and none is in the repository. The
+    deployment loads its test content itself at `deploy.seed.endpoint`, which the pack calls with the
+    seed key after it has checked the revision. A product that is not deployed has none of this.
+  standard: 'bdd pack: .shared/docs/architecture-standards.md, D7'
+- base: D8
+  area: security.yaml
+  ask: 'When the product is deployed: who may reach the deployment, and how is it signed in to?'
+  why: The pack's own requests carry no credential; who else gets in is a security decision of the product.
+  default: Its addresses answer anyone, with no sign-in in front. Where the app has a sign-in, the deployment's
+    comes from a secret `provision` sets, never from the local fixture credential. A product that is not
+    deployed has none of this.
+  standard: 'bdd pack: .shared/docs/architecture-standards.md, D8'

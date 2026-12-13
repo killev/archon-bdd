@@ -22,9 +22,10 @@ What the order's lists mean here:
 Build exactly what `docs/architecture/app.yaml` names, and the lint configuration
 `docs/architecture/code.yaml` names:
 
-- every service of `app.services`, each in Docker, in the Compose file `app.compose`; only the
-  web service publishes its port, on 127.0.0.1, chosen by Docker (`127.0.0.1::<port>`); every
-  name comes from `$NAME`;
+- every service of `app.services`, each in Docker, in the Compose file `app.compose`. In the
+  copies the gates start, Docker chooses the host port of what a service publishes and every
+  name comes from `$NAME`, so two copies run side by side; which services publish a port, and
+  to whom, is as the decisions say;
 - the framework the architecture chose, as its standard install in an empty configuration, with
   one page of the product's own: a placeholder at the home address (`/`) that shows the words
   "Coming soon". The framework's own starter page is not kept. The pages answer the probes'
@@ -36,9 +37,9 @@ Build exactly what `docs/architecture/app.yaml` names, and the lint configuratio
 - the lifecycle scripts `build`, `start` (detached, exits 0), `stop` (the only teardown), `reset`,
   `dirty`, `fingerprint`, each a script in the repository; every `docker compose` call in them
   names `-p "$NAME" -f "$COMPOSE_FILE" -f "$BDD_COMPOSE_OVERRIDE"`;
-- the linter's and the formatter's configuration: every file `lint.config` of
-  `docs/architecture/code.yaml` names, ignore files among them. They hold what the decisions
-  say (which linter and formatter, which rule sets, what is excluded) and nothing weaker: no
+- when `code.yaml` has a `lint` block (not `lint: none`): the linter's and the formatter's
+  configuration: every file `lint.config` names, ignore files among them. They hold what the
+  decisions say (which linter and formatter, which rule sets, what is excluded) and nothing weaker: no
   rule of a named set switched off or lowered, no default changed that no decision changes.
   Their ignores hold what the decisions exclude and the files the pack writes in its own format
   (`docs/`, `.alint.yml`, `tests/changes.md`, `tests/mutations.md`), and nothing else. Every
@@ -51,7 +52,7 @@ Build exactly what `docs/architecture/app.yaml` names, and the lint configuratio
   uses is not built here, even when a decision describes it;
 - when `app.yaml` has `deploy`: the deploy scripts it names, doing what the format's `deploy`
   item and the decisions on the deployment say, and exactly the files `deploy.files` names.
-  Nothing in the repository holds a secret. You do not run these scripts: they change the test
+  You do not run these scripts: they change the test
   environment, and their record is the pack's. The pack runs them after you, with the credential
   when the product names one, and gives you what they printed.
 

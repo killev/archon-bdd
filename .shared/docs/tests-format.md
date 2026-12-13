@@ -23,7 +23,7 @@ them; its source is not to be read: what it checks is here.
   the copy it runs against and of no other. A listing (`--list`) and a run against the
   reference are given `BASE_URL` alone: nothing reads the other values before a test starts,
   and a setup that does not find them leaves the data as it is.
-- One browser: Chromium, at the window size `docs/architecture/tests.yaml` names.
+- The browsers and the window sizes are the ones the architecture decided (`tests.yaml`).
 - What `tests/run.sh` installs and what the runner writes when it is run by hand (its results
   folder, a report folder) are listed in the `.gitignore` at the repository's root, by the
   commit that adds `tests/run.sh`. An ignore file inside `tests/` is not enough: not every tool
@@ -169,6 +169,7 @@ A change of the requirements after the code started has a line `requirements: <w
   realistic mistakes into it; for each the tests let through, a test is strengthened (as
   "After the code" says) or the mistake declined with its reason, in `tests/mutations.md`.
 - The full validation also runs the pack's standard checks on every page the tests opened:
-  no text is cut off by its own box (it hides what overflows it) at any main screen size.
+  no text is cut off by its own box (it hides what overflows it) at the screen sizes
+  `tests.yaml`'s `standard_checks` names, unless it says `none`.
   It also checks the history: tests before code, and every change to `tests/` after the
   code started given its reason as "After the code" says.

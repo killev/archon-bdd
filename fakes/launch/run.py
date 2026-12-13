@@ -183,12 +183,26 @@ expect_fail("an unhealthy service", "A: every service runs", "service db: unheal
 d = mk("fixedport")
 jset(d, 'c["services"]["web"]["ports"] = ["127.0.0.1:18080:8000"]')
 expect_fail("a fixed host port (two copies would collide)", "A: every service runs", "asks for host port 18080")
+# rc.24 S3: which services publish a port, and on which address, is the product's decision (base
+# question D3), held by review: the gates read the web port wherever it is bound and refuse only a
+# fixed host port, which two copies side by side cannot share.
 d = mk("everyaddr")
 jset(d, 'c["services"]["web"]["ports"] = ["::8000"]')
-expect_fail("the web port on every address", "A: ready", "not on 127.0.0.1 only")
+r = launch(d)
+if r.rc == 0 and "ok   A: every service runs" in r.out and left() == "empty" and records() == 0:
+    ok("the web port on every address passes the launch check (loopback-only is the decision's, not the gate's)")
+else:
+    fail(f"everyaddr: exit {r.rc}, left {left()}, records {records()}: {r.out}")
 d = mk("dbport")
 jset(d, 'c["services"]["db"]["ports"] = ["127.0.0.1::5432"]')
-expect_fail("a second published port", "A: every service runs", "service db publishes 5432/tcp on the host")
+r = launch(d)
+if r.rc == 0 and "ok   A: every service runs" in r.out and left() == "empty" and records() == 0:
+    ok("a second service that publishes a port Docker chose passes (web-only is the decision's, not the gate's)")
+else:
+    fail(f"dbport: exit {r.rc}, left {left()}, records {records()}: {r.out}")
+d = mk("dbfixed")
+jset(d, 'c["services"]["db"]["ports"] = ["127.0.0.1:15432:5432"]')
+expect_fail("a fixed host port on another service", "A: every service runs", "service db asks for host port 15432")
 d = mk("unclean")
 write(f"{d}/ops/stop.sh", f"#!/usr/bin/env bash\n{COMPOSE_CMD} down\n")
 expect_fail("an unclean stop (its volume left)", "B: stopped by its stop", "the stop left {'volume'")
@@ -637,6 +651,19 @@ rules:
            "launch check, frozen set (ops allowed before the seal, sealed after)")
     else:
         fail(f"validate.sh foundation: {r.rc}/{r2.rc}: {r.out}\n---\n{r2.out}")
+    # rc.24 S3: tests.yaml's standard_checks (base question T9). The sizes it names are the ones read;
+    # `none` runs no standard check and says so. tests.yaml is frozen, so the case changes it, runs the
+    # final gate alone, and puts it back.
+    tests_yaml = read(f"{d}/docs/architecture/tests.yaml")
+    for value, said in (("{sizes: [[390, 844]]}", "standard: 1 pages in the tests' own state, 1 of them also at 1 sizes; 0 cut off"),
+                        ("none", "standard: tests.yaml says standard_checks: none, so no standard check runs")):
+        write(f"{d}/docs/architecture/tests.yaml", tests_yaml + f"standard_checks: {value}\n")
+        r = run(["python3", f"{G}/tests.py", "final"], cwd=d, merge=True)
+        if r.rc == 0 and said in r.out and (value != "none" or "also at" not in r.out):
+            ok(f"tests.py final with standard_checks: {value}: {said.split(': ', 1)[1]}")
+        else:
+            fail(f"tests.py final with standard_checks: {value}: exit {r.rc}: {r.out}")
+    write(f"{d}/docs/architecture/tests.yaml", tests_yaml)
     write(f"{d}/docs/requirements/search.yaml", "rules: []\n")
     must(["git", "add", "-A"], cwd=d)
     must(["git", "commit", "-qm", "a feature"], cwd=d)

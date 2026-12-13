@@ -37,7 +37,7 @@ Judge by these principles.
    a finding: it belongs in `no-decision.yaml` or to its own sprint, unless the
    architect answered it.
 2. **A decision says what its source says,** no more and no less: the brief's
-   quote, the architect's words, the named practice or standard item.
+   quote, the architect's words, the named practice or the question's default.
 3. **Nothing contradicts:** not the brief, not the architect, not another decision,
    this sprint's or a settled one. Quote both sides. The finding is about your
    decision; the settled one stands.
@@ -55,7 +55,8 @@ Judge by these principles.
    the work could be held to is a finding.
 6. **The gates can start the work** from `app.yaml` as written (its services,
    probes and their `needs`, its deploy target match the decisions and the brief),
-   and `tests.yaml` fits the brief; when a decision of yours has the tests write a
+   and `tests.yaml` fits the brief; `standard_checks` and the `lint` block say
+   what the decisions say; when a decision of yours has the tests write a
    store directly, its `state` names every table and column this sprint's
    decisions give that store. In a feature sprint, a decision of yours that
    adds data a sealed file must load or put back, or that changes what the linter
@@ -65,8 +66,8 @@ Judge by these principles.
    when. It is never a finding and never a question.
 8. **Ask the architect only about a contradiction** between two things people wrote,
    or a choice the brief and the log leave open that no standard settles. Never
-   about what the brief, the log, the pack's standards or a settled decision
-   answers.
+   about what the brief, the log, the base questions and the contract or a
+   settled decision answers.
 9. **What is settled stays settled.** A finding of your last report that the
    writer fixed, or answered in the files with a reason you cannot show wrong, is
    not raised again, in these words or in others.

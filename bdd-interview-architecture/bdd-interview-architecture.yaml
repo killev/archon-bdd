@@ -159,8 +159,8 @@ nodes:
 
 
   # Every lens asks only what this sprint's subject decides; at most four
-  # questions, none a valid answer. What the pack's standards give
-  # (.shared/docs/architecture-standards.md) is written without asking.
+  # questions, none a valid answer. What `architecture-standards.md` asks is in the catalogue
+  # already; what it fixes is the pack's contract.
   - id: lens_system
     depends_on: [route]
     when: "$route.output.system == 'true'"
@@ -180,7 +180,7 @@ nodes:
               default: { type: [string, "null"] }
               standard: { type: [string, "null"] }
     prompt: |
-      You are the system lens of an architecture interview: the parts the work is made of, their boundaries and responsibilities, where each runs, the stores, and the outside services and embeds it talks to, with what happens when one is slow or gone. Where it runs includes both deployments `docs/architecture/app.yaml` (version 2) describes: on this computer, the Docker services the gates start (`app.services`), and, when the brief says where the product is deployed or leaves it open, the deployment: where it is, what it needs there, where it is built, what its address is (the scheme and the host), as decisions; `deploy` holds the commands that reach it. How each deployment is started, checked and reset is the pack's standard (`architecture-standards.md`, deployment): never ask it.
+      You are the system lens of an architecture interview: the parts the work is made of, their boundaries and responsibilities, where each runs, the stores, and the outside services and embeds it talks to, with what happens when one is slow or gone. Where it runs includes both deployments `docs/architecture/app.yaml` (version 2) describes: on this computer, the Docker services the gates start (`app.services`), and, when the brief says where the product is deployed or leaves it open, the deployment: where it is, what it needs there, where it is built, what its address is (the scheme and the host), as decisions; `deploy` holds the commands that reach it. The base questions D1, D3, D7 and D8 are asked already: do not ask them again.
       Your standards: the C4 model (system context and containers), arc42 sections 3, 5 and 7 (context, building blocks, deployment), and a timeout with a defined fallback on every outside call.
       Read `docs/requirements/product.brief.md` and `docs/requirements/product.parts.md` for
       what the product is, the subject below for what this sprint decides, and what
@@ -194,8 +194,9 @@ nodes:
         features' requirements and the pack's standards hold that);
       - how the product is run outside its code: backups, monitoring, domains, hosted CI,
         who does what by hand;
-      - a convention with one standard answer, or anything
-        `$PACK_DIR/.shared/docs/architecture-standards.md` already gives;
+      - a convention with one standard answer, or what
+        `$PACK_DIR/.shared/docs/architecture-standards.md` already asks (its base questions, which
+        the architect is asked first) or fixes (its contract);
       - what only a later feature needs (its own sprint asks it), unless deciding it
         later would force reworking what this sprint builds;
       - what a user sees or does (the features' requirements hold that).
@@ -234,9 +235,9 @@ nodes:
         features' requirements and the pack's standards hold that);
       - how the product is run outside its code: backups, monitoring, domains, hosted CI,
         who does what by hand;
-      - a convention with one standard answer (the linter and its rules, formatting, names,
-        the package manager), or anything `$PACK_DIR/.shared/docs/architecture-standards.md`
-        already gives;
+      - a convention with one standard answer, or what
+        `$PACK_DIR/.shared/docs/architecture-standards.md` already asks (its base questions, which
+        the architect is asked first) or fixes (its contract);
       - what only a later feature needs (its own sprint asks it), unless deciding it
         later would force reworking what this sprint builds;
       - what a user sees or does (the features' requirements hold that).
@@ -261,7 +262,7 @@ nodes:
     model: ['@bdd-lens', large]
     output_format: *lens_output
     prompt: |
-      You are the tests lens of an architecture interview: how the gates start the work for the UI tests, as `docs/architecture/app.yaml` says it (a new product: version 2, its services in Docker): what is started (a production build or a development server), what stands in for each outside service and store, with what data, and which of its probes needs which service; and, when the work copies something that runs and a plain `reference: {url: <the original>}` (the pack's standard T8) is not enough (several hosts, an original that refuses the gates), what `reference` starts instead. The rest of the tests' environment (sign-in, browsers, budgets, costs, what only a review checks) is the pack's standard: never ask it. That every test sets up its own state is the standard too (T1) and is not asked. The way a test does it is yours to ask, in one question, when this sprint adds data a test can change and `docs/architecture/tests.yaml` names no way that reaches it. Its `default` is a way that keeps every clause of T1 for every state a `given` can name, "nothing yet" too: it reaches data that is only ever added to, is fast, restarts no service, is not there on the deployment and works on the base. The app's own actions are such a way only where they can make every such state from any state.
+      You are the tests lens of an architecture interview: how the gates start the work for the UI tests, as `docs/architecture/app.yaml` says it (a new product: version 2, its services in Docker): what is started (a production build or a development server), what stands in for each outside service and store, with what data, and which of its probes needs which service; and, when the work copies something that runs and a plain `reference: {url: <the original>}` (base question T8's default) is not enough (several hosts, an original that refuses the gates), what `reference` starts instead. Sign-in, outside hosts, the browsers and the standard checks are base questions (T2, T3, T4, T9), asked already. The budget, the costs and what only a review checks are the pack's contract (T5, T6, T7). That every test sets up its own state is the contract too (T1) and is not asked. The way a test does it is yours to ask, in one question, when this sprint adds data a test can change and `docs/architecture/tests.yaml` names no way that reaches it. Its `default` is a way that keeps every clause of T1 for every state a `given` can name, "nothing yet" too: it reaches data that is only ever added to, is fast, restarts no service, is not there on the deployment and works on the base. The app's own actions are such a way only where they can make every such state from any state.
       Your standards: ISO/IEC/IEEE 29119 (test environment and test data), and `$PACK_DIR/.shared/docs/architecture-standards.md`.
       Read `docs/requirements/product.brief.md` and `docs/requirements/product.parts.md` for
       what the product is, the subject below for what this sprint decides, and what
@@ -275,7 +276,9 @@ nodes:
         features' requirements and the pack's standards hold that);
       - how the product is run outside its code: backups, monitoring, domains, hosted CI,
         who does what by hand;
-      - anything `$PACK_DIR/.shared/docs/architecture-standards.md` already gives;
+      - a convention with one standard answer, or what
+        `$PACK_DIR/.shared/docs/architecture-standards.md` already asks (its base questions, which
+        the architect is asked first) or fixes (its contract);
       - what only a later feature needs (its own sprint asks it), unless deciding it
         later would force reworking what this sprint builds;
       - what a user sees or does (the features' requirements hold that).
@@ -301,7 +304,7 @@ nodes:
     model: ['@bdd-lens', large]
     output_format: *lens_output
     prompt: |
-      You are the data lens of an architecture interview: the shape and identity of each kind of data the work keeps, how it is created, carried over from an existing source or seeded (on this computer, for the tests; on the deployment, through its seed endpoint, never from this computer), how a schema change reaches each database, and personal data.
+      You are the data lens of an architecture interview: the shape and identity of each kind of data the work keeps, how it is created, carried over from an existing source or seeded (on this computer, for the tests; on a deployment, as base question D7 settles it), how a schema change reaches each database, and personal data.
       Your standards: ISO/IEC 25012 (data quality), and data minimisation (keep only what the work needs, GDPR article 5(1)(c)).
       Read `docs/requirements/product.brief.md` and `docs/requirements/product.parts.md` for
       what the product is, the subject below for what this sprint decides, and what
@@ -315,8 +318,9 @@ nodes:
         features' requirements and the pack's standards hold that);
       - how the product is run outside its code: backups, monitoring, domains, hosted CI,
         who does what by hand;
-      - a convention with one standard answer, or anything
-        `$PACK_DIR/.shared/docs/architecture-standards.md` already gives;
+      - a convention with one standard answer, or what
+        `$PACK_DIR/.shared/docs/architecture-standards.md` already asks (its base questions, which
+        the architect is asked first) or fixes (its contract);
       - what only a later feature needs (its own sprint asks it), unless deciding it
         later would force reworking what this sprint builds;
       - what a user sees or does (the features' requirements hold that).
@@ -342,7 +346,7 @@ nodes:
     model: ['@bdd-lens', large]
     output_format: *lens_output
     prompt: |
-      You are the security lens of an architecture interview: secrets and where they live (the deployment's by name only, in a decision; the provision script sets them; their values never in the repository or on this computer), who may do what (sign-in on this computer and on the deployment are separate contracts), input that could do harm, what is exposed to whom, and what outside code is trusted.
+      You are the security lens of an architecture interview: secrets and where they live, who may do what, input that could do harm, what is exposed to whom, and what outside code is trusted. Where secrets live, what the app publishes on this computer and who may reach a deployment are base questions (S1, D3, D7, D8), asked already.
       Your standards: for a web product, OWASP ASVS level 1 and the OWASP Top 10; otherwise the security requirements of ISO/IEC 25010 (confidentiality, integrity, authenticity) and the platform's own security guidance.
       Read `docs/requirements/product.brief.md` and `docs/requirements/product.parts.md` for
       what the product is, the subject below for what this sprint decides, and what
@@ -356,8 +360,9 @@ nodes:
         features' requirements and the pack's standards hold that);
       - how the product is run outside its code: backups, monitoring, domains, hosted CI,
         who does what by hand;
-      - a convention with one standard answer, or anything
-        `$PACK_DIR/.shared/docs/architecture-standards.md` already gives;
+      - a convention with one standard answer, or what
+        `$PACK_DIR/.shared/docs/architecture-standards.md` already asks (its base questions, which
+        the architect is asked first) or fixes (its contract);
       - what only a later feature needs (its own sprint asks it), unless deciding it
         later would force reworking what this sprint builds;
       - what a user sees or does (the features' requirements hold that).
@@ -397,8 +402,9 @@ nodes:
         features' requirements and the pack's standards hold that);
       - how the product is run outside its code: backups, monitoring, domains, hosted CI,
         who does what by hand;
-      - a convention with one standard answer, or anything
-        `$PACK_DIR/.shared/docs/architecture-standards.md` already gives;
+      - a convention with one standard answer, or what
+        `$PACK_DIR/.shared/docs/architecture-standards.md` already asks (its base questions, which
+        the architect is asked first) or fixes (its contract);
       - what only a later feature needs (its own sprint asks it), unless deciding it
         later would force reworking what this sprint builds;
       - what a user sees or does (the features' requirements hold that).
@@ -486,15 +492,20 @@ nodes:
     # question in another group or one that was not asked. A group with a question only the
     # architect can decide has no default. The catalogue grows sprint by sprint: earlier
     # sprints' questions stay (their decisions settle them), and this sprint's are numbered
-    # after the highest of them and carry the sprint's number (`sprint`).
+    # after the highest of them and carry the sprint's number (`sprint`). A foundation's
+    # catalogue starts with the base questions (rc.24): the pack's, the same for every product,
+    # each with its default (.shared/docs/architecture-base.yaml), numbered before the lenses'
+    # questions, `base: <item>` and `lenses: [<its area>]`, as the feature interview's script puts
+    # its two fixed questions first. A feature sprint gets none (the foundation settled them), and a
+    # catalogue whose earlier sprints hold one gets none again.
     bash: |
       set -e
       grouped=$group.output
       export GROUPED="$grouped"
       export SPRINT="$INPUTS.number"
-      python3 - "docs/architecture/interview" <<'PY'
+      python3 - "docs/architecture/interview" "$PACK_DIR" "$INPUTS_SUBJECT" <<'PY'
       import json, os, sys, yaml
-      base = sys.argv[1]
+      base, pack, subject = sys.argv[1], sys.argv[2], sys.argv[3]
       asked = yaml.safe_load(open(base + "/lens-questions.yaml")) or []
       by = {q["id"]: q for q in asked}
       pos = {q["id"]: n for n, q in enumerate(asked)}
@@ -527,10 +538,16 @@ nodes:
       earlier = [q for q in ((yaml.safe_load(open(path)) or []) if os.path.exists(path) else [])
                  if isinstance(q, dict) and str(q.get("sprint", "")) != sprint]
       top = max([int(str(q["id"])[1:]) for q in earlier if str(q.get("id", "")).startswith("Q") and str(q["id"])[1:].isdigit()] or [0])
-      new = [{"id": f"Q{top + n}", "sprint": sprint, "from": e["from"], "lenses": sorted({by[i]["lens"] for i in e["from"]}),
-              **{k: v for k, v in e.items() if k != "from"}} for n, e in enumerate(entries, 1)]
+      fixed = []
+      if subject == "skeleton" and not any(isinstance(q, dict) and q.get("base") for q in earlier):
+          for b in yaml.safe_load(open(os.path.join(pack, ".shared/docs/architecture-base.yaml"))):
+              fixed.append({"from": [], "lenses": [os.path.splitext(b["area"])[0]], "base": b["base"], "ask": b["ask"],
+                            "why": b["why"], "default": b["default"], "standard": b["standard"]})
+      new = [{"id": f"Q{top + n}", "sprint": sprint, "from": e["from"],
+              "lenses": e.get("lenses") or sorted({by[i]["lens"] for i in e["from"]}),
+              **{k: v for k, v in e.items() if k not in ("from", "lenses")}} for n, e in enumerate(fixed + entries, 1)]
       yaml.safe_dump(earlier + new, open(path, "w"), allow_unicode=True, sort_keys=False, width=100)
-      print(f"{len(asked)} lens questions in {len(new)} questions, after {len(earlier)} of earlier sprints")
+      print(f"{len(fixed)} base questions and {len(asked)} lens questions in {len(new)} questions, after {len(earlier)} of earlier sprints")
       PY
 
   - id: save_catalogue

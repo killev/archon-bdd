@@ -119,8 +119,10 @@ app:
   ready: {path: /, timeout_seconds: 30}''')
 ok("version 2 without services (a foreground start on $PORT)") if out == "FORM-OK" else fail(f"v2 plain: {out}")
 r = launch_form(f"{FAKE_ROOT}/forms/v2plain")
-if r.rc == 1 and "missing: services, compose, web, build, reset, dirty, fingerprint, revision" in r.out:
-    ok("launch.py form: a version 2 without everything the launch check runs is not a foundation's")
+if (r.rc == 1 and "missing: services, compose, web, build, reset, dirty, fingerprint, revision" in r.out
+        and "start a foundation only as Docker Compose services (base question D1): this is a limit of the pack" in r.out):
+    ok("launch.py form: a version 2 without everything the launch check runs is not a foundation's, and with no "
+       "services the line says the pack's limit (base question D1)")
 else:
     fail(f"launch form incomplete: {r.out}")
 
@@ -957,6 +959,202 @@ for path in ("docs/architecture/code.yaml", "./docs/x.cfg", "docs", ".alint.yml"
 must(["git", "checkout", "-q", "--", "docs/architecture/code.yaml"], cwd=LI)
 out = lint_gate("plain")
 ok("architecture.py: the linter's own files at the root and in a folder pass") if "is a file the pack writes" not in out else fail(f"own files: {out}")
+
+# 5. rc.24 S3: the standards are asked. A foundation's catalogue holds the base questions
+#    (.shared/docs/architecture-base.yaml); a `by: standard` decision is then a question's default the
+#    architect left to it, (a) to (e); an architecture with no base question (rc.23's) is read as
+#    before. `lint: none` and `standard_checks` are forms of the product's own decisions.
+BASES = {b["base"]: b for b in yaml.safe_load(open(f"{PACK}/.shared/docs/architecture-base.yaml"))}
+ok("architecture-base.yaml: the fifteen base questions, in the standards' order, each with ask, why, default and "
+   "standard") if (list(BASES) == "T2 T3 T4 T8 T9 C1 C2 C3 C4 C5 S1 D1 D3 D7 D8".split() and all(
+    set(b) == {"base", "area", "ask", "why", "default", "standard"} and all(b.values())
+    and b["standard"] == f"bdd pack: .shared/docs/architecture-standards.md, {k}" for k, b in BASES.items())) \
+    else fail(f"architecture-base.yaml: {list(BASES)}")
+ok("D1's limit is in its ask, which the architect reads word for word") \
+    if "another answer cannot be built yet" in BASES["D1"]["ask"] else fail(f"D1 ask: {BASES['D1']['ask']}")
+T3, C1, S1 = BASES["T3"], BASES["C1"], BASES["S1"]
+BR = f"{FAKE_ROOT}/base-rule"
+CAT = [{"id": "Q1", "sprint": "2", "from": [], "lenses": ["tests"], "base": "T3", "ask": T3["ask"], "why": T3["why"],
+        "default": T3["default"], "standard": T3["standard"]},
+       {"id": "Q2", "sprint": "2", "from": [], "lenses": ["code"], "base": "C1", "ask": C1["ask"], "why": C1["why"],
+        "default": C1["default"], "standard": C1["standard"]},
+       {"id": "Q3", "sprint": "2", "from": ["L1"], "lenses": ["code"], "ask": "How is the code split?", "why": "w",
+        "default": "One module per page under src/.", "standard": "arc42 section 5"},
+       {"id": "Q4", "sprint": "2", "from": ["L2"], "lenses": ["system"], "ask": "Which services?", "why": "w",
+        "default": None, "standard": None},
+       {"id": "Q5", "sprint": "2", "from": [], "lenses": ["security"], "base": "S1", "ask": S1["ask"], "why": S1["why"],
+        "default": S1["default"], "standard": S1["standard"]}]
+ASKED = "### Asked\n\n" + "\n".join(f"**{q['id']}** {q['ask']} — default: {q['default'] or 'none'}" for q in CAT) + "\n\n"
+
+
+def round_(n, answer, asked=ASKED):
+    return f"## Round {n}\n\n<!-- answer {n} -->\n\n{asked}### Answered\n\n{answer}\n\n"
+
+
+GOOD_LOG = "# The architect's answers\n\n" + round_(1, "Q2: no linter at all\nQ4: one web service and one database\nrest: standard")
+
+
+def std(did, q, words, standard):
+    return {"id": did, "decision": words, "settles": [q], "source": {"by": "standard", "standard": standard},
+            "verify": {"review": "a reviewer reads it"}}
+
+
+def arch(did, q, quote):
+    return {"id": did, "decision": quote, "settles": [q], "source": {"by": "architect", "quote": quote},
+            "verify": {"review": "a reviewer reads it"}}
+
+
+def base_tree(log=GOOD_LOG, change=None, cat=CAT, none=None):
+    """A foundation's architecture after its interview: every question settled; `change` edits the files."""
+    if os.path.isdir(BR):
+        shutil.rmtree(BR)
+    os.makedirs(f"{BR}/docs/architecture/interview")
+    files = {
+        "tests": {"area": "tests", "decisions": [std("A1", "Q1", T3["default"] + " The one stand-in is the mail catcher.", T3["standard"])],
+                  "environment": "the seeded app", "budget": {"suite_seconds": 60, "test_seconds": 30}, "costs": {"default": 1.5}},
+        "code": {"area": "code", "decisions": [arch("A2", "Q2", "no linter at all"),
+                                               std("A3", "Q3", "One module per page under src/.", "arc42 section 5")],
+                 "lint": "none"},
+        "system": {"area": "system", "decisions": [arch("A4", "Q4", "one web service and one database")]},
+        "security": {"area": "security", "decisions": [std("A5", "Q5", S1["default"], S1["standard"])]}}
+    if change:
+        change(files)
+    for stem, doc in files.items():
+        write(f"{BR}/docs/architecture/{stem}.yaml", yaml.safe_dump(doc, sort_keys=False, allow_unicode=True))
+    write(f"{BR}/docs/architecture/interview/questions.yaml", yaml.safe_dump(cat, sort_keys=False, allow_unicode=True))
+    if none:
+        write(f"{BR}/docs/architecture/interview/no-decision.yaml", yaml.safe_dump(none))
+    write(f"{BR}/docs/architecture/architecture.owner.md", log)
+    return run(["python3", "-", G], cwd=BR, merge=True, input="""import glob, sys
+sys.path.insert(0, sys.argv[1])
+import architecture
+problems, settled, standards = [], set(), []
+for f in sorted(glob.glob("docs/architecture/*.yaml")):
+    architecture.check(f, {}, [], problems, "--form-only", settled, standards)
+architecture.settled_check(settled, standards, problems)
+print("\\n".join(problems) if problems else "BASE-OK")
+""").out.rstrip("\n")
+
+
+def base_case(what, expected, **kw):
+    out = base_tree(**kw)
+    if expected == "BASE-OK":
+        check(out == "BASE-OK", what, out)
+    else:
+        check(expected in out and len(out.split("\n")) == 1, what, out)
+
+
+base_case("the base rule: every question settled, each by: standard decision the default of a question left to it (rest: "
+          "standard), the defaults' words with more for the stack, lint: none: passes", "BASE-OK")
+base_case("(a) a by: standard decision that settles no question is refused",
+          "decision A6: by: standard settles no question: a standard is written only as the default of a question the "
+          "architect left to it",
+          change=lambda f: f["security"]["decisions"].append({**std("A6", "Q5", S1["default"], S1["standard"]), "settles": []}))
+base_case("(b) a by: standard decision for a question with no default is refused",
+          "decision A4: by: standard, but Q4 has no default: only the brief or the architect answers it",
+          change=lambda f: f["system"].update(decisions=[std("A4", "Q4", "one web service", "arc42")]))
+base_case("(b) and for an extra question X<n>, which has no default",
+          "decision A7: by: standard, but X1 has no default: only the brief or the architect answers it",
+          change=lambda f: f["system"]["decisions"].append(std("A7", "X1", "it is split", "arc42")))
+base_case("(c) a question the log does not leave to its default is refused",
+          "decision A1: by: standard, but the architect has not left Q1 to its default ('Q1: standard', 'rest: standard' "
+          "after it was asked, or 'all: standard'): ask it",
+          log=round_(1, "Q2: no linter at all\nQ3: standard\nQ4: one web service and one database\nQ5: standard"))
+base_case("(c) each question left one by one ('Qn: standard') passes", "BASE-OK",
+          log=round_(1, "Q1: standard\nQ2: no linter at all\nQ3: standard\nQ4: one web service and one database\nQ5: standard"))
+base_case("(c) a question answered in words beside 'rest: standard' is not left to its default (S0, P8)",
+          "decision A2: by: standard, but the architect has not left Q2 to its default",
+          change=lambda f: f["code"]["decisions"].__setitem__(0, std("A2", "Q2", C1["default"], C1["standard"])))
+base_case("(c) a question answered in words in a round after 'all: standard' is not left to its default (S0, P8)",
+          "decision A3: by: standard, but the architect has not left Q3 to its default",
+          log=round_(1, "Q2: no linter at all\nQ4: one web service and one database\nall: standard")
+          + round_(2, "Q3: one module per feature", asked="### Asked\n\n**Q3** How is the code split again?\n\n"))
+base_case("(c) a later 'Qn: standard' after words in an earlier round leaves it to its default", "BASE-OK",
+          log=round_(1, "Q2: no linter at all\nQ3: one module per feature\nQ4: one web service and one database\nrest: standard")
+          + round_(2, "Q3: standard", asked="### Asked\n\n**Q3** Again?\n\n"))
+base_case("(d) a base question's decision without the default's words is refused",
+          "decision A1: by: standard must hold Q1's default as the catalogue gives it, and name its `standard`",
+          change=lambda f: f["tests"].update(decisions=[std("A1", "Q1", "The tests call no outside host.", T3["standard"])]))
+base_case("(d) and one that names another standard",
+          "decision A5: by: standard must hold Q5's default as the catalogue gives it, and name its `standard`",
+          change=lambda f: f["security"].update(decisions=[std("A5", "Q5", S1["default"], "OWASP ASVS")]))
+base_case("(d) is for base questions only: a lens question's default in other words passes as before", "BASE-OK",
+          change=lambda f: f["code"]["decisions"].__setitem__(1, std("A3", "Q3", "A module for each page.", "arc42 section 5")))
+base_case("(e) a base question in no-decision.yaml without the architect's 'Qn: none' is refused",
+          "docs/architecture/interview/no-decision.yaml: Q5 is a base question: it leaves only by the architect's 'Q5: none'; "
+          "settle it with a decision, or ask it",
+          change=lambda f: f["security"].update(decisions=[]), none={"Q5": "not architecture: the platform holds it"})
+base_case("(e) after the architect's 'Q5: none' it may leave", "BASE-OK",
+          change=lambda f: f["security"].update(decisions=[]), none={"Q5": "the architect: none"},
+          log=round_(1, "Q2: no linter at all\nQ4: one web service and one database\nQ5: none\nrest: standard"))
+OLD_CAT = [{k: v for k, v in q.items() if k != "base"} for q in CAT]
+base_case("an architecture founded before rc.24 (no base question in its catalogue): a by: standard decision with no "
+          "settles passes as before", "BASE-OK", cat=OLD_CAT,
+          change=lambda f: f["security"]["decisions"].append({**std("A6", "Q5", "No secret in the repository.",
+                                                                     "bdd pack: .shared/docs/architecture-standards.md, S1"), "settles": []}),
+          log=round_(1, "Q2: no linter at all\nQ4: one web service and one database\nall: standard"))
+
+# The forms: `lint: none` (base question C1), `standard_checks` (T9).
+for value, good in (("none", True), ("nothing", False), (None, False)):
+    out = []
+    sys.path.insert(0, G)
+    import architecture as A  # noqa: E402
+    A.lint_block({"lint": value} if value is not None else {}, out.append, "--form-only")
+    check((out == []) == good, f"lint: {value!r} {'passes' if good else 'is refused'}", str(out))
+for value, good in (("none", True), ({"sizes": [[390, 844]]}, True), ({"sizes": [[360, 800], [1920, 1080]]}, True),
+                    ({"sizes": []}, False), ({"sizes": [[390]]}, False), ({"sizes": [[390, 0]]}, False),
+                    ({"sizes": [[390, 844]], "engine": "x"}, False), ("some", False)):
+    out = []
+    A.tests_block({"environment": "e", "budget": {"suite_seconds": 1, "test_seconds": 1}, "costs": {"default": 1},
+                   "standard_checks": value}, out.append)
+    check((out == []) == good, f"standard_checks: {value!r} {'passes' if good else 'is refused'}", str(out))
+out = []
+A.tests_block({"environment": "e", "budget": {"suite_seconds": 1, "test_seconds": 1}, "costs": {"default": 1}}, out.append)
+check(out == [], "tests.yaml without standard_checks passes as before (the pack's eight sizes)", str(out))
+write(f"{d}/docs/architecture/code.yaml", "lint: none\n")
+r = run(["bash", f"{G}/validate.sh", "lint"], cwd=d, merge=True)
+check(r.rc == 0 and "lint: docs/architecture/code.yaml says lint: none, so no linter runs" in r.out and "pass  lint: none" in r.out,
+      "validate.sh lint: with lint: none no linter runs and the lint line passes", r.out)
+write(f"{d}/docs/architecture/code.yaml", "lint:\n  config: [.lintrc]\n  command: [bash, ops/lint.sh]\n")
+
+# The catalogue script (bdd-interview-architecture.yaml's `catalogue` node), its body as Archon runs it.
+body = next(n for n in yaml.safe_load(open(f"{PACK}/bdd-interview-architecture/bdd-interview-architecture.yaml"))["nodes"]
+            if n.get("id") == "catalogue")["bash"]
+CS = f"{FAKE_ROOT}/catalogue"
+os.makedirs(f"{CS}/docs/architecture/interview")
+write(f"{CS}/docs/architecture/interview/lens-questions.yaml", yaml.safe_dump([
+    {"id": "L1", "lens": "system", "ask": "Which services?", "why": "w", "default": None, "standard": None},
+    {"id": "L2", "lens": "code", "ask": "Which framework?", "why": "w", "default": "The brief's.", "standard": "s"}]))
+
+
+def catalogue(subject, sprint):
+    write(f"{FAKE_ROOT}/catalogue.sh", body.replace("$group.output", "'{\"groups\": []}'").replace("$INPUTS.number", sprint))
+    r_ = run(["bash", f"{FAKE_ROOT}/catalogue.sh"], cwd=CS, merge=True, extra_env={"PACK_DIR": PACK, "INPUTS_SUBJECT": subject})
+    return r_, yaml.safe_load(open(f"{CS}/docs/architecture/interview/questions.yaml"))
+
+
+r, cat = catalogue("skeleton", "2")
+want = list(BASES)
+check(r.rc == 0 and [q.get("base") for q in cat[:15]] == want and [q["id"] for q in cat] == [f"Q{n}" for n in range(1, 18)]
+      and all(q["from"] == [] and q["sprint"] == "2" and q["lenses"] == [os.path.splitext(BASES[q["base"]]["area"])[0]]
+              and {k: q[k] for k in ("ask", "why", "default", "standard")} == {k: BASES[q["base"]][k] for k in ("ask", "why", "default", "standard")}
+              for q in cat[:15])
+      and [q["from"] for q in cat[15:]] == [["L1"], ["L2"]] and cat[15]["lenses"] == ["system"] and "base" not in cat[16],
+      "catalogue (skeleton): the fifteen base questions first, word for word from architecture-base.yaml, each with "
+      "from: [], base and its area's lens; the lenses' questions numbered after them", f"{r.out} {cat}")
+r, again = catalogue("skeleton", "2")
+check(r.rc == 0 and again == cat, "catalogue (skeleton) run again for the same sprint: the same catalogue, no base question twice",
+      r.out)
+r, later = catalogue("additions", "5")
+check(r.rc == 0 and later[:17] == cat and [q["id"] for q in later[17:]] == ["Q18", "Q19"]
+      and not any(q.get("base") for q in later[17:]),
+      "catalogue (additions): a feature sprint gets no base question; its own are numbered after the foundation's",
+      f"{r.out} {later[17:]}")
+write(f"{CS}/docs/architecture/interview/questions.yaml", yaml.safe_dump(cat))
+r, other = catalogue("skeleton", "3")
+check(r.rc == 0 and other[:17] == cat and [q["id"] for q in other[17:]] == ["Q18", "Q19"]
+      and not any(q.get("base") for q in other[17:]),
+      "catalogue (skeleton) on a catalogue whose earlier sprint holds the base questions: none added again", r.out)
 
 # The replay: S18-1's tests.yaml (bdd-v4-s18-1, run 9ccba59c) with the `state` block of the plan
 # passes the architecture gate's check of that file (its architect's quotes in a log of their own).

@@ -45,6 +45,8 @@ committed at HEAD (validate.sh foundation: the author's own uncommitted record c
   frozen.py unsealed                     the unsealed set (JSON list)
   frozen.py deploy-files                 app.yaml's deploy.files (JSON list)
   frozen.py lint-value command|install|config   a value of code.yaml's lint block, as JSON
+  frozen.py lint-none                    `yes` when code.yaml says `lint: none` (the product has no
+                                         linter: base question C1), `no` otherwise
 
 Usage: run from the repository root. Prints one line per path that differs; exits 1
 when one that is not allowed does (or nothing is recorded yet), 0 otherwise.
@@ -311,6 +313,9 @@ def main():
             lint = _yaml(CODE_YAML).get("lint")
             v = lint.get(args[1]) if isinstance(lint, dict) else None
             print(json.dumps(v) if isinstance(v, (str, list)) and v else "")
+            return 0
+        if args == ["lint-none"]:
+            print("yes" if _yaml(CODE_YAML).get("lint") == "none" else "no")
             return 0
         if args == ["paths"]:
             print(json.dumps(sorted(extra_paths())))
