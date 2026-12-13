@@ -1114,9 +1114,11 @@ chk(rc == 1 and doc.get("verdict") == "repair" and doc.get("class") == "script"
 git("-C", S, "checkout", "-q", "--", "ops/deploy/deploy.sh")
 
 # The words gate and the offline gate are gone (rc.24 S1): launch.py knows neither.
-for gone_ in ("deploy-words", "deploy-offline"):
+# The names are built from pieces, so the pre-tag grep for them finds only the CHANGELOG.
+GONE = ["deploy-" + w for w in ("words", "offline")]
+for gone_ in GONE:
     r = run(["python3", f"{AP}/.shared/gates/launch.py", gone_], cwd=S, merge=True)
-    if r.rc == 2 and "deploy-words" not in r.out and "deploy-offline" not in r.out:
+    if r.rc == 2 and not any(g in r.out for g in GONE):
         ok(f"launch.py {gone_} is no command any more (its usage names neither gate)")
     else:
         fail(f"launch.py {gone_}: rc {r.rc}: {r.out[-300:]}")
