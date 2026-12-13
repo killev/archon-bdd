@@ -290,8 +290,10 @@ def own_commit():
 
 
 turn, err = deliver_turn("run-push-2", own_commit)
-if not err and turn["commit"]["committed"] is False and subject() == "the implementer committed and did not push" and there() == head():
-    ok("and pushes a commit the writer made itself, committing nothing more")
+if not err and turn["commit"]["committed"] is True and subject() == "code: round 1" and there() == head() \
+        and "src/f.txt" in g("show", "--name-only", "--format=", "HEAD").split() \
+        and "the implementer committed and did not push" not in g("log", "--format=%s"):
+    ok("a commit the writer made itself is taken back (A1): the pack's `code: round 1` holds its file and is pushed")
 else:
     fail(f"the delivery's commit after a writer's commit: {err} {turn.get('commit')} {subject()}")
 

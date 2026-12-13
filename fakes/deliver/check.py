@@ -37,7 +37,8 @@ What must hold (plan step 6, R2, R3, R6, R7, R9, E1; rc.23 S7, B1):
   ask is the block's only last step;
 - the pack commits the writer's work (round.py commit of an author turn): everything it left
   (changed, new, deleted, staged or not) in one commit `code: round <n>`, pushed; run again,
-  nothing; a writer that committed by itself is pushed, nothing more is committed; the pack's commit
+  nothing; a writer that committed by itself has its commit taken back, and the pack's commit holds
+  its work (A1, rc23-codex-triage.md); the pack's commit
   counts as the turn's change, and a turn with nothing to commit that answered nothing stops; after
   the same leftover, the next turn's amendment sees only the answer's paths, and a turn without an
   answer starts from a clean tree; a mutant a stopped run left is put back by pick before the
@@ -885,9 +886,11 @@ def own_commit():
 
 
 it = Turns(d, bare).author(own_commit)
-check("stop" not in it and it["commit"]["committed"] is False and it["after"]["changed"] == ["src/c.py"]
-      and git(d, "log", "-1", "--format=%s") == "the writer committed by itself" and pushed(d, bare),
-      "a writer that committed by itself: the pack commits nothing, the remote holds HEAD, and its commit is the turn's change",
+check("stop" not in it and it["commit"]["committed"] is True and it["after"]["changed"] == ["src/c.py"]
+      and "taken back" in it["after"]["note"] and git(d, "log", "-1", "--format=%s") == "code: round 1"
+      and git(d, "show", "--name-only", "--format=", "HEAD").split() == ["src/c.py"]
+      and "the writer committed by itself" not in git(d, "log", "--format=%s") and pushed(d, bare),
+      "a writer that committed by itself (A1): its commit is taken back; the pack's `code: round 1` holds its change and is pushed",
       (it.get("stop"), it.get("commit"), it.get("after")))
 
 # A run stopped by force while a mutant was in the code (5b): the mutant is in a tracked file and

@@ -688,7 +688,8 @@ check(pk is not None and pk["kind"] == "amend" and pk["writer"] == "apply" and l
                                                                                        err[-400:]))
 git(d, "checkout", "-q", "--", ".")
 
-# A commit made and not pushed (the push failed): the next turn's commit pushes it and makes no new one.
+# A commit the writer made and did not push: taken back (A1, rc23-codex-triage.md); the turn's commit holds its
+# tests, carries the turn's marker and is pushed. (A commit of the pack's whose push failed: fakes/push, 2.)
 d, bare, b, art = tests_product("unpushed")
 r, it1 = first_round(d, bare, b, art, "rm", review={"reviewed": False, "not_reviewed_reason": "x", "findings": []})
 
@@ -701,9 +702,11 @@ def own_commit(pk):
 
 
 it2 = r.turn(own_commit, review={"reviewed": False, "not_reviewed_reason": "x", "findings": []})
-check(it2.get("commit", {}).get("committed") is False and remote_head(bare) == git(d, "rev-parse", "HEAD")
-      and git(d, "log", "-1", "--format=%s") == "tests: round 2",
-      "a commit made and not pushed (the writer's own): the turn's commit pushes it, and makes no new one", (it2.get("err"),))
+check(it2.get("commit", {}).get("committed") is True and remote_head(bare) == git(d, "rev-parse", "HEAD")
+      and git(d, "log", "-1", "--format=%s") == "tests: round 2" and "turn: " in git(d, "log", "-1", "--format=%B")
+      and git(d, "log", "--format=%s").split("\n").count("tests: round 2") == 1,
+      "a commit the writer made and did not push (A1): taken back; the turn's own `tests: round 2` holds it and is pushed",
+      (it2.get("err"), it2.get("commit")))
 it3 = r.turn(lambda pk: {"replies": []}, review=CLEAN, until="commit")
 check("Round 3. Nothing changed in tests/ or in the requirements since your last review." in (it3.get("commit") or {}).get("review_prompt", ""),
       "nothing changed since the last round's commit: the review's range says so", it3.get("err"))

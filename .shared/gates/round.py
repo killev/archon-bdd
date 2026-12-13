@@ -28,6 +28,7 @@ logs, git, and the place's folder in the run's artifacts, `$ARTIFACTS_DIR/round/
                `none` turn's, an amend turn's is gate-amend.txt, a delivery's tests turn's
                gate-tests.txt), and the writer's reply as kept
   commit.json  the head the turn's commit left (the tests: the next review's range starts there)
+  took.json    after's note on the writer's own commits it took back (A1), for a second run of after
   upward.json  the feature interview's `upward` entries this turn's quote check refused (gate reads it)
   parts.md, questions.yaml   the source loop's own copies of the feature's parts and catalogue, which
                its correction may not change: put back from them (the parts are the scripts' to write)
@@ -49,7 +50,8 @@ and a second failure goes back to the owner with the files as before the answer.
 tests are committed and pushed as `tests: round <n>`, whatever the gates said. Every commit carries
 its turn's marker (`turn: <run> <place> <kind><k>`), so a turn found in git or in turns.json is not written
 again; the answer logs are put back as the workflow wrote them and staged with every commit, so a
-writer's own commit of a log never reaches the push (Fable's S4 check).
+writer's own commit of a log never reaches the push (its commits are taken back by `after`; Fable's S4
+check).
 
 The feature interview hands upward what the owner decided about the product and not about the
 feature (rc23-plan.md 5.2, E46): the writer names it in the reply's `upward` ({what, quote}); `after`
@@ -473,6 +475,48 @@ def put_back(path, copy, head="HEAD"):
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         Path(path).write_bytes(want)
     return True
+
+
+def recorded(marker):
+    """A turn the pack recorded: its marker in turns.json, or in a commit of this history."""
+    return bool(marker) and (marker in markers() or bool(
+        git("log", "--format=%H", "--fixed-strings", f"--grep={marker}", "HEAD").strip()))
+
+
+def take_back(head, step):
+    """A writer is told not to commit. One that did: its commits since `head` (the head its turn
+    began at) are taken back into the checkout before anything reads the turn, so the turn's only
+    commit is the pack's and every check compares with the head the turn began at. `git reset
+    --mixed`: the files stay as they are, the index becomes `head`'s (the pack stages what it
+    commits by path), and ORIG_HEAD names the writer's last commit. Not taken back, and judged as
+    before: commits that are no straight line from `head`, a merge among them or in progress, a
+    remote that already holds one or cannot be read. Returns the note."""
+    now = git("rev-parse", "HEAD").strip()
+    if now == head:
+        return ""
+
+    def ok(*a):
+        return subprocess.run(["git", *a], capture_output=True).returncode == 0
+    why = ""
+    if not ok("merge-base", "--is-ancestor", head, now):
+        why = "the head no longer descends from the turn's start"
+    elif git("rev-list", "--merges", f"{head}..{now}").strip() or ok("rev-parse", "-q", "--verify", "MERGE_HEAD"):
+        why = "a merge is among them or in progress"
+    else:
+        import publish as pub  # round.py has a function of that name
+        try:
+            there = pub.remote_head(pub.remote_for(inp("repo") or None), f"refs/heads/{pub.branch()}")
+            if there and not ok("merge-base", "--is-ancestor", there, head):
+                why = "the remote already holds a commit made since the turn began"
+        except pub.Stop as e:
+            why = f"the remote cannot be read ({e})"
+    n = git("rev-list", "--count", f"{head}..{now}", check=False).strip() or "?"
+    if not why:
+        git("reset", "-q", "--mixed", head)
+    note = (f"the writer committed by itself ({n} commit(s), the last {now[:12]}); "
+            + (f"not taken back: {why}" if why else f"taken back into the checkout, the head is {head[:12]} again"))
+    print(f"round {step}: {note}", file=sys.stderr)
+    return note
 
 
 def record_answer(pl, key, questions, answer):
@@ -924,19 +968,16 @@ def pick_order(pl, st, c, prev, ask, answer):
         logged_to = record_order_answer(key, c["questions"], answer, c["asks"])
         pending = {"key": key, "asks": c["asks"], "questions": c["questions"], "answer": answer, "logs": logged_to,
                    "fails": 0, "gate": "", "reask": c.get("reask")}
-    def found(m):
-        return m in markers() or bool(git("log", "--format=%H", "--fixed-strings", f"--grep={m}", "HEAD").strip())
-
     kind, due = ("amend" if pending else "author"), []
     if deliver and not pending:
         # A tests turn (plan 2.2, E52): one this run recorded is that turn again; else git says one is due.
         due = tests_due()
-        if found(turn_marker("tests", c["kinds"].get("tests", 0) + 1)) or (due and c["tests_fails"] < 2 and not c["tests_done"]):
+        if recorded(turn_marker("tests", c["kinds"].get("tests", 0) + 1)) or (due and c["tests_fails"] < 2 and not c["tests_done"]):
             kind = "tests"
     k = c["kinds"].get(kind, 0) + 1
     n = c["author_n"] + (1 if kind == "author" else 0)
     marker = turn_marker(kind, k)
-    resumed = found(marker)
+    resumed = recorded(marker)
     if resumed and deliver and kind == "author" and load(st / "turn.json", {}).get("marker") == marker \
             and load(st / "reply.json", {}).get("machine"):
         resumed = False  # a machine failure was reported: mended, the turn is written again (rc.22's resume; S7 check, F2)
@@ -997,6 +1038,7 @@ def pick_order(pl, st, c, prev, ask, answer):
             "dir": str(folder) if deliver else "", "writer_json": str(folder / "writer.json") if deliver else "",
             "reopened": reopened if deliver and kind == "author" else [], "due": due}
     save(st / "turn.json", turn)
+    (st / "took.json").unlink(missing_ok=True)  # the note of a writer's commits taken back is this turn's
     if resumed:
         print(f"round pick: {kind}{k} was recorded before the stop: not written again", file=sys.stderr)
     # The answer reaches the sprint ticket with the amendment's own save (`amend`, which keeps the
@@ -1054,6 +1096,11 @@ def pick():
     prev = os.environ.get("PREV_ASK", "")
     ask = jenv("PREV_ASK")
     answer = ask.get("text", "") if isinstance(ask, dict) else ""
+    # A turn stopped before its record whose writer committed: taken back first, so this pick meets
+    # what any stopped writer leaves, uncommitted work in the files.
+    old = load(st / "turn.json", None)
+    if isinstance(old, dict) and old.get("head") and not old.get("resumed") and not recorded(old.get("marker", "")):
+        take_back(old["head"], "pick")
     if pl.get("upstream") == "order":
         return pick_order(pl, st, c, prev, ask, answer)
 
@@ -1127,6 +1174,7 @@ def pick():
     turn = {"kind": kind, "writer": writer, "n": n, "k": k, "key": key, "marker": marker, "resumed": resumed,
             "answer": answer, "questions": c["questions"] if key else "", "head": start["head"], "given": given}
     save(st / "turn.json", turn)
+    (st / "took.json").unlink(missing_ok=True)  # the note of a writer's commits taken back is this turn's
     if resumed:
         print(f"round pick: {kind}{k} was recorded before the stop: not written again", file=sys.stderr)
     print(json.dumps({"kind": kind, "writer": writer, "n": n, "k": k, "key": key, "logged": logged,
@@ -1145,8 +1193,15 @@ def after():
         print(json.dumps({"ok": True, "changed": [], "put_back": [], "note": "resumed: the turn was recorded before the stop",
                           "answers": load(st / "reply.json", {}).get("answers_path", "")}))
         return
+    # A writer's own commits, taken back before anything reads the turn (put_back, differs, the gates, commit).
+    # Kept for the turn, so `after` run again says what it said the first time (the twice rule, E1).
+    took = take_back(turn["head"], "after") if turn["writer"] != "none" else ""
+    if took:
+        save(st / "took.json", {"note": took})
+    else:
+        took = load(st / "took.json", {}).get("note", "")
     if PLACE == "deliver" and turn["kind"] == "author":
-        return after_code(pl, st, turn)
+        return after_code(pl, st, turn, took)
     if turn["writer"] != "none":
         lacks = [f for f in pl["used"].get(turn["kind"], []) if not isinstance(reply, dict) or f not in reply]
         if lacks:
@@ -1182,7 +1237,7 @@ def after():
         save(st / "upward.json", {"refused": upward(pl, kept.get("upward") or [])})
     if pl.get("upstream") == "order" and turn["kind"] == "author":
         tests_writer_did(turn, kept)
-    note = f"the reply filled fields this turn does not use, left out: {', '.join(extra)}" if extra else ""
+    note = "; ".join(x for x in (took, f"the reply filled fields this turn does not use, left out: {', '.join(extra)}" if extra else "") if x)
     print(json.dumps({"ok": True, "changed": changed, "put_back": back, "note": note, "answers": ""}, ensure_ascii=False))
 
 
@@ -1215,7 +1270,7 @@ def writer_file(path):
     return answers, conflicts, machine
 
 
-def after_code(pl, st, turn):
+def after_code(pl, st, turn, took=""):
     """The code writer's turn (S7): its write-set (2.3: a changed path under docs/ or a sealed file the
     order does not unseal stops the run, naming the paths, before anything is committed), and what it
     handed back (writer.ts): the answers for the reviewer, every open finding for the writer the last
@@ -1246,7 +1301,7 @@ def after_code(pl, st, turn):
         Path(path).write_text("# The writer's answers to the last report\n\n" + "\n".join(lines) + "\n")
     save(st / "reply.json", {"answers": answers, "conflicts": conflicts, "machine": machine, "summary": summary,
                              "answered": bool(answers), "unanswered": [a["finding"] for a in unanswered], "answers_path": path})
-    print(json.dumps({"ok": True, "changed": changed, "put_back": [], "note": "", "answers": path}, ensure_ascii=False))
+    print(json.dumps({"ok": True, "changed": changed, "put_back": [], "note": took, "answers": path}, ensure_ascii=False))
 
 
 def tests_writer_did(turn, reply):
@@ -1520,7 +1575,8 @@ def commit_order(pl, st, turn, g):
     if PLACE == "deliver" and kind == "author":
         # rc.22's commit_round: everything the writer left (changed, new, deleted, staged or not), in one
         # commit, pushed at once, whatever comes after; with nothing to commit, a push of what a stop or
-        # the writer's own commit left unpushed. `after` held the turn to its write-set first.
+        # a writer's own commit that `after` could not take back left unpushed. `after` held the turn to
+        # its write-set first.
         git("-c", "core.fsmonitor=false", "add", "-A", "--", ".", ":(exclude).archon")
         summary = str(load(st / "reply.json", {}).get("summary") or "").strip()
         publish("commit", "--staged", "-m", f"code: round {n}", *(["-m", summary] if summary else []), "-m", turn["marker"])

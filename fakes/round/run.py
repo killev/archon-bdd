@@ -28,7 +28,11 @@ outputs and the pack's real amend.py, frozen.py, mutate.py, publish.py and tests
 turn's commit, E52, against a fake test runner on an older product's blank page); with it B1's cases (texts 8, 9), E59's
 second ask and its third (text 36), E56's decision (text 39: a stop once, the resume with no writer, then the writer's
 repair), the code writer's write-set, open threads, and the proof that the code writer's texts (first.md, again.md),
-the answer's text and the wait moved (texts 9; 34, 32, 33, 23) and that the tests turn is given text 35."""
+the answer's text and the wait moved (texts 9; 34, 32, 33, 23) and that the tests turn is given text 35. A1 of the
+triage of Codex's review (tasks/v4-impl/rc23-codex-triage.md in the workshop): a writer's own commits are taken back
+into the checkout before any check reads the turn, in every column and after a writer that died (E17k), and not where
+a merge, a pushed commit, a head that no longer descends from the turn's start or a remote that cannot be read stands
+in the way (E17m, E17p, E17n, E17u)."""
 import difflib
 import json
 import os
@@ -172,6 +176,7 @@ class Interview:
                     it["stop"] = (node, err)
                     return it
                 it[node] = out
+                it.setdefault("err", {})[node] = err
             if kill == node:
                 it["killed"] = node
                 return it
@@ -247,6 +252,13 @@ def turns(its):
 
 def stopped(its):
     return its[-1].get("stop") if its else None
+
+
+def own_gone(iv, place):
+    """A1 (rc23-codex-triage.md 2): the writer's own commits were taken back, HEAD is the head the last turn
+    began at, and no commit of the writer's is in the checkout's history."""
+    return (git("rev-parse", "HEAD", cwd=iv.repo).out.strip() == jload(f"{iv.art}/round/{place}/turn.json")["head"]
+            and "writer's own commit" not in git("log", "--format=%s", cwd=iv.repo).out)
 
 
 def in_repo(fn):
@@ -436,8 +448,9 @@ def selfc(pk, pr):
 
 
 iv, its = run_case("e17", writer=selfc)
-check(done(its) and its[0]["after"]["changed"] == ["docs/architecture/data.yaml"],
-      "E17: a self-made commit inside the write-set is the turn's change; done")
+check(done(its) and its[0]["after"]["changed"] == ["docs/architecture/data.yaml"] and own_gone(iv, "architecture")
+      and "taken back into the checkout" in its[0]["after"]["note"],
+      "E17, A1: a self-made commit inside the write-set is taken back; the change is the turn's; done", str(its[0].get("after")))
 
 
 def selfc_all_a(pk, pr):
@@ -448,9 +461,41 @@ def selfc_all_a(pk, pr):
 
 
 iv, its = run_case("e17-all", writer=selfc_all_a)
-check(done(its) and its[0]["after"]["changed"] == ["docs/architecture/data.yaml"],
-      "E17, Fable's S4 F1: a self-made commit of everything: a file not committed when the turn began, outside the write-set, "
-      "is unchanged in content and is no change; done", str(its[0].get("after") or its[-1].get("stop")))
+check(done(its) and its[0]["after"]["changed"] == ["docs/architecture/data.yaml"] and own_gone(iv, "architecture"),
+      "E17, Fable's S4 F1, A1: a self-made commit of everything is taken back: a file not committed when the turn began, outside "
+      "the write-set, is unchanged in content and is no change; done", str(its[0].get("after") or its[-1].get("stop")))
+
+# A1, the guards (rc23-codex-triage.md 2): a commit whose head no longer descends from the turn's start, or
+# one made where the remote cannot be read, is not taken back; the turn is judged as before (8a5e7bf).
+def amend_base(pk, pr):
+    r = good(pk, pr)
+    git("add", "docs/architecture/data.yaml", cwd=".")
+    git("commit", "-q", "--amend", "--no-edit", cwd=".")
+    return r
+
+
+iv, its = run_case("e17n", writer=amend_base)
+check(done(its) and its[0]["after"]["changed"] == ["docs/architecture/data.yaml"]
+      and "not taken back: the head no longer descends from the turn's start" in its[0]["after"]["note"]
+      and git("rev-parse", "HEAD", cwd=iv.repo).out.strip() != jload(f"{iv.art}/round/architecture/turn.json")["head"],
+      "E17n, A1: a writer that rewrote the turn's start: not taken back, judged as before; done", str(its[0].get("after") or stopped(its)))
+d = new_repo("e17u")
+git("remote", "set-url", "origin", f"file://{FAKE_ROOT}/no-such-remote.git", cwd=d)
+iv, its = run_case("e17u", repo=d, writer=selfc)
+check(done(its) and its[0]["after"]["changed"] == ["docs/architecture/data.yaml"]
+      and "not taken back: the remote cannot be read" in its[0]["after"]["note"]
+      and "writer's own commit" in git("log", "--format=%s", cwd=iv.repo).out,
+      "E17u, A1: a writer's commit where the remote cannot be read: not taken back, judged as before; done",
+      str(its[0].get("after") or stopped(its)))
+
+# A1, Codex Q1a: the writer commits and the iteration dies at its end; the iteration runs again from pick,
+# which takes the dead writer's commit back; the writer writes again; done, the head the first one.
+iv, its = run_case("e17k", writer=selfc, kills={1: "write"})
+check(done(its) and "killed" in its[0] and "round pick: the writer committed by itself" in its[1]["err"]["pick"]
+      and "taken back" in its[1]["err"]["pick"] and its[1]["pick"]["writer"] == "write" and own_gone(iv, "architecture")
+      and git("rev-parse", "HEAD", cwd=iv.repo).out.strip() == run(["git", "--git-dir", f"{iv.repo}.git", "rev-parse", "main"]).out.strip(),
+      "E17k, A1: a dead writer's commit is taken back by the next pick; the writer again; done at the first head",
+      str([(it.get("killed"), it.get("err", {}).get("pick", "")[-200:]) for it in its[:2]]))
 
 # E19: an unseal entry the gate refuses: the next turn reads the refusal and removes it.
 iv, its = run_case("e19", writer=by_turn({
@@ -709,7 +754,8 @@ def selfc_f(pk, pr):
 
 
 iv, its = fcase("f-e17", writer=selfc_f)
-check(done(its) and its[0]["after"]["changed"] == [FREQ], "E17:F: a self-made commit inside the write-set is the turn's change; done")
+check(done(its) and its[0]["after"]["changed"] == [FREQ] and own_gone(iv, "feature"),
+      "E17:F, A1: a self-made commit inside the write-set is taken back; the change is the turn's; done")
 
 
 def selfc_all_f(pk, pr):
@@ -720,8 +766,8 @@ def selfc_all_f(pk, pr):
 
 
 iv, its = fcase("f-e17-all", writer=selfc_all_f)
-check(done(its) and its[0]["after"]["changed"] == [FREQ],
-      "E17:F, Fable's S4 F1: a self-made commit of everything (the brief, the log and the catalogue, none committed when the turn "
+check(done(its) and its[0]["after"]["changed"] == [FREQ] and own_gone(iv, "feature"),
+      "E17:F, Fable's S4 F1, A1: a self-made commit of everything, taken back (the brief, the log and the catalogue, none committed when the turn "
       "began) changes nothing but the feature's file; done", str(its[0].get("after") or its[-1].get("stop")))
 
 # E18, E43: the log and the catalogue are put back as the run's copies hold them (no HEAD has them).
@@ -1104,8 +1150,9 @@ def outside_commit(pk, pr):
 
 iv, its = scase("s-e17b", writer=by_turn({1: outside_commit}, same_s))
 st = stopped(its)
-check(st and st[0] == "after" and "docs/x.md" in st[1] and f"The writer also committed: first `git reset --soft {jload(sstate(iv, 'turn.json'))['head']}`" in st[1],
-      "E17b:S, Fable's S4 F1: an outside path in the writer's own commit stops at after, saying to reset the commit first", str(st))
+check(st and st[0] == "after" and "docs/x.md" in st[1] and "git reset --soft" not in st[1] and own_gone(iv, "source"),
+      "E17b:S, Fable's S4 F1, A1: an outside path in the writer's own commit stops at after; the commit was taken back, so "
+      "no reset is asked of the operator", str(st))
 
 # E47c: a correction that edits the parts, the catalogue and the owner's log: each is put back from
 # the loop's own copy (the parts as the last look wrote them), and the correction goes on.
@@ -1133,7 +1180,8 @@ def selfc_s(pk, pr):
 
 
 iv, its = scase("s-e17", writer=by_turn({1: selfc_s}, same_s))
-check(done(its) and its[1]["after"]["changed"] == [FREQ], "E17:S: a self-made commit inside the write-set is the correction's change; done")
+check(done(its) and its[1]["after"]["changed"] == [FREQ] and own_gone(iv, "source"),
+      "E17:S, A1: a self-made commit inside the write-set is taken back; the change is the correction's; done")
 
 def selfc_all(pk, pr):
     r = then_to("R4.d", "Software that lasts")(pk, pr)
@@ -1143,7 +1191,7 @@ def selfc_all(pk, pr):
 
 
 iv, its = scase("s-e17-all", writer=by_turn({1: selfc_all}, same_s))
-check(done(its) and its[1]["after"]["changed"] == [FREQ]
+check(done(its) and its[1]["after"]["changed"] == [FREQ] and own_gone(iv, "source")
       and "check requirements 2]" in iv.file(SPARTS) and iv.file(FLOG) == SLOG0,
       "E17:S, plan 2.3: a self-made commit of everything, the parts the look wrote included, puts no protected input "
       "outside the write-set: its content is the copy's, and the correction goes on", str(its[-1].get("stop")))
@@ -1435,7 +1483,7 @@ def selfc_all_p(pk, pr):
 
 
 iv, its = pcase("p-e17", writer=selfc_all_p, answers=["approve"])
-check(done(its) and its[0]["after"]["changed"] == [PFEAT, PRULES] and kinds(its) == ["author1", "none1"],
+check(done(its) and its[0]["after"]["changed"] == [PFEAT, PRULES] and kinds(its) == ["author1", "none1"] and own_gone(iv, "product"),
       "E17:P: a self-made commit of everything changes only the plan's files (the brief and the parts are unchanged); done",
       str(its[0].get("after") or its[-1].get("stop")))
 
@@ -1682,6 +1730,7 @@ class TestsRun(Interview):
                     it["stop"] = (node, err)
                     return it
                 it[node] = out
+                it.setdefault("err", {})[node] = err
             label = f"{it['pick']['kind']}{it['pick']['k']}"
             if kill and kill.get(label) == node:
                 kill.pop(label)
@@ -2047,13 +2096,71 @@ check(len(set(trees.values())) == 1 and "placeholder.spec.ts" not in next(iter(t
 # E17, E17b:T: a writer that commits by itself: its commit is the turn's change and is pushed; one that
 # commits a path outside tests/ stops, told to reset its commit softly first.
 iv, its = tcase("t-e17", writer=lambda pk, pr: (good_t(pk, pr), git("add", "-A", cwd="."), git("commit", "-qm", "writer's own commit", cwd="."))[0])
-check(done(its) and "writer's own commit" in remote_subjects(iv) and its[0]["after"]["changed"] == [TSPEC],
-      "E17:T: the writer's own commit is the turn's change; the pack pushes it", str(remote_subjects(iv)[:3]))
+check(done(its) and "writer's own commit" not in remote_subjects(iv) and its[0]["after"]["changed"] == [TSPEC]
+      and TSPEC in git("show", "--name-only", "--format=", ":/^tests: round 1", cwd=iv.repo).out,
+      "E17:T, A1: the writer's own commit is taken back; `tests: round 1` holds its tests; no commit of the writer's is pushed",
+      str(remote_subjects(iv)[:3]))
 iv, its = tcase("t-e17b", writer=lambda pk, pr: (good_t(pk, pr), write("docs/z.md", "z\n"), git("add", "-A", cwd="."),
                                                   git("commit", "-qm", "writer's own commit", cwd="."))[0])
 st = stopped(its)
-check(st and st[0] == "after" and "docs/z.md" in st[1] and "first `git reset --soft" in st[1] and remote_subjects(iv)[0].startswith("requirements"),
-      "E17b:T: an outside path in the writer's own commit stops the run; nothing pushed", str(st))
+check(st and st[0] == "after" and "docs/z.md" in st[1] and "git reset --soft" not in st[1] and remote_subjects(iv)[0].startswith("requirements")
+      and git("rev-parse", "HEAD", cwd=iv.repo).out.strip() == jload(tstate(iv, "turn.json"))["head"],
+      "E17b:T, A1: an outside path in the writer's own commit stops the run; the commit taken back; nothing pushed", str(st))
+
+# A1, Codex Q4a: a writer that commits a path outside tests/ and then removes it from the files: taken back,
+# the path is in no history the pack pushes.
+iv, its = tcase("t-e17r", writer=lambda pk, pr: (good_t(pk, pr), write("docs/z.md", "z\n"), git("add", "-A", cwd="."),
+                                                  git("commit", "-qm", "writer's own commit", cwd="."), os.remove("docs/z.md"))[0])
+check(done(its) and run(["git", "--git-dir", f"{iv.repo}.git", "log", "--format=%H", "main", "--", "docs/z.md"]).out.strip() == ""
+      and "writer's own commit" not in remote_subjects(iv),
+      "E17r:T, A1, Codex Q4a: an outside path committed and removed again never reaches the remote", str(stopped(its)))
+
+# A1, Codex Q1a: the writer commits and the iteration dies at its end; the iteration runs again from pick, which
+# takes the dead writer's commit back; one `tests: round 1` on the remote and no commit of the writer's.
+iv, its = tcase("t-e17k", writer=lambda pk, pr: (good_t(pk, pr), git("add", "-A", cwd="."), git("commit", "-qm", "writer's own commit", cwd="."))[0],
+                kills={"author1": "write"})
+check(done(its) and "killed" in its[0] and "taken back" in its[1]["err"]["pick"] and its[1]["pick"]["writer"] == "write"
+      and remote_subjects(iv).count("tests: round 1") == 1 and "writer's own commit" not in remote_subjects(iv),
+      "E17k:T, A1, Codex Q1a: a dead writer's commit is taken back by the next pick; one `tests: round 1` is pushed",
+      str((kinds(its), remote_subjects(iv)[:4], stopped(its))))
+
+# A1, the guard: a writer that pushed its own commit is not undone (nothing is forced); the turn as at 8a5e7bf.
+iv, its = tcase("t-e17p", writer=lambda pk, pr: (good_t(pk, pr), git("add", "-A", cwd="."), git("commit", "-qm", "writer's own commit", cwd="."),
+                                                  git("push", "-q", "origin", "main", cwd="."))[0])
+check(done(its) and "writer's own commit" in remote_subjects(iv) and its[0]["after"]["changed"] == [TSPEC]
+      and "not taken back: the remote already holds a commit made since the turn began" in its[0]["after"]["note"],
+      "E17p:T, A1: a writer's commit the remote already holds is not taken back; the turn as before", str(its[0].get("after") or stopped(its)))
+
+# A1, Codex Q2, Q11c: an answer's turn that changes a rule nobody asked about and commits it, twice: the check
+# refuses both, the files go back as before the answer, A1 is asked, and no commit of the writer's is anywhere.
+def amend_commits(path, right=False):
+    def act():
+        if not right:
+            write(path, read(path).replace("nobody touches it", "nobody at all touches it"))
+        write(path, read(path).replace(R7_OLD, R7_NEW))
+        git("add", "-A", cwd=".")
+        git("commit", "-qm", "writer's own commit", cwd=".")
+    return in_place(act)
+
+
+iv, its = tcase("t-amend-c", writer=by_kind({"amend1": amend_commits(TREQ), "amend2": amend_commits(TREQ)}),
+                reviewer=review_t({1: {"reviewed": True, "not_reviewed_reason": "", "findings": [F_R7]}}), answers=[ANS_R7])
+a = asks(its)
+fails = [it["gate"] for it in its if it.get("pick", {}).get("kind") == "amend" and "gate" in it]
+check(len(fails) == 2 and all(g["verdict"] == "fail" and "changed ids nobody asked about: home/R5" in g["output"] for g in fails)
+      and len(a) == 2 and "- **A1** (answer) home/R7.a: your answer could not be applied: the check refused it twice" in a[1]
+      and git("status", "--porcelain", cwd=iv.repo).out.split() == ["M", TLOG]
+      and git("rev-parse", "HEAD", cwd=iv.repo).out.strip() == its[0]["commit"]["head"]
+      and "writer's own commit" not in remote_subjects(iv) + subjects(iv),
+      "Amend-c:T, A1, Codex Q2: an answer's turn that commits an unasked change fails twice; the files as before the answer; "
+      "A1 asked; no commit of the writer's", str((kinds(its), [g["output"][:200] for g in fails], stopped(its))))
+iv, its = tcase("t-amend-ok-c", writer=by_kind({"amend1": amend_commits(TREQ, right=True)}),
+                reviewer=review_t({1: {"reviewed": True, "not_reviewed_reason": "", "findings": [F_R7]}}), answers=[ANS_R7])
+cl = [s for s in subjects(iv) if s.startswith("clarification:")]
+check(done(its) and len(cl) == 1 and "bdd-round-amendment:" in git("log", "-1", "--format=%B", ":/^clarification:", cwd=iv.repo).out
+      and revision(iv) == 3 and "writer's own commit" not in remote_subjects(iv),
+      "Amend-ok-c:T, A1: an answer's turn applied rightly and committed by the writer: one `clarification:` commit, the order's "
+      "revision raised, no commit of the writer's pushed", str((kinds(its), subjects(iv)[:5], stopped(its))))
 
 # Fable's S4 condition: a turn that commits stages the logs `after` put back. A writer that changes the
 # owner's log and commits it itself: the log is put back, and the round's commit makes HEAD's log the
@@ -2064,7 +2171,8 @@ iv, its = tcase("t-s4", writer=by_kind({2: lambda pk, pr: (good_t(pk, pr), open(
 copy = read(f"{iv.art}/round/tests/logs/{TLOG}")
 remote_log = run(["git", "--git-dir", f"{iv.repo}.git", "show", f"main:{TLOG}"]).out
 check(done(its) and its[2]["after"]["put_back"] == [TLOG] and git("show", f"HEAD:{TLOG}", cwd=iv.repo).out == copy == remote_log
-      and "the writer's own answer" not in remote_log and remote_subjects(iv)[:2] == ["tests: round 2", "writer's own commit"],
+      and "the writer's own answer" not in remote_log and remote_subjects(iv)[0] == "tests: round 2"
+      and "writer's own commit" not in remote_subjects(iv),
       "Fable's S4 condition: the log a writer committed is put back, and the round's commit holds the run's copy; the push carries it",
       str((its[2].get("after"), remote_subjects(iv)[:3])))
 
@@ -2425,6 +2533,7 @@ class DeliverRun(TestsRun):
                     it["stop"] = (node, err)
                     return it
                 it[node] = out
+                it.setdefault("err", {})[node] = err
             label = f"{it['pick']['kind']}{it['pick']['k']}"
             if kill and kill.get(label) == node:
                 kill.pop(label)
@@ -2628,11 +2737,53 @@ check(st and st[0] == "after" and "ops/reset.sh" in st[1], "E19:D: a sealed file
 iv, its = dcase("d-e17b", writer=lambda pk, pr: (code_good(pk, pr), write(DLOG, read(DLOG) + "\nQ9: mine\n"), git("add", "-A", cwd="."),
                                                   git("commit", "-qm", "writer's own commit", cwd="."))[0])
 st = stopped(its)
-check(st and st[0] == "after" and DLOG in st[1] and "first `git reset --soft" in st[1] and remote_subjects(iv)[0] == "tests: round 4",
-      "E17b:D: a writer that commits an answer log itself stops, told to reset its commit softly first", str(st))
+check(st and st[0] == "after" and DLOG in st[1] and "git reset --soft" not in st[1] and remote_subjects(iv)[0] == "tests: round 4"
+      and git("rev-parse", "HEAD", cwd=iv.repo).out.strip() == jload(dstate(iv, "turn.json"))["head"],
+      "E17b:D, A1: a writer that commits an answer log itself stops; its commit taken back, no reset asked", str(st))
 iv, its = dcase("d-e17", writer=lambda pk, pr: (code_good(pk, pr), git("add", "-A", cwd="."), git("commit", "-qm", "writer's own commit", cwd="."))[0])
-check(done(its) and "writer's own commit" in remote_subjects(iv) and "code: round 1" not in subjects(iv),
-      "E17:D: a writer that commits its code itself: pushed, nothing more committed", str(subjects(iv)[:3]))
+r1 = [ln for ln in run(["git", "--git-dir", f"{iv.repo}.git", "log", "--format=%s%x1f%B%x1e", "main"]).out.split("\x1e")
+      if ln.strip().startswith("code: round 1")]
+check(done(its) and "code: round 1" in subjects(iv) and len(r1) == 1 and "turn: run-d-e17 deliver author1" in r1[0]
+      and "writer's own commit" not in remote_subjects(iv) + subjects(iv),
+      "E17:D, A1: a writer that commits its code itself: taken back; `code: round 1` with the turn's marker is pushed", str(subjects(iv)[:3]))
+
+# A1, Codex Q5a: a sealed file deleted in the writer's own commit and written back with its bytes: taken back,
+# no commit after the order's base touches it on the remote.
+iv, its = dcase("d-e19c", writer=lambda pk, pr: (code_good(pk, pr), git("rm", "-q", "ops/reset.sh", cwd="."), git("add", "-A", cwd="."),
+                                                  git("commit", "-qm", "writer's own commit", cwd="."),
+                                                  write("ops/reset.sh", "#!/bin/bash\ntrue\n"))[0])
+check(done(its) and run(["git", "--git-dir", f"{iv.repo}.git", "log", "--format=%H", f"{iv.base}..main", "--", "ops/reset.sh"]).out.strip() == ""
+      and "writer's own commit" not in remote_subjects(iv),
+      "E19c:D, A1, Codex Q5a: a sealed file deleted in the writer's commit and put back in the files never reaches the remote", str(stopped(its)))
+
+# A1, the guard: a merge among the writer's commits is not taken back; the turn as at 8a5e7bf.
+def merges(pk, pr):
+    r = code_good(pk, pr)
+    git("checkout", "-qb", "side", cwd=".")
+    git("add", "-A", cwd=".")
+    git("commit", "-qm", "writer's side commit", cwd=".")
+    git("checkout", "-q", "main", cwd=".")
+    git("merge", "-q", "--no-ff", "-m", "writer's merge", "side", cwd=".")
+    return r
+
+
+iv, its = dcase("d-e17m", writer=merges)
+check(done(its) and "writer's merge" in remote_subjects(iv) and "code: round 1" not in subjects(iv)
+      and "not taken back: a merge is among them or in progress" in its[0]["after"]["note"],
+      "E17m:D, A1: a merge among the writer's commits is not taken back; the turn as before", str((its[0].get("after"), stopped(its))))
+
+# A1, Codex Q2: the delivery's answer's turn that commits an unasked change, twice: as in the tests.
+iv, its = dcase("d-amend-c", writer=by_kind({"amend1": amend_commits(DREQ), "amend2": amend_commits(DREQ)}, default=code_good),
+                reviewer=review_d({1: ASK_R7}), answers=[ANS_D])
+a = asks(its)
+fails = [it["gate"] for it in its if it.get("pick", {}).get("kind") == "amend" and "gate" in it]
+check(len(fails) == 2 and all(g["verdict"] == "fail" and "changed ids nobody asked about: home/R5" in g["output"] for g in fails)
+      and len(a) == 2 and "your answer could not be applied: the check refused it twice" in a[1]
+      and git("status", "--porcelain", cwd=iv.repo).out.split() == ["M", DLOG]
+      and git("rev-parse", "HEAD", cwd=iv.repo).out.strip() == its[0]["commit"]["head"]
+      and "writer's own commit" not in remote_subjects(iv) + subjects(iv),
+      "Amend-c:D, A1, Codex Q2, Q11c: an answer's turn that commits an unasked change fails twice; the files as before the answer; "
+      "A1 asked; no commit of the writer's", str((kinds(its), [g["output"][:200] for g in fails], a[-1][:300] if a else "", stopped(its))))
 
 # E20, E20b:D: before the first writer, a path that differs from HEAD stops at pick; a mutant a stopped
 # mutation step left is put back (its journal in the git folder) and never committed.
@@ -2846,7 +2997,8 @@ iv, its = dcase("d-f2", writer=machine_once)
 st = stopped(its)
 again = iv.iterate(in_repo(machine_once), ready_r)
 check(st and st[0] == "decide" and "machine failed it" in st[1] and again.get("pick", {}).get("writer") == "code"
-      and again.get("decide", {}).get("done") and len(calls) == 2,
+      and again.get("decide", {}).get("done") and len(calls) == 2
+      and run(["git", "--git-dir", f"{iv.repo}.git", "merge-base", "--is-ancestor", its[0]["commit"]["head"], "main"]).rc == 0,
       "F2, E11b:D: the machine's stop; resumed, the code writer writes the turn again", str((st, again.get("stop"))))
 
 # F4: an owner's answer the writer cannot apply without a decision: `blocked` names A22, which joins the ids
