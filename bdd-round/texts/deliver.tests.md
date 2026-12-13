@@ -15,7 +15,7 @@ second:
 
 Do not stage, commit, stash or push: the pack does that after you. Delete a file with plain
 `rm`. Reading git (`git diff`, `git status`, `git log`, `git show`) is fine. Reply with
-`summary`: the tests you changed, by title.
+`summary`: the tests you changed, by title, or that no test checks an example whose words changed.
 
 Your reply has more fields than this task uses. Leave every field not named above empty (`[]`,
 `""`, `false`): a script reads each of them.

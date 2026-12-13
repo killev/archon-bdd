@@ -11,7 +11,12 @@ The answer:
 Make the sprint's files say what the answer decides, and nothing more. The files you
 may change are the ones the sprint order `{{order}}` lists under `files`
 with a hash (an entry with `unseal` is code: the writer's, not yours),
-in their formats (bdd pack: `.shared/docs/`, at {{pack}} in this run only). When the
+in their formats (bdd pack: `.shared/docs/`, at {{pack}} in this run only).
+Of those, this turn may change only the files of what was asked about: the requirements of the
+features the questions' ids name (of every feature of the order when they name none), and the
+architecture's files when the architect was asked or an id is a decision (`A3`). Where the
+answer needs a change in another file of the order, change nothing and say so in `blocked`,
+naming the id there. When the
 architect's answer opens a sealed file (a lifecycle script, the Compose file, a deploy
 file) for a decision of this sprint, add that one entry to
 `docs/architecture/interview/unseal.yaml` as the architecture format says (`path`,

@@ -2527,11 +2527,14 @@ LEFT2 = (f"- The last review's report is `{its[0]['outs']['review']['report']}`:
 why = only_plan_edits(dfill(rcd["again"], its[3]["pick"], 2, LEFT2), its[3]["pick"]["prompt"], [])
 check(not why, "the prompt move (D): round 2's code writer is given rc.22's second text, with what round 1 left (brief.ts's words)",
       "; ".join(why))
-QD = its[0]["decide"]["questions"].split("applied to the sprint's files.\n\n", 1)[-1]
-why = only_plan_edits(rcd["ask"].replace("$round.output.questions", QD), asks(its)[0] if asks(its) else "", [])
+QD = its[0]["decide"]["questions"].split("say that the texts stay\nas they are.\n\n", 1)[-1]
+F3A = ("(Q1: ...). Your answer is logged word for word and applied to the sprint's files.")
+why = only_plan_edits(rcd["ask"].replace("$round.output.questions", QD), asks(its)[0] if asks(its) else "",
+                      [(F3A, F3A + " Where an item is `A1` or `B1`, the answer you gave could not be applied, for the reason shown, "
+                        "and nothing was changed: give it again in words that can be applied, or say that the texts stay as they are.")])
 check(not why and QD.startswith("**Q1** (for the owner; home/R7): R7.a counts photos on slides not shown: what should it read? "
                                  "(the review's F2)"),
-      "the prompt move (D): the wait is rc.22's, the questions as round.ts rendered them", "; ".join(why) or QD[:200])
+      "the prompt move (D): the wait is rc.22's with Fable's F3 line, the questions as round.ts rendered them", "; ".join(why) or QD[:200])
 T34A = ("For a feature sprint (`kind: coding` in the order), a test whose example the answer changed is rewritten to check the "
         "changed example, and each test you change gets its line in `tests/changes.md` as "
         f"`{PD}/.shared/docs/tests-format.md` (\"After the code\") says.")
@@ -2540,14 +2543,20 @@ amend_d = its[1]["pick"]["prompt"]
 why = only_plan_edits(rcd["amend"].replace("$record.output.logged", compact([DLOG])).replace("$LOOP_PREV.round.output.questions", QD)
                       .replace("$LOOP_PREV.ask.output.text", ANS_D).replace("$start.output.order", "docs/order.yaml")
                       .replace("$PACK_DIR", PD), amend_d,
-                      [("not yours. " + T34A, "not yours. " + T34B),
+                      [("in their formats (bdd pack: `.shared/docs/`, at " + PD + " in this run only). When the",
+                        "in their formats (bdd pack: `.shared/docs/`, at " + PD + " in this run only). Of those, this turn may change "
+                        "only the files of what was asked about: the requirements of the features the questions' ids name (of every "
+                        "feature of the order when they name none), and the architecture's files when the architect was asked or an id "
+                        "is a decision (`A3`). Where the answer needs a change in another file of the order, change nothing and say so "
+                        "in `blocked`, naming the id there. When the"),
+                       ("not yours. " + T34A, "not yours. " + T34B),
                        ("This step may be running again after an interruption", f"{T32} {T33} This step may be running again after an interruption"),
                        ("Never touch the answer logs, `docs/order.yaml`, `docs/pack/frozen.json`, the code, or any",
                         "Never touch the answer logs, `docs/order.yaml`, `docs/pack/frozen.json`, the code, `tests/`, or any"),
                        ("`summary`: what you changed, by file and id, or that the answer changes no text.",
                         "`summary`: what you changed, by file and id, or that the answer changes no text; and `blocked`, as above "
                         f"(an empty list when the answer could be applied). {T23}")])
-check(not why, "the prompt move (D): the answer's prompt is rc.22's `apply` with its values, and only texts 34, 32, 33 and 23",
+check(not why, "the prompt move (D): the answer's prompt is rc.22's `apply` with its values, and only texts 34, 32, 33, 23 and F4's sentence",
       "; ".join(why))
 t35 = its[2]["pick"]["prompt"]
 check(t35.startswith("An answer during this sprint's delivery changed these rules: home/R7. The requirements\nalready say so; the "

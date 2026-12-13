@@ -903,7 +903,8 @@ def pick_order(pl, st, c, prev, ask, answer):
         if stray:
             stop("pick", f"the checkout differs from HEAD{'' if deliver else ' outside ' + ' '.join(own())} before the first writer, at "
                          f"{', '.join(stray)}: the pack commits everything before a writer, so this is the pack's fault or "
-                         "a change made by hand, and not the writer's. Put each back (a file git tracks: \"git checkout HEAD "
+                         + ("a change made by hand, or what an earlier run's writer left uncommitted (a new run does not "
+                            "take it over). " if deliver else "a change made by hand, and not the writer's. ") + "Put each back (a file git tracks: \"git checkout HEAD "
                          "-- <path>\", which unstages it too; a file it does not track: remove it), then resume. An answer log among "
                          "them holds an answer of the owner that no commit carries: copy it aside first.")
         keep_copies(pl)
@@ -951,7 +952,7 @@ def pick_order(pl, st, c, prev, ask, answer):
             stray = [p for p in differs(base) if not match(p, allowed) and p not in protected]
         if stray:
             stop("pick", f"the checkout differs from what the pack recorded at {', '.join(stray)}, outside this "
-                         "place's own files. Put each back, then resume: a file git tracks with \"git checkout -- "
+                         "place's own files. Put each back, then resume: a file git tracks with \"git checkout HEAD -- "
                          "<path>\", a file it does not track by removing it. Either the last turn stopped on the "
                          "path and it is still there, or the checkout was changed between two turns.")
     given = {"gate": c["gate_output"], "review": c["review"]}
@@ -1077,7 +1078,7 @@ def pick():
         stray = [p for p in differs(base) if not match(p, own()) and p not in protected]
         if stray:
             stop("pick", f"the checkout differs from what the pack recorded at {', '.join(stray)}, outside this "
-                         "place's own files. Put each back, then resume: a file git tracks with \"git checkout -- "
+                         "place's own files. Put each back, then resume: a file git tracks with \"git checkout HEAD -- "
                          "<path>\", a file it does not track by removing it. Either the last turn stopped on the "
                          "path and it is still there, or the checkout was changed between two turns.")
 
@@ -1176,7 +1177,7 @@ def after():
                       "of the turn is recorded. "
                       + (f"The writer also committed: first `git reset --soft {turn['head']}`. " if moved else "")
                       + "Put each back as it was when the turn began (a file git tracks: "
-                      "\"git checkout -- <path>\"; a new file: remove it), then resume: the turn is written again.")
+                      "\"git checkout HEAD -- <path>\"; a new file: remove it), then resume: the turn is written again.")
     if pl.get("upward"):
         save(st / "upward.json", {"refused": upward(pl, kept.get("upward") or [])})
     if pl.get("upstream") == "order" and turn["kind"] == "author":
@@ -1226,7 +1227,7 @@ def after_code(pl, st, turn):
         moved = git("rev-parse", "HEAD").strip() != turn["head"]
         stop("after", f"the code writer changed paths outside its write-set: {', '.join(held)}; nothing of the turn is "
                       "recorded. " + (f"The writer also committed: first `git reset --soft {turn['head']}`. " if moved else "")
-                      + "Put each back as it was when the turn began (a file git tracks: \"git checkout -- <path>\"; a new "
+                      + "Put each back as it was when the turn began (a file git tracks: \"git checkout HEAD -- <path>\"; a new "
                       "file: remove it), then resume: the turn is written again.")
     answers, conflicts, machine = writer_file(turn["writer_json"])
     code = jenv("THIS_CODE")
@@ -1955,7 +1956,8 @@ def asked_before(pl, conflict):
     feats = sorted({i.split("/")[0] for i in ids if "/" in i})
     where = "; ".join(w for _, e in hits for w in e["where"])
     settle = (f"It is settled where its text is written: the requirements of {', '.join(feats) or 'the features named'}, "
-              "the architecture, or the pack's task text.")
+              "the architecture, or the pack's task text. A resume runs this turn's validation and review again, with no "
+              "writer, and stops here again; the sprint is delivered again from the order once that text is changed.")
     if len(hits) >= 2:
         return (f"The conflict on {', '.join(ids)} was asked and answered twice ({where}); the writer still cannot meet "
                 f"both: {conflict.get('why', '')}. No answer in this delivery reaches it. {settle}")
@@ -2054,14 +2056,15 @@ def policy_deliver(pl, c, turn, verdict, reply, review):
     c["last_validation"] = {k: v.get(k, "") for k in ("verdict", "stage", "class", "command")}
 
     if machine:
-        stop("decide", f"the writer reports that the machine failed it: {' | '.join(machine)}")
+        stop("decide", f"the writer reports that the machine failed it: {' | '.join(machine)}. Mend the machine, then resume: "
+                       "the turn is written again.")
     if validation == "stop":
         stop("decide", f"the validation could not run: {v.get('reason') or 'no reason given'}")
     if validation not in ("pass", "repair"):
         stop("decide", f"the validation gave no verdict ({json.dumps(validation)})")
     own = [x for x in conflicts if not ({str(i) for i in x.get("ids") or []} - set(OWN_TEXT))]
     if own:
-        stop("decide", "the writer finds the pack's own text in conflict (fixed after the run, plan R9): "
+        stop("decide", "the writer finds the pack's own text in conflict (the pack's text is mended after the run; a resume stops here again): "
                        + " | ".join(str(x.get("why", "")) for x in own))
     rehearsal_stop(st, {**c, "last_validation": last_validation}, turn, v, changed)
 
