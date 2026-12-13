@@ -682,7 +682,8 @@ def pick_order(pl, st, c, prev, ask, answer):
             stop("pick", f"the checkout differs from HEAD outside {' '.join(own())} before the first writer, at "
                          f"{', '.join(stray)}: the pack commits everything before a writer, so this is the pack's fault or "
                          "a change made by hand, and not the writer's. Put each back (a file git tracks: \"git checkout HEAD "
-                         "-- <path>\", which unstages it too; a file it does not track: remove it), then resume.")
+                         "-- <path>\", which unstages it too; a file it does not track: remove it), then resume. An answer log among "
+                         "them holds an answer of the owner that no commit carries: copy it aside first.")
         keep_copies(pl)
     else:
         for p, copy in pl["protected"]:
@@ -1074,7 +1075,7 @@ def gate():
         heads = "\n".join(l for n, ok, o in results for l in head_lines(n, ok, o))
         tails = "\n\n".join(f"== {n}\n{o}" for n, ok, o in results if not ok)
         room = max(GATE_BUDGET - len(heads) - 2, 0)
-        output = heads + "\n\n" + (tails if len(tails) <= room else f"[cut: the whole is {txt}]\n" + tails[-room:])
+        output = heads + "\n\n" + (tails if len(tails) <= room else f"[cut: the whole is {st / txt}]\n" + tails[-room:])
     save(st / "gate.json", {"verdict": verdict, "output": output, "gates": [[n, ok] for n, ok, _ in results]})
     if pl.get("parts"):
         keep_copies(pl, refresh=True)  # look.py unmarked wrote into the parts
@@ -1349,7 +1350,8 @@ def bound_stop(c, n, why):
     if bound and n >= bound + c["bonus"]:
         stop("decide", f"the tests are not done after {n} author turns, the bound ({bound}, and one more for each answer of "
                        f"the owner): {why}. Every turn's tests are committed and pushed; what the gates said is "
-                       f"{state_dir() / 'gate.txt'}. A resume decides this turn again and stops here again.")
+                       f"{state_dir() / 'gate.txt'}. A resume runs this turn's gates and review again, with no writer, and "
+                       "stops here again unless they now pass.")
 
 
 def policy_tests(pl, c, turn, verdict, reply, review):
@@ -1439,8 +1441,9 @@ def amend_decision(pl, c, turn, verdict, reply):
         stop("decide", f"The answer on {', '.join(r.get('ids') or [])} could not be applied ({r.get('why', '')}); the person "
                        f"was asked again with that reason, and the new answer could not be applied either ({why}). Both "
                        f"answers are in {', '.join(turn.get('logs') or r.get('logs') or [])}, word for word. No further answer "
-                       "is asked for: the texts named there are changed by hand, or the sprint's requirements are, before "
-                       "the run is resumed.")
+                       "is asked for, and a resume decides this turn again and stops here again. What the two answers ask "
+                       "for is settled where its text is written, the requirements of the features named (or the "
+                       "architecture), and the sprint is delivered again from that order.")
     lines, asks, every = [], [], set(ids)
     for i, b in enumerate(blocked, 1):
         joined = sorted(set(ids) | set(order_ids(b.get("ids") or [])))

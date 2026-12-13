@@ -62,7 +62,7 @@ your reply what you assumed; a lookup is never a reason to stop or to ask a pers
 
 Reply with `replies`, one per open finding of kind `test`: its `id`, `done`
 (fixed or declined) and `why`; `unchecked`, one per example no test can check as written:
-its `example_id` and `why` (an empty list when there is none); and `summary`: what you
+its `example_id` (as the requirements write it, `R3.a`) and `why` (an empty list when there is none); and `summary`: what you
 wrote or changed.
 
 Your reply has more fields than this task uses. Leave every field not named above empty (`[]`,

@@ -1810,7 +1810,8 @@ T4 = ("An example a test cannot check as written (it states nothing a check coul
       "to be recorded: the owner is asked about it before any code is written. An example the owner has answered (the owner's "
       "log) is not listed again: its test follows the answer.")
 T5 = ("Reply with `replies`, one per open finding of kind `test`: its `id`, `done` (fixed or declined) and `why`; `unchecked`, "
-      "one per example no test can check as written: its `example_id` and `why` (an empty list when there is none); and "
+      "one per example no test can check as written: its `example_id` (as the requirements write it, `R3.a`) and `why` (an empty "
+      "list when there is none); and "
       "`summary`: what you wrote or changed.")
 TWRITE_EDITS = [("Read only this checkout's `docs/`, the pack's `.shared/docs/` and `tests/` (a context7 lookup apart).",
                  "Read only this checkout's `docs/`, the pack's `.shared/docs/` and `tests/`, and the gates' output named below "
@@ -1839,10 +1840,13 @@ why = only_plan_edits(tfilled(rct["ask"], questions=QS), asks(its)[0] if asks(it
                       [("On an example (`example`): how a test should check it, `T4: by review` (the promise is checked by review, "
                         "not by a test), or what the example should say.",
                         "On an example (`example`, a reviewer's `T4` or the writer's `U1`): how a test should check it, `T4: by "
-                        "review` (the promise is checked by review, not by a test), or what the example should say.")])
+                        "review` (the promise is checked by review, not by a test), or what the example should say. On an answer "
+                        "(`answer`, `A1` or `B1`): the answer you gave could not be applied, for the reason shown, and nothing was "
+                        "changed. Give it again in words that can be applied, or say that the texts stay as they are.")])
 check(not why, "the prompt move (T), text 7: the wait is rc.22's with the questions, and the writer's `U1` named", "; ".join(why))
 T32 = ("When the answer cannot be applied as given (it contradicts another rule or decision of these files, or it names nothing "
-       "these files hold), change nothing and say so in `blocked`: the ids and why. The person who answered is asked again, with "
+       "these files hold), change nothing and say so in `blocked`: the ids, each as `<feature>/<id>` (`home/R7`, `home/R7.a`), and why. "
+       "The person who answered is asked again, with "
        "your reason.")
 T33 = ("When this is a second attempt, the check refused the first; what it said: nothing: the check refused no attempt before "
        "this one. An id it names as changed and not asked about goes back to its text at HEAD. Where the answer cannot be applied "
@@ -1934,7 +1938,8 @@ iv, its = tcase("t-e6-twice", writer=by_kind({"amend1": lambda pk, pr: {**REPLY0
 st = stopped(its)
 check(st and st[0] == "decide" and "The answer on home/R5, home/R7.a could not be applied (home/R5: it contradicts R5" in st[1]
       and "the new answer could not be applied either (home/R5: still). Both answers are in docs/requirements/home.owner.md, word "
-          "for word. No further answer is asked for" in st[1] and len(asks(its)) == 2,
+          "for word. No further answer is asked for, and a resume decides this turn again and stops here again. What the two "
+          "answers ask for is settled where its text is written" in st[1] and len(asks(its)) == 2,
       "text 41: a `blocked` reply to the answer of a question asked for a `blocked` one stops the run", str(st))
 
 # E7:T: the answer's turn changes an id nobody asked about: the check refuses it (nothing recorded),
@@ -2062,7 +2067,7 @@ check(done(its) and its[2]["after"]["put_back"] == [TLOG] and git("show", f"HEAD
 iv, its = tcase("t-e20", pre=lambda d: (open(f"{d}/docs/order.yaml", "a").write("# by hand\n"), git("add", "docs/order.yaml", cwd=d)))
 st = stopped(its)
 check(st and st[0] == "pick" and "the checkout differs from HEAD outside tests/ before the first writer, at docs/order.yaml" in st[1]
-      and "the pack's fault" in st[1] and "writer" not in its[0], "E20:T: the order staged before the first writer stops at pick", str(st))
+      and "the pack's fault" in st[1] and "An answer log among them holds an answer" in st[1] and "writer" not in its[0], "E20:T: the order staged before the first writer stops at pick", str(st))
 iv, its = tcase("t-e20b", pre=lambda d: (open(f"{d}/tests/run.sh", "a").write("# MUTANT\n"),
                                          write(f"{d}/.git/bdd-mutation.json", json.dumps({"paths": ["tests/run.sh"], "created": [], "dirty": []}))))
 check(done(its) and jload(tstate(iv, "turn.json")) and "MUTANT" not in git("log", "-p", "--all", cwd=iv.repo).out
@@ -2148,7 +2153,7 @@ iv, its = tcase("t-f5", reviewer=review_t({1: {"reviewed": True, "not_reviewed_r
 iv2 = TestsRun("t-f5", repo=iv.repo, rid="run-t-f5-2")
 its2 = iv2.loop(writer=in_repo(good_t), reviewer=clean_t)
 st = stopped(its2)
-check(st and st[0] == "pick" and TLOG in st[1] and "before the first writer" in st[1],
+check(st and st[0] == "pick" and TLOG in st[1] and "before the first writer" in st[1] and "copy it aside first" in st[1],
       "F5: a new run after a death before the answer's commit stops at pick, naming the log", str(st))
 
 # E29w, E29c, E30:T: a turn that died before its record is written again; one recorded (in git or in
@@ -2183,7 +2188,8 @@ check(again.get("pick", {}).get("writer") == "none", "rule 2: a turn whose commi
 iv, its = tcase("t-e30b", plan={str(n): {"red": "fail"} for n in range(1, 6)})
 st = stopped(its)
 check(st and st[0] == "decide" and "the tests are not done after 3 author turns, the bound (3, and one more for each answer of the owner): "
-      "the gates fail" in st[1] and kinds(its) == ["author1", "author2", "author3"] and subjects(iv)[0] == "tests: round 3",
+      "the gates fail" in st[1] and "A resume runs this turn's gates and review again, with no writer, and stops here again unless "
+      "they now pass." in st[1] and kinds(its) == ["author1", "author2", "author3"] and subjects(iv)[0] == "tests: round 3",
       "E30b:T: at the bound with the gates failing: a technical stop at decide, the round's tests committed", str(st))
 iv, its = tcase("t-e31", reviewer=review_t({1: {"reviewed": True, "not_reviewed_reason": "", "findings": [TEX("F10", "test", "R1.a", "a")]},
                                             2: {"reviewed": True, "not_reviewed_reason": "", "findings": [TEX("F20", "test", "R1.a", "b")]},

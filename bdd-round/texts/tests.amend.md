@@ -18,8 +18,9 @@ deployment. Where the answer is only about how a test checks an example, or keep
 test as it is, change nothing: the log already holds it, and the test writer follows it.
 
 When the answer cannot be applied as given (it contradicts another rule or decision of these
-files, or it names nothing these files hold), change nothing and say so in `blocked`: the ids
-and why. The person who answered is asked again, with your reason.
+files, or it names nothing these files hold), change nothing and say so in `blocked`: the ids,
+each as `<feature>/<id>` (`home/R7`, `home/R7.a`), and why. The person who answered is asked
+again, with your reason.
 
 When this is a second attempt, the check refused the first; what it said:
 
