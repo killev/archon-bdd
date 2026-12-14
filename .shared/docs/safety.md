@@ -54,9 +54,10 @@ own folders; what a container writes there is read back as a bounded regular fil
 ## The deploy credential — `.shared/deploy/product.py`
 
 The credential is a file, `~/.bdd-pack/deploy.env` (lines `NAME=value`, written by the workshop's
-`bin/deploy-token`), present only in a container started with `compose.deploy.yaml`; it is never an
-environment value of the pack or of Archon. Anything running in that container can read it, as it
-can read `GH_TOKEN` and the agents' logins. How to deploy is the product's: its deploy scripts
+`bin/deploy-token`), copied into the home by a container started with `compose.deploy.yaml`; the
+home is a volume, so the file stays there for later containers on it until it is taken out. It is
+never an environment value of the pack or of Archon. Anything running in that container can read
+it, as it can read `GH_TOKEN` and the agents' logins. How to deploy is the product's: its deploy scripts
 (`deploy.provision`, `deploy` and, when it has one, `promote` of `docs/architecture/app.yaml`),
 written by the foundation's writer and sealed. `product.py` reads the file as data and sets only
 the variables `deploy.credentials` names, in the environment of that one script's process

@@ -36,6 +36,11 @@ Fails on, anywhere in the pack outside fakes/ and the allow-list (fakes/lint-all
 - the base question T9 (rc.24 S3): the screen sizes its default names, in
   .shared/docs/architecture-base.yaml, are settings.yaml's `standard_sizes`, the ones the standard
   checks read when a product's tests.yaml names none.
+- the removed rules (rc.24 S5): no file under .shared/ or a bdd-*/ folder says again what rc.24
+  took out of the pack: that a deploy script deletes nothing, that the build runs on the provider,
+  `restart: unless-stopped`, that a lens must never ask it, or that the standards are written
+  without asking. The words may wrap across lines. The code holds them in pieces, as it holds the
+  providers' names; CHANGELOG.md and fakes/ may name them.
 
 The allow-list holds one entry per line: `<path> | <rule> | <what> | <reason>`, where <what> is
 the node id. An entry that no longer matches anything is reported, so the list only shrinks.
@@ -312,8 +317,36 @@ def base_sizes_findings():
              f"{named} vs {want}", 0)]
 
 
+# rc.24 S5: the sentences of rules rc.24 removed, as pieces of words (a space between two pieces
+# matches any run of whitespace, a line break included).
+REMOVED = (("del" + "etes", "nothing"), ("on", "the", "prov" + "ider"), ("unless-" + "stopped",),
+           ("never", "ask", "it"), ("written", "without", "ask" + "ing"))
+REMOVED_WORDS = re.compile("|".join(r"(?<![\w-])" + r"\s+".join(map(re.escape, ws)) + r"(?![\w-])" for ws in REMOVED),
+                           re.I)
+
+
+def removed_findings(root=PACK):
+    """(path, rule, words, line) of every removed rule's sentence under .shared/ and bdd-*/."""
+    out = []
+    tops = [d for d in sorted(os.listdir(root)) if d == ".shared" or d.startswith("bdd-")]
+    for top in tops:
+        for base, dirs, names in os.walk(os.path.join(root, top)):
+            dirs[:] = sorted(d for d in dirs if d not in ("node_modules", "__pycache__"))
+            for n in sorted(names):
+                p = os.path.relpath(os.path.join(base, n), root)
+                try:
+                    text = open(os.path.join(root, p), encoding="utf-8").read()
+                except (OSError, UnicodeDecodeError):
+                    continue
+                for m in REMOVED_WORDS.finditer(text):
+                    out.append((p, "a rule rc.24 removed", " ".join(m.group(0).split()),
+                                text.count("\n", 0, m.start()) + 1))
+    return out
+
+
 def findings():
-    out = provider_findings() + context7_findings() + round_text_findings() + monitor_findings() + base_sizes_findings()
+    out = (provider_findings() + context7_findings() + round_text_findings() + monitor_findings()
+           + base_sizes_findings() + removed_findings())
     for p in files():
         text = open(os.path.join(PACK, p), encoding="utf-8", errors="replace").read()
         if p.endswith((".ts", ".mjs", ".cjs", ".js")) and p != FORGE_WRAPPER and imports_forge(text):

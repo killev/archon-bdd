@@ -6,7 +6,12 @@ first (worked out with the product owner and the architect), then UI tests that 
 before the code exists, then the code. Every step is checked by scripts (the pack's gates).
 What a model writes (requirements, architecture, tests, code) is also reviewed by a model of the
 other provider, given the server's model aliases (see "Roles and models" in
-`.shared/docs/README.md`). It names no language or framework.
+`.shared/docs/README.md`). The product is a web application: it answers HTTP and has pages a
+visitor meets. The pack names no language, framework, provider or protocol for it: how the
+product is built, run, tested and deployed is what its own architecture declares, and the pack
+checks it against that. What the pack still fixes today is listed in
+`.shared/docs/architecture-standards.md` ("The pack's contract") and, until they move, Docker
+Compose for the local run and one test runner.
 
 The pack is installed once on an Archon server and used by every project registered there.
 A project holds only its product: `docs/` (requirements, architecture), `tests/` and its

@@ -2,6 +2,72 @@
 
 ## Unreleased
 
+- **The product decides; the pack checks it against what it declares (rc.24 S1).** The owner's
+  principle: https, like any protocol, belongs to the product, and however the product is
+  described is how it is done. The pack orchestrates and checks; it holds no product decision.
+  `app.yaml`'s deploy block gains `address: {scheme: http|https, host}`, the scheme and the host
+  every address its commands print must have (a host with a leading dot is a suffix); a
+  foundation's form requires it. `product.address` and `launch.py remote` compare the lower-cased
+  scheme and host with the declaration, and the failing line names the declared form. A product
+  sealed before rc.24 declares none and reads as rc.23 did: https on any host, and in `launch.py
+  remote` also http on 127.0.0.1 or localhost. A snapshot reuses a recorded deployment only while
+  its address has the declared form, since the seed key goes to it. The fakes' switch on
+  `$BDD_DEPLOY_ENV` no longer widens what an address may be. **The credential is optional:** with
+  `credentials: []` the command reads no credential file and needs none, and its output is
+  still redacted of the seed key; what the snapshot records is still scrubbed with the file's
+  values when one is on the machine.
+- **Two deploy gates and two pack rules leave (rc.24 S1).** The offline gate (`launch.py
+  deploy-offline`, rc.23) and the word gate (`launch.py deploy-words`, rc.20) are deleted with
+  their usage, `validate.sh`'s lines, `settings.yaml`'s `offline_seconds` and `run.py`'s offline
+  argument; the rule that exit 2 means nothing in the files can mend it stays, and so does
+  `round.py`'s decision after two failed rehearsals. "Deletes nothing / only its own resources"
+  leaves the format, the task texts, `safety.md` and the reviews: it was the owner's instruction
+  to the operator, and a shared account is protected by the one who runs the pack, outside it.
+  "The build runs on the provider, never on this computer" leaves the format, the standards' D7
+  and `settings.yaml`: where the product is built and deployed is the system lens's question and
+  the architecture's decision, and the reviewer holds a deploy script to it.
+- **Relics and words (rc.24 S2).** The launch check no longer wants `restart: unless-stopped` on
+  every service, and the standards' D2 no longer says Docker starts at login. A foundation's form
+  no longer wants every service but the web one named in some probe's `needs`, and the format's
+  sample has no admin probe; a probe that names `needs` is still proved by stopping that service.
+  The texts say only what the gates hold: each command is a script inside the repository (not
+  under `ops/`), the seed endpoint is fixed only when `deploy.seed` is declared, and a deploy
+  script uses the tools the decisions name and installs nothing on the machine.
+- **The standards are asked (rc.24 S3).** The pack's silent standards end: a foundation's
+  architecture interview asks fifteen base questions first (T2, T3, T4, T8, T9, C1 to C5, S1, D1,
+  D3, D7, D8; `.shared/docs/architecture-base.yaml`), each with the pack's default, which the
+  architect takes in one word (`all: standard` takes them all). `architecture-standards.md` is two
+  lists: "Asked", and "The pack's contract" (T1, T5, T6, T7, D2, D4, D5, D6), which is checked,
+  not asked, and not written as decisions. When the catalogue holds the base questions,
+  `architecture.py` admits a `by: standard` decision only for questions the architect left to
+  their default in the log (the last `Qn:` line counts, so a `rest:` or `all:` does not take back
+  an answer in words; `all: standard` covers only the sprints its round asked), and a base question
+  leaves through `no-decision.yaml` only after the architect's `Qn: none`. A catalogue with no base
+  question, as in every product founded before rc.24, is read as before. The lenses no longer say
+  "never ask it". Three decisions get a form: `code.yaml` may say `lint: none`; `tests.yaml` may
+  give `standard_checks: {sizes: [...]}` or `none` (without it, the pack's eight sizes); the launch
+  check reads the web port wherever it is bound and refuses only a fixed host port, since which
+  services publish and on which address is the product's (D3). D1's question says that this
+  release starts a foundation only as Docker Compose services. A lint rule holds T9's default to
+  `settings.yaml`'s `standard_sizes`.
+- **The deploy contract without a provider's shape (rc.24 S4).** `promote` is optional: without
+  it the test environment has one address, which `provision` prints and each `deploy` replaces and
+  prints again; the cutover then runs no command, checks the revision and the probes at the
+  attempt's own address, and a cutover that finds it serving something else ends the attempt, so
+  a resume deploys again. `deploy.files` may be empty. `app.timeouts` and `deploy.timeouts` give a
+  command its own limit in seconds, at most the pack's ceiling, which stays the limit when none is
+  given. `deploy.address`'s `host` may be a list, and with `promote`, `permanent` and
+  `deployments` in its place name the permanent address's hosts and the deployments' apart, each checked against
+  the command that prints it.
+- **Docs and a lint rule (rc.24 S5).** `README.md` says the scope in its first paragraph: a web
+  application, with nothing else fixed but what the architecture declares, the pack's contract and,
+  until they move, Docker Compose for the local run and one test runner. `.shared/docs/README.md`
+  names the base questions, `lint: none`, `standard_checks` and the optional `promote`;
+  `safety.md` says the credential file stays in the container's home volume once copied there.
+  `fakes/lint-pack.py` keeps the removed rules' sentences ("deletes nothing", "on the provider",
+  "unless-stopped", "never ask it", "written without asking") out of `.shared/` and the `bdd-*/`
+  folders, across line breaks too; `fakes/lint` proves it finds each of them.
+
 - **One round for every loop (rc.23).** Six places wrote the same loop of a writer and its reviewer
   out by hand (the product, architecture and feature interviews, the feature interview's source
   loop, `bdd-tests`, `bdd-deliver`). Each is now a `loop_group` whose only node includes `bdd-round`
