@@ -140,8 +140,10 @@ found("unknown-key", f"{V2}\n  deploy_now: true", "app has unknown keys: deploy_
 found("deploy-url", f"{V2}\n{DEPLOY}\n  url: https://my-product.example.app", "deploy has unknown keys: url")
 found("deploy-team", f"{V2}\n{DEPLOY}\n  team: acme", "deploy has unknown keys: team")
 found("deploy-old-block", f"{V2}\n{OLD_DEPLOY}", "the deploy block of rc.19 and before is not read any more: the architecture "
-      "names `provision`, `deploy` and `promote` (architecture-format.md, `deploy`)")
-found("deploy-no-promote", without(f"{V2}\n{DEPLOY}", "  promote:"), "deploy.promote is required")
+      "names `provision`, `deploy` and, when it has one, `promote` (architecture-format.md, `deploy`)")
+found("deploy-no-deploy", without(f"{V2}\n{DEPLOY}", "  deploy: [bash"), "deploy.deploy is required")
+found("deploy-promote-string", f"{V2}\n{DEPLOY}".replace("promote: [bash, ops/deploy/promote.sh]", 'promote: "bash ops/deploy/promote.sh"'),
+      "deploy.promote must be a list of words running a script in the repository")
 found("deploy-not-a-script", f"{V2}\n{DEPLOY}".replace("deploy: [bash, ops/deploy/deploy.sh]", "deploy: [npx, some-cli, deploy]"),
       "deploy.deploy must run a script in the repository")
 found("deploy-string-command", f"{V2}\n{DEPLOY}".replace("provision: [bash, ops/deploy/provision.sh]", 'provision: "bash ops/deploy/provision.sh"'),
@@ -164,7 +166,8 @@ for what, line in (("a scheme of its own", "  address: {scheme: ftp, host: examp
                    ("a host with a port", "  address: {scheme: https, host: 'cafe.be:80'}"),
                    ("a string", "  address: https://example.app")):
     found(f"deploy-address {what}", f"{V2}\n{DEPLOY}".replace(ADDR, line),
-          "deploy.address must be {scheme: http|https, host: <a host, or a suffix that starts with a dot>}")
+          "deploy.address must be {scheme: http|https, host: <a host, or a suffix that starts with a dot, or a list of them>}, "
+          "or, with `promote`, {scheme: http|https, permanent:")
 for what, line in (("http on a loopback address", "  address: {scheme: http, host: 127.0.0.1}"),
                    ("a host name", "  address: {scheme: https, host: shop.example.app}"),
                    ("an IPv6 host", "  address: {scheme: http, host: '::1'}"),
@@ -181,6 +184,52 @@ else:
     fail(f"launch form without address: {r.out}")
 out = form("deploy-no-credential", f"{V2}\n{DEPLOY}".replace("credentials: [HOST_TOKEN, HOST_TEAM]", "credentials: []"))
 ok("deploy.credentials may be empty: no credential") if out == "FORM-OK" else fail(f"credentials []: {out}")
+
+# rc.24 S4: `promote` optional (one address); `files` may be empty; the hosts as a list or apart;
+# a command's own time limit, at most the pack's ceiling.
+for what, text in (("no promote", without(f"{V2}\n{DEPLOY}", "  promote:")),
+                   ("files empty", f"{V2}\n{DEPLOY}".replace("files: [host.json, content/seed.json]", "files: []")),
+                   ("a list of hosts", f"{V2}\n{DEPLOY}".replace(ADDR, "  address: {scheme: https, host: [shop.example.org, .example.app]}")),
+                   ("hosts apart, with promote", f"{V2}\n{DEPLOY}".replace(
+                       ADDR, "  address: {scheme: https, permanent: shop.example.org, deployments: [.example.app]}")),
+                   ("declared limits", f"{V2}\n  timeouts: {{build: 900, start: 60}}\n{DEPLOY}\n  timeouts: {{deploy: 900, promote: 300}}")):
+    out = form(f"s4-ok-{what.replace(' ', '-').replace(',', '')}", text)
+    ok(f"rc.24 S4, {what}: taken") if out == "FORM-OK" else fail(f"S4 {what}: {out}")
+r = launch_form(f"{FAKE_ROOT}/forms/s4-ok-no-promote")
+ok("launch.py form: a foundation's deploy block without promote passes") if r.rc == 0 else fail(f"launch form no promote: {r.out}")
+found("deploy-files-missing", without(f"{V2}\n{DEPLOY}", "  files:"),
+      "deploy.files must be a list of the files the deployment needs beyond the app (it may be empty)")
+found("deploy-apart-no-promote", without(f"{V2}\n{DEPLOY}", "  promote:").replace(
+          ADDR, "  address: {scheme: https, permanent: shop.example.org, deployments: .example.app}"),
+      "deploy.address names `permanent` and `deployments` apart, but there is no `promote`")
+found("deploy-hosts-empty", f"{V2}\n{DEPLOY}".replace(ADDR, "  address: {scheme: https, host: []}"), "deploy.address must be")
+found("deploy-apart-one-missing", f"{V2}\n{DEPLOY}".replace(ADDR, "  address: {scheme: https, permanent: shop.example.org}"),
+      "deploy.address must be")
+for what, text, line in (
+        ("above the ceiling", f"{V2}\n{DEPLOY}\n  timeouts: {{deploy: 1801}}", "deploy.timeouts: deploy must be seconds, 1 to 1800"),
+        ("above the app's ceiling", f"{V2}\n  timeouts: {{start: 601}}\n{DEPLOY}", "app.timeouts: start must be seconds, 1 to 600"),
+        ("the build's own ceiling", f"{V2}\n  timeouts: {{build: 1801}}", "app.timeouts: build must be seconds, 1 to 1800"),
+        ("zero", f"{V2}\n{DEPLOY}\n  timeouts: {{provision: 0}}", "deploy.timeouts: provision must be seconds, 1 to 600"),
+        ("negative", f"{V2}\n{DEPLOY}\n  timeouts: {{promote: -5}}", "deploy.timeouts: promote must be seconds, 1 to 300"),
+        ("not a number", f"{V2}\n  timeouts: {{reset: soon}}", "app.timeouts: reset must be seconds, 1 to 600"),
+        ("a command it does not have", f"{V2}\n  timeouts: {{deploy: 60}}", "app.timeouts names deploy, which is none of its commands"),
+        ("promote without promote", without(f"{V2}\n{DEPLOY}", "  promote:") + "\n  timeouts: {promote: 60}",
+         "deploy.timeouts names promote, which is none of its commands (provision, deploy)"),
+        ("not a mapping", f"{V2}\n  timeouts: 60", "app.timeouts must be {<command>: <seconds>}")):
+    found(f"timeouts {what}", text, line)
+LIMIT = '''import sys
+sys.path.insert(0, sys.argv[1])
+import appform
+cases = [({"timeouts": {"deploy": 30}}, "deploy", 1800, 30), ({}, "deploy", 1800, 1800), ({"timeouts": {"deploy": 5000}}, "deploy", 1800, 1800),
+         ({"timeouts": {"deploy": 0}}, "deploy", 1800, 1800), ({"timeouts": {"deploy": True}}, "deploy", 1800, 1800),
+         ({"timeouts": {"build": 30}}, "start", 600, 600)]
+bad = [f"{e} {k}: {appform.limit(e, k, t)}" for e, k, t, want in cases if appform.limit(e, k, t) != want]
+ceil = [appform.ceiling("deploy", c) for c in ("provision", "deploy", "promote")] + [appform.ceiling("app", c) for c in ("build", "start")]
+print("LIMIT-OK" if not bad and ceil == [600, 1800, 300, 1800, 600] else f"{bad} {ceil}")
+'''
+r = run(["python3", "-", G], input=LIMIT, merge=True)
+ok("appform.limit: a declared limit within the ceiling is used; none, 0, a boolean or one above it gives the ceiling") \
+    if r.out.strip() == "LIMIT-OK" else fail(f"limit: {r.out}")
 
 # 2b. A decision's `verify` has exactly one key. A flow-style `{review: a, b}` parses as two keys
 # (`b` with no value): the architecture gate refuses it, naming the decision, and so does order.py,

@@ -34,6 +34,7 @@ import time
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import appform  # noqa: E402
 import run  # noqa: E402
 import safe  # noqa: E402
 
@@ -641,7 +642,9 @@ class Stack:
         return note
 
     def run(self, key, timeout=600):
-        """Run the entry's `key` command to its end: (exit status, what it printed); a refusal raises."""
+        """Run the entry's `key` command to its end: (exit status, what it printed); a refusal raises.
+        `timeout` is the pack's ceiling; the entry's own `timeouts` may give a shorter limit."""
+        timeout = appform.limit(self.entry, key, timeout)
         try:
             cmd = run.Command(self.entry[key], self.cwd, self.values(key), root=self.root,
                               label=f"the app's {key} ({self.project})")

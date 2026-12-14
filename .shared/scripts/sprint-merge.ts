@@ -8,8 +8,9 @@
  * - the snapshot's evidence is for exactly this head and this base (bdd-snapshot);
  * - the full validation passes here for the claimed kind (the pack's validate.sh, the frozen set
  *   included), against the base the branch was cut from;
- * - right before the merge, the test environment is read again: its permanent address answers
- *   this head; the pull request and the base are read again too;
+ * - right before the merge, the test environment is read again: its address (the permanent one,
+ *   when the product has `promote`) answers this head; the pull request and the base are read
+ *   again too;
  * then it merges with a merge commit (the history gate reads the branch's order), on the forge's
  * condition that the head is still this one. A pull request already merged at this head (the
  * forge's answer was lost, then the run resumed) is not merged again: the forge's refusal names

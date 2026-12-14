@@ -68,6 +68,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import run  # noqa: E402  the one way product commands start (argument lists, strict bash)
 import projects  # noqa: E402  version 2: the Compose project, owned by record and label
+import appform  # noqa: E402  a command's own time limit (app.timeouts)
 import safe  # noqa: E402
 APP_YAML = os.path.join("docs", "architecture", "app.yaml")
 SETTINGS = yaml.safe_load(open(os.path.join(HERE, "settings.yaml")))
@@ -213,7 +214,7 @@ class App:
         if not cmd:
             return
         try:
-            p = self._command(key).run(timeout=600)
+            p = self._command(key).run(timeout=appform.limit(self.entry, key, 600))
         except run.Refused as e:
             raise RuntimeError(f"the app's {key} was refused, not run: {e}")
         if p.returncode:

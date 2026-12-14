@@ -6,14 +6,14 @@ description: |
   commit, with the content loaded and every probe passing, before the merge may go on.
 
   The product deploys itself: the pack runs the product's own deploy scripts (app.yaml's
-  `deploy.provision`, `deploy` and `promote`) and checks what they did.
+  `deploy.provision`, `deploy` and, when it has one, `promote`) and checks what they did.
 
   target (the pull request at HEAD, clean, published, the base pinned) → reserve (the product's
   reservation, held to the merge) → provision (the product's `provision` at HEAD: everything the
   deployment needs exists; the permanent address recorded) → begin (a deployment debited, at
   most three in a run; one a crash left unfinished is continued) → remote (the product's
   `deploy`, the permanent address left where it pointed, revision, seed, content, probes) →
-  cutover (the product's `promote`; the permanent address answers HEAD; probes) → evidence →
+  cutover (the product's `promote`, when it has one; the permanent address answers HEAD; probes) → evidence →
   publish (the links on the issue and the pull request) → report (the evidence, or the reason
   on the issue and the run fails). The delivery's last round rehearsed these files on the test
   environment, so a failure here is not the code's: the run stops with the reason, the

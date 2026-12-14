@@ -146,7 +146,7 @@ write(FSTATE, json.dumps({"repos": [{"host": "github.com", "path": f"acme/{name}
                           "labels": [{"name": n} for n in ("bdd-sprint", "bdd-sprint-active", "bdd-sprint-blocked", "bdd-product",
                                                            "bdd-in-delivery", "bdd-ready-for-split")],
                           "issues": [{"number": 1, "title": "the product", "body": "<!-- bdd:product -->", "labels": ["bdd-product", "bdd-in-delivery"]}],
-                          "pulls": []} for name in ("shop", "plain")], "items": []}))
+                          "pulls": []} for name in ("shop", "plain", "solo")], "items": []}))
 
 
 def fset(statement):
@@ -194,6 +194,18 @@ app:
     - {path: /, status: 200, contains: fake-framework-marker}
     - {path: /__bdd/ready, status: 200, contains: '"database":"ok"', needs: [db]}
 '''
+# rc.24 S4: a product with no promote (one address, which each deploy replaces) and no deploy files.
+DEPLOY_ONE = '''deploy:
+  address: {scheme: http, host: 127.0.0.1}
+  credentials: [FAKE_TOKEN, FAKE_STATE]
+  provision: [bash, ops/deploy/provision.sh]
+  deploy: [bash, ops/deploy/deploy.sh]
+  seed: {endpoint: /__bdd/seed}
+  files: []
+  probes:
+    - {path: /, status: 200, contains: fake-framework-marker}
+    - {path: /, status: 200, contains: "seeded 3"}
+'''
 DEPLOY = '''deploy:
   address: {scheme: http, host: 127.0.0.1}
   credentials: [FAKE_TOKEN, FAKE_STATE]
@@ -214,16 +226,17 @@ COMPOSE = '''{"services": {
 COMPOSE_CMD = 'docker compose -p "$NAME" -f compose.yaml -f "$BDD_COMPOSE_OVERRIDE"'
 
 
-def deploy_script(c):
+def deploy_script(c, one=False):
     """A fake product's deploy script: the stand-in provider's tool, as a real one calls its CLI."""
-    return f"#!/usr/bin/env bash\n# {c}: the stand-in provider's own tool does the work\npython3 ops/deploy/tool.py {c}\n"
+    return (f"#!/usr/bin/env bash\n# {c}: the stand-in provider's own tool does the work\npython3 ops/deploy/tool.py {c}"
+            + (" --one-address" if one and c == "deploy" else "") + "\n")
 
 
 def frozen_record(c):
     bare(run(["python3", f"{AP}/.shared/gates/frozen.py", "record"], cwd=c).rc)
 
 
-def mkproduct(name, wished, nodeploy=False):
+def mkproduct(name, wished, nodeploy=False, one=False):
     """A product: app.yaml version 2 (services in Docker, the deploy target unless nodeploy), its
     lifecycle scripts (never run here: nothing of the product runs on this machine), its deploy
     scripts (run by the pack, against the stand-in provider) and the deploy files."""
@@ -234,7 +247,7 @@ def mkproduct(name, wished, nodeploy=False):
     must(["git", "-C", P, "init", "-q", "-b", "main"])
     must(["git", "-C", P, "remote", "add", "origin", f"https://github.com/acme/{name}.git"])
     must(["git", "-C", P, "config", f"url.{F}/{name}.git.insteadOf", f"https://github.com/acme/{name}.git"])
-    write(f"{P}/docs/architecture/app.yaml", APP + ("" if nodeploy else DEPLOY))
+    write(f"{P}/docs/architecture/app.yaml", APP + ("" if nodeploy else DEPLOY_ONE if one else DEPLOY))
     write(f"{P}/compose.yaml", COMPOSE)
     write(f"{P}/ops/build.sh", f"#!/usr/bin/env bash\n{COMPOSE_CMD} build\n")
     write(f"{P}/ops/start.sh", f"#!/usr/bin/env bash\n{COMPOSE_CMD} up -d\n")
@@ -242,8 +255,8 @@ def mkproduct(name, wished, nodeploy=False):
     for c in ("reset", "dirty", "fingerprint"):
         write(f"{P}/ops/{c}.sh", f"#!/usr/bin/env bash\n{COMPOSE_CMD} exec -T db {c}\n")
     if not nodeploy:
-        for c in ("provision", "deploy", "promote"):
-            write(f"{P}/ops/deploy/{c}.sh", deploy_script(c))
+        for c in ("provision", "deploy") if one else ("provision", "deploy", "promote"):
+            write(f"{P}/ops/deploy/{c}.sh", deploy_script(c, one))
         shutil.copy(f"{FAKES}/lib/deploy-fake.py", f"{P}/ops/deploy/tool.py")
         write(f"{P}/ops/deploy/name", f"{wished}\n")
     write(f"{P}/content/seed.json", '{"items": [1, 2, 3]}\n')
@@ -1127,6 +1140,20 @@ cases = [
     ("a declaration without its form takes nothing", "http://127.0.0.1:8081", {"scheme": "ftp", "host": "127.0.0.1"}, None),
 ]
 bad = [f"{why}: {product.address(text, d)!r}, not {want!r}" for why, text, d, want in cases if product.address(text, d) != want]
+# rc.24 S4: a list of hosts; the permanent address's host and the deployments' apart, by command.
+L = {"scheme": "http", "host": ["127.0.0.1", "localhost"]}
+A = {"scheme": "http", "permanent": "127.0.0.1", "deployments": "localhost"}
+more = [("a list: its first host", "http://127.0.0.1:8081", L, None, "http://127.0.0.1:8081"),
+        ("a list: its second host", "http://localhost:8081/d/1", L, "deploy", "http://localhost:8081/d/1"),
+        ("a list: a host not in it", "http://10.0.0.1:8081", L, None, None),
+        ("apart: provision prints the permanent host", "http://127.0.0.1:8081/a/x", A, "provision", "http://127.0.0.1:8081/a/x"),
+        ("apart: promote prints the permanent host", "http://127.0.0.1:8081/a/x", A, "promote", "http://127.0.0.1:8081/a/x"),
+        ("apart: deploy prints the deployments' host", "http://localhost:8081/d/1", A, "deploy", "http://localhost:8081/d/1"),
+        ("apart: deploy printing the permanent host", "http://127.0.0.1:8081/d/1", A, "deploy", None),
+        ("apart: provision printing a deployment's host", "http://localhost:8081/a/x", A, "provision", None)]
+bad += [f"{why}: {product.address(text, d, c)!r}, not {want!r}" for why, text, d, c, want in more
+        if product.address(text, d, c) != want]
+cases += more
 bad += ["product.fake is still there"] if hasattr(product, "fake") else []
 print(f"ok   product.address takes what deploy.address declares, with no switch ({len(cases)} cases)" if not bad
       else "FAIL " + " | ".join(bad))
@@ -1148,6 +1175,126 @@ for gone_ in GONE:
         ok(f"launch.py {gone_} is no command any more (its usage names neither gate)")
     else:
         fail(f"launch.py {gone_}: rc {r.rc}: {r.out[-300:]}")
+
+# =============================================================================================
+# O. rc.24 S4: a product with no promote. Its environment has one address: provision prints it,
+#    each deploy replaces what it serves and prints it again. The cutover runs no command: the
+#    attempt's own address answers HEAD and passes the probes, and is the evidence's; run again it
+#    deploys nothing. Something else deployed there before the merge: recheck fails; before the
+#    cutover: the attempt ends, and a resume deploys again. Without promote, deploy must print the
+#    address provision printed (class script otherwise). deploy.files may be empty. A declared
+#    limit (deploy.timeouts) shorter than a command's sleep stops it; one above the ceiling is
+#    refused.
+mkproduct("solo", "solo", one=True)
+SO = f"{FAKE_ROOT}/p/solo"
+PERM = f"http://127.0.0.1:{PORT}/a/solo"
+
+
+def promotes_of(name):
+    return [c_ for c_ in calls() if c_.get("command") == "promote" and c_.get("project") == name]
+
+
+def solo_rehearse(name, mode="all"):
+    rc_ = snap(SO, f"run-or-{name}", 3, "rehearse", "--mode", mode, "--unsealed", "[]")
+    try:
+        return rc_, jload(f"{W}/run-or-{name}-rehearse.json")
+    except (OSError, ValueError):
+        return rc_, {"raw": cat(f"run-or-{name}-rehearse.json", f"run-or-{name}-rehearse.err")}
+
+
+sprint("solo", 2, 3, "sprint-1", "run-o1")
+branch(SO, "sprint-1")
+write(f"{SO}/public/index.html", "<p>fake-framework-marker</p><p>seeded {{seeded}}</p><p>solo 1</p>\n")
+frozen_record(SO)
+commit(SO, "solo sprint 1")
+O1 = head(SO)
+bare(snap(SO, "run-o1", 3, "reserve"))
+chk(ok_(snap(SO, "run-o1", 3, "provision")) and field("run-o1-provision", "url") == PERM,
+    "no promote: provision prints the environment's one address, recorded", cat("run-o1-provision.json"))
+bare(snap(SO, "run-o1", 3, "begin"))
+rc = snap(SO, "run-o1", 3, "remote")
+chk(rc == 0 and field("run-o1-remote", "verdict") == "pass" and field("run-o1-remote", "url") == PERM and serves(PERM, O1),
+    "no promote: remote deploys, deploy prints the address provision printed, which answers HEAD; seed and probes pass",
+    cat("run-o1-remote.json"))
+rc = snap(SO, "run-o1", 3, "cutover")
+deps_ = deployments_of(O1)
+chk(rc == 0 and field("run-o1-cutover", "remote") == PERM and not promotes_of("solo") and len(deps_) == 1,
+    "no promote: the cutover runs no command; the attempt's address answers HEAD and passes the probes",
+    (cat("run-o1-cutover.json", "run-o1-cutover.err"), promotes_of("solo"), deps_))
+rc = snap(SO, "run-o1", 3, "cutover")
+chk(rc == 0 and field("run-o1-cutover", "remote") == PERM and deployments_of(O1) == deps_ and not promotes_of("solo"),
+    "no promote: a cutover run again deploys nothing and promotes nothing", (cat("run-o1-cutover.json"), deployments_of(O1)))
+BO = base_of(SO)
+rc = snap(SO, "run-o1", 3, "evidence", "--base", BO, "--product", "1", "--sprint", "2")
+ev_ = jload(f"{W}/run-o1-evidence.json") if rc == 0 else {}
+chk(rc == 0 and ev_.get("remote") == {"url": PERM, "deployment": PERM, "revision": O1} and ev_.get("deploy") is True,
+    "no promote: the evidence records the one address as the environment's and the deployment's", ev_)
+if h("opub", SO, "run-o1", ".shared/scripts/snapshot-publish.ts", evidence=read(f"{W}/run-o1-evidence.json").rstrip("\n")):
+    r_ = next(x for x in jload(FSTATE)["repos"] if x["path"] == "acme/solo")
+    body_ = next((c_["body"] for c_ in next(i for i in r_["issues"] if i["number"] == 2).get("comments", [])
+                  if c_["body"].startswith("<!-- bdd:snapshot -->")), "")
+    chk(f"The test environment: {PERM}, answering `{O1}`." in body_ and "(deployment" not in body_,
+        "no promote: the snapshot comment names the one address, no deployment beside it", body_)
+else:
+    fail(f"publish solo: {cat('opub.err')}")
+chk(ok_(snap(SO, "run-o1", 3, "recheck", "--base", BO)) and field("run-o1-recheck", "remote") == PERM,
+    "no promote: recheck passes while the address answers HEAD", cat("run-o1-recheck.json"))
+# A rehearsal of another tree deploys to the one address: before the merge it no longer answers HEAD.
+write(f"{SO}/public/extra.html", "<p>fake-framework-marker</p><p>untracked</p>\n")
+rc, doc = solo_rehearse("other")
+os.remove(f"{SO}/public/extra.html")
+chk(rc == 0 and doc.get("verdict") == "pass" and serves(PERM, doc.get("candidate", "")) and not promotes_of("solo"),
+    "no promote: a rehearsal deploys the candidate to the one address, with no promote", doc)
+rc = snap(SO, "run-o1", 3, "recheck", "--base", BO)
+chk(rc == 1 and "the address answers 200" in cat("run-o1-recheck.json") and f"not {O1[:12]}" in cat("run-o1-recheck.json")
+    and "permanent" not in cat("run-o1-recheck.json"),
+    "no promote: an address that stops answering HEAD before the merge fails recheck", cat("run-o1-recheck.json"))
+snap(SO, "run-o1", 3, "release")
+# Replaced between remote and the cutover: the cutover fails and ends the attempt; a resume deploys again.
+sprint("solo", 4, 5, "sprint-2", "run-o2")
+branch(SO, "sprint-2")
+write(f"{SO}/public/index.html", "<p>fake-framework-marker</p><p>seeded {{seeded}}</p><p>solo 2</p>\n")
+frozen_record(SO)
+commit(SO, "solo sprint 2")
+O2 = head(SO)
+for step in ("reserve", "provision", "begin", "remote"):
+    bare(snap(SO, "run-o2", 5, step))
+write(f"{SO}/public/extra.html", "<p>fake-framework-marker</p><p>untracked</p>\n")
+solo_rehearse("between")
+os.remove(f"{SO}/public/extra.html")
+rc = snap(SO, "run-o2", 5, "cutover")
+chk(rc == 1 and f"not {O2[:12]}" in cat("run-o2-cutover.json") and "Resume the run to deploy again" in cat("run-o2-cutover.json"),
+    "no promote: a cutover whose address answers another commit fails, saying a resume deploys again",
+    cat("run-o2-cutover.json", "run-o2-cutover.err"))
+bare(snap(SO, "run-o2", 5, "reserve"))
+chk(ok_(snap(SO, "run-o2", 5, "begin")) and field("run-o2-begin", "attempt") == "2" and field("run-o2-begin", "resumed") == "False",
+    "no promote: resumed after that cutover, attempt 2 opens", cat("run-o2-begin.json"))
+chk(ok_(snap(SO, "run-o2", 5, "remote")) and ok_(snap(SO, "run-o2", 5, "cutover")) and serves(PERM, O2)
+    and len(deployments_of(O2)) == 2 and not promotes_of("solo"),
+    "no promote: attempt 2 deploys again and its cutover passes", (cat("run-o2-cutover.json"), deployments_of(O2)))
+snap(SO, "run-o2", 5, "release")
+# Rehearsals: a foundation's runs no promote; a deploy that prints another address; the limits.
+rc, doc = solo_rehearse("found", mode="foundation")
+chk(rc == 0 and doc.get("verdict") == "pass" and not promotes_of("solo"),
+    "no promote: a foundation's rehearsal provisions, deploys and checks, and runs no promote", doc)
+write(f"{SO}/ops/deploy/deploy.sh", deploy_script("deploy"))  # prints a deployment's own address
+rc, doc = solo_rehearse("apart")
+chk(rc == 1 and doc.get("verdict") == "repair" and doc.get("class") == "script"
+    and f"not the address provision printed ({PERM})" in doc.get("reason", ""),
+    "no promote: a deploy that prints an address other than provision's is class script", doc)
+git("-C", SO, "checkout", "-q", "--", "ops/deploy/deploy.sh")
+APPY = read(f"{SO}/docs/architecture/app.yaml")
+write(f"{SO}/docs/architecture/app.yaml", APPY + "  timeouts: {deploy: 2}\n")
+fault(SO, {"deploy": {"sleeps": 5}})
+rc, doc = solo_rehearse("limit")
+chk(rc == 1 and doc.get("verdict") == "repair" and doc.get("class") == "script" and "ran past its 2 s and was stopped" in doc.get("reason", ""),
+    "deploy.timeouts: a declared limit shorter than the command's sleep stops it", doc)
+write(f"{SO}/docs/architecture/app.yaml", APPY + "  timeouts: {deploy: 9}\n")
+rc, doc = solo_rehearse("ceiling")
+chk(rc == 1 and doc.get("verdict") == "repair" and "deploy.timeouts: deploy must be seconds, 1 to 8" in doc.get("reason", ""),
+    "deploy.timeouts: a limit above the pack's ceiling is refused", doc)
+git("-C", SO, "checkout", "-q", "--", "docs/architecture/app.yaml")
+os.remove(f"{SO}/fault.json")
 
 O = f"{FAKE_ROOT}/tool"
 os.makedirs(f"{O}/ops/deploy")

@@ -5,39 +5,46 @@ reads the checkout's HEAD itself and records what it did in the product's state 
 it answers, so a crash and a resume find it there: nothing is deployed twice, and the attempts'
 budget is kept.
 
-The product deploys itself: the pack runs its `deploy.provision`, `deploy.deploy` and
-`deploy.promote` (product.py, each in a clean copy of the commit) and checks what they did.
+The product deploys itself: the pack runs its `deploy.provision`, `deploy.deploy` and, when it has
+one, `deploy.promote` (product.py, each in a clean copy of the commit) and checks what they did.
+With `promote` the environment has a permanent address apart from each deployment's; without it,
+one address, the one `provision` prints, which each `deploy` replaces and must print again.
 
   snapshot.py reserve   --repo R --pr N          the product's reservation for this run (held to merge)
-  snapshot.py provision --repo R --pr N          the product's `provision` at HEAD; the permanent
-                                                 address it printed recorded in the state
+  snapshot.py provision --repo R --pr N          the product's `provision` at HEAD; the environment's
+                                                 address it printed (the permanent one, with
+                                                 `promote`) recorded in the state
   snapshot.py begin     --repo R --pr N          debit an attempt (at most settings deploy.attempts):
                                                  an attempt still open at this head (a crash, an
                                                  outage) or already passed is continued, not debited
                                                  again; after a failed one a resume opens the next
-  snapshot.py remote    --repo R --pr N          the product's `deploy` of HEAD (the permanent address
-                                                 left where it pointed), its revision, its seed, its
-                                                 content (deploy.probes): verdict pass or stop (the
-                                                 delivery's last round rehearsed these files: no
-                                                 failure here goes back to a writer)
+  snapshot.py remote    --repo R --pr N          the product's `deploy` of HEAD (with `promote`: the
+                                                 permanent address left where it pointed; without:
+                                                 the address `provision` printed), its revision, its
+                                                 seed, its content (deploy.probes): verdict pass or
+                                                 stop (the delivery's last round rehearsed these
+                                                 files: no failure here goes back to a writer)
   snapshot.py cutover   --repo R --pr N          the product's `promote` of the passed deployment; the
-                                                 permanent address read until it answers HEAD; probes
+                                                 permanent address read until it answers HEAD; probes.
+                                                 Without `promote`: no command; the attempt's own
+                                                 address answers HEAD and passes the probes
   snapshot.py evidence  --repo R --pr N --base B --product P --sprint S
                                                  the record the merge requires
   snapshot.py summary   --repo R --pr N          how the snapshot of this run ended; on a failure its
                                                  reservation released
   snapshot.py recheck   --repo R --pr N --base B (the merge) evidence for exactly HEAD and B, and the
-                                                 permanent address answers HEAD
+                                                 recorded address answers HEAD
   snapshot.py shown     --repo R --pr N          (the merge) the evidence recorded, or null
   snapshot.py release   --repo R --pr N          (the merge) the reservation released
   snapshot.py rehearse  --repo R --pr N [--mode foundation|all] [--unsealed '<JSON list>']
                                                  (a delivery round's validation, author_check.py) the
                                                  working tree as a candidate commit: `provision`,
                                                  `deploy`, the permanent address left where it
-                                                 pointed, revision, seed, probes; in a foundation
-                                                 also `promote`, then the permanent address answers
-                                                 the candidate and passes the probes. A failure's
-                                                 reason up to 12000 characters
+                                                 pointed (with `promote`), revision, seed, probes;
+                                                 in a foundation that has `promote` also `promote`,
+                                                 then the permanent address answers the candidate
+                                                 and passes the probes. A failure's reason up to
+                                                 12000 characters
 
 The run is $WORKFLOW_ID. One JSON document on stdout; exit 0 when the step did its part, 1 when it
 failed (its reason recorded in the state), 2 when refused.
@@ -150,18 +157,25 @@ def _deploy_of(doc):
     return d
 
 
+def _promotes(deploy):
+    """Whether the environment has a permanent address apart from each deployment's (`promote`)."""
+    return isinstance(deploy, dict) and "promote" in deploy
+
+
 def _permanent(repo):
-    """The permanent address `provision` last printed, as the state records it."""
+    """The environment's address `provision` last printed (the permanent one, with `promote`), as the
+    state records it."""
     d = state.product_dir(repo)
     with state.locked(repo):
         url = (state.load(d).get("address") or {}).get("url")
     if not url:
-        raise product.Failed("script", "no permanent address is recorded: provision has not run for this product")
+        raise product.Failed("script", "no address of the test environment is recorded: provision has not run for "
+                                       "this product")
     return url
 
 
 def _provision(repo, tree, deploy):
-    """The product's `provision` in `tree`; the permanent address it printed, recorded."""
+    """The product's `provision` in `tree`; the environment's address it printed, recorded."""
     d = state.product_dir(repo)
     extra = {"BDD_SEED_KEY": product.seed_key(d, create=True)} if deploy.get("seed") else {}
     url, _ = product.command("provision", tree, repo, deploy, extra)
@@ -179,7 +193,7 @@ def _deployed(repo, key, sha, tree, deploy, path):
     with state.locked(repo):
         rec = (state.load(d).get("deployments") or {}).get(key)
     # A recorded address is reused only while it has the declared form: the seed key goes to it.
-    if (rec and rec.get("sha") == sha and appform.address_taken(rec.get("url"), deploy.get("address"))
+    if (rec and rec.get("sha") == sha and appform.address_taken(rec.get("url"), deploy.get("address"), command="deploy")
             and product.answers(rec["url"], path) == sha):
         return rec["url"]
     url, _ = product.command("deploy", tree, repo, deploy, {"BDD_REVISION": sha})
@@ -191,20 +205,29 @@ def _deployed(repo, key, sha, tree, deploy, path):
 
 
 def _remote_checks(repo, sha, key, tree, doc):
-    """deploy (the permanent address left where it pointed), revision, seed, content: the
-    deployment's address and what the seed loaded, or product.Failed."""
+    """deploy (with `promote`: the permanent address left where it pointed; without: the address
+    `provision` printed), revision, seed, content: the deployment's address and what the seed
+    loaded, or product.Failed."""
     deploy = _deploy_of(doc)
     path = doc["app"]["revision"]
     permanent = _permanent(repo)
-    # What the permanent address served before the deploy is recorded first; after it, any other
-    # answer, or none, is the address moved.
-    before = product.answers(permanent, path)
-    url = _deployed(repo, key, sha, tree, deploy, path)
-    after = product.answers(permanent, path)
-    if after != before:
-        raise product.Failed("script", f"deploy.deploy moved the permanent address {permanent}: it answered "
-                                       f"{before or 'nothing'} before the deploy and {after or 'nothing'} after; deploy "
-                                       "must leave it where it points (promote moves it)", command="deploy", url=url)
+    if _promotes(deploy):
+        # What the permanent address served before the deploy is recorded first; after it, any
+        # other answer, or none, is the address moved.
+        before = product.answers(permanent, path)
+        url = _deployed(repo, key, sha, tree, deploy, path)
+        after = product.answers(permanent, path)
+        if after != before:
+            raise product.Failed("script", f"deploy.deploy moved the permanent address {permanent}: it answered "
+                                           f"{before or 'nothing'} before the deploy and {after or 'nothing'} after; "
+                                           "deploy must leave it where it points (promote moves it)", command="deploy",
+                                 url=url)
+    else:
+        url = _deployed(repo, key, sha, tree, deploy, path)
+        if not product.same(url, permanent):
+            raise product.Failed("script", f"deploy.deploy printed {url}, not the address provision printed ({permanent}): "
+                                           "without `promote` the environment has one address, and deploy prints it",
+                                 command="deploy", url=url)
     product.revision(url, sha, path)
     loaded = None
     if deploy.get("seed"):
@@ -391,6 +414,8 @@ def cutover(repo, pr):
         doc = app_doc()
         deploy = _deploy_of(doc)
         path = doc["app"]["revision"]
+        if not _promotes(deploy):
+            return _one_address(repo, pr, a, h, deploy, path)
         permanent = _permanent(repo)
         # Where the address points is read first: a cutover run again (a resume after a late
         # address) finds it already moved and makes no second switch (stage 3b, run 221de7a7).
@@ -421,6 +446,35 @@ def cutover(repo, pr):
         state.save(d, st)
     update_attempt(repo, pr, a["n"], cutover=True)
     return {"ok": True, "remote": permanent}
+
+
+def _one_address(repo, pr, a, h, deploy, path):
+    """The cutover of an environment with one address (no `promote`): nothing runs; the attempt's
+    own address answers HEAD and passes the probes, and is recorded as the evidence's. Run again,
+    it reads the same address again and deploys nothing. When it fails (something replaced the
+    deployment since `remote`), the attempt ends: a resume deploys again as the next attempt."""
+    d = state.product_dir(repo)
+    url = a["url"]
+    status, body = projects.get(url + path, timeout=int(SETTINGS.get("http_seconds", 60)))
+    why = None if status == 200 and body.strip() == h else \
+        f"the address {url} answers {status} {body.strip()[:60]!r}, not {h[:12]}"
+    if why is None:
+        for p in deploy.get("probes") or []:
+            why = projects.probe_problem(url, p)
+            if why:
+                why = f"the address {url} serves {h[:12]} but fails its probe: {why}"
+                break
+    if why:
+        reason = redacted(repo, why + ("\nResume the run to deploy again." if a["n"] < MAX else ""))
+        update_attempt(repo, pr, a["n"], status="stop", cls="revision" if status != 200 or body.strip() != h else "probe",
+                       reason=reason)
+        raise Stop(reason)
+    with state.locked(repo):
+        st = state.load(d)
+        st["remote"] = {"url": url, "deployment": url, "sha": h, "at": state.now(), "run": run_id(), "pr": int(pr)}
+        state.save(d, st)
+    update_attempt(repo, pr, a["n"], cutover=True)
+    return {"ok": True, "remote": url}
 
 
 def evidence(repo, pr, base, product_n, sprint):
@@ -481,7 +535,7 @@ def summary(repo, pr):
 
 
 def shown(repo, pr):
-    """The evidence recorded for the pull request (what the permanent address was cut over to), or null."""
+    """The evidence recorded for the pull request (what the test environment's address serves), or null."""
     d = state.product_dir(repo)
     with state.locked(repo):
         st = state.load(d)
@@ -489,8 +543,8 @@ def shown(repo, pr):
 
 
 def recheck(repo, pr, base):
-    """For the merge: the evidence is for exactly HEAD and `base`, and the permanent address answers
-    HEAD now."""
+    """For the merge: the evidence is for exactly HEAD and `base`, and the address it records (the
+    permanent one, with `promote`) answers HEAD now."""
     h = head()
     d = state.product_dir(repo)
     with state.locked(repo):
@@ -506,7 +560,8 @@ def recheck(repo, pr, base):
     doc = app_doc()
     status, body = projects.get(ev["remote"]["url"] + doc["app"]["revision"], timeout=30)
     if status != 200 or body.strip() != h:
-        return 1, {"ok": False, "reason": redacted(repo, f"the permanent address answers {status} {body.strip()[:60]!r}, "
+        where = "the permanent address" if _promotes(doc.get("deploy")) else "the address"
+        return 1, {"ok": False, "reason": redacted(repo, f"{where} answers {status} {body.strip()[:60]!r}, "
                                                           f"not {h[:12]}")}
     return 0, {"ok": True, "deploy": True, "remote": ev["remote"]["url"]}
 
@@ -514,8 +569,9 @@ def recheck(repo, pr, base):
 def rehearse(repo, pr, mode="all", unsealed=()):
     """The working tree (tracked and untracked, not ignored files) as a commit object of its own,
     never moving HEAD or the index; in a copy of it, the product's `provision` and `deploy`, the
-    permanent address left where it pointed, revision, seed, content; in a foundation (`mode`
-    foundation) also `promote`, then the permanent address answers the candidate and passes the
+    permanent address left where it pointed (with `promote`; without, `deploy` prints the address
+    `provision` printed), revision, seed, content; in a foundation (`mode` foundation) that has
+    `promote` also `promote`, then the permanent address answers the candidate and passes the
     probes. Same tree, same candidate: deployed once. A failure of a sealed `provision` or
     `promote` (a feature sprint's, none of its files in `unsealed`, the order's unsealed paths) is
     a stop: no writer of this sprint may change it. The product's deploy lock is held throughout."""
@@ -543,7 +599,7 @@ def rehearse(repo, pr, mode="all", unsealed=()):
                 deploy = _deploy_of(doc)
                 _provision(repo, tree, deploy)
                 url, loaded = _remote_checks(repo, cand, f"rehearsal:{int(pr)}:{cand}", tree, doc)
-                if mode == "foundation":
+                if mode == "foundation" and _promotes(deploy):
                     permanent = _permanent(repo)
                     _promoted(repo, tree, deploy, url, cand, doc["app"]["revision"], permanent)
                     for p in deploy.get("probes") or []:

@@ -232,6 +232,12 @@ if (r.rc == 0 and "ok   form: app.yaml version 2, complete" in r.out and "needs 
     ok("a foundation whose db is named in no probe's needs passes the form and the launch check")
 else:
     fail(f"noneeds: exit {r.rc}, left {left()}, records {records()}: {r.out}")
+# rc.24 S4: a command's own limit (app.timeouts), under the pack's ceiling: a build that takes
+# longer than its declared limit is stopped there, and nothing is left.
+d = mk("slowbuild")
+write(f"{d}/docs/architecture/app.yaml", APP.replace("app:\n", "app:\n  timeouts: {build: 2}\n", 1))
+write(f"{d}/ops/build.sh", f"#!/usr/bin/env bash\nsleep 6\n{COMPOSE_CMD} build\n")
+expect_fail("a build past its declared limit (app.timeouts)", "A: build", "did not end within 2 s")
 d = mk("othercompose")
 shutil.copyfile(f"{d}/compose.yaml", f"{d}/other.yaml")
 write(f"{d}/ops/start.sh", '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f other.yaml -f "$BDD_COMPOSE_OVERRIDE" up -d\n')
@@ -538,10 +544,23 @@ cases = [(t("http://127.0.0.1:8081", None, loopback_http=True), True), (t("http:
          (t("https://example.test", {"scheme": "https", "host": ".example.test"}), False),
          (t("https://a.example.test.evil", {"scheme": "https", "host": ".example.test"}), False),
          (t("https://a.example.test x", {"scheme": "https", "host": ".example.test"}), False)]
-print("ALL-OK" if all(a == b for a, b in cases) else [i for i, (a, b) in enumerate(cases) if a != b])
+# rc.24 S4: the hosts as a list, or the permanent address's and the deployments' apart (by command).
+L = {"scheme": "https", "host": ["shop.example.org", ".example.app"]}
+A = {"scheme": "https", "permanent": "shop.example.org", "deployments": [".example.app"]}
+cases += [(t("https://shop.example.org", L), True), (t("https://d1.example.app", L), True), (t("https://other.example.org", L), False),
+          (t("https://shop.example.org", A, command="provision"), True), (t("https://shop.example.org", A, command="promote"), True),
+          (t("https://d1.example.app", A, command="deploy"), True), (t("https://shop.example.org", A, command="deploy"), False),
+          (t("https://d1.example.app", A, command="provision"), False), (t("https://d1.example.app", A), True),
+          (t("https://shop.example.org", A), True), (t("https://other.example.org", A), False),
+          (t("http://shop.example.org", A, command="provision"), False)]
+f = appform.address_form
+forms = [f(A, command="deploy") == "`deploy.address` (deploy.deploy's: `deployments`): https://*.example.app, no credential, query or fragment",
+         f(L) == "`deploy.address`: https://shop.example.org or https://*.example.app, no credential, query or fragment"]
+print("ALL-OK" if all(a == b for a, b in cases) and all(forms) else [i for i, (a, b) in enumerate(cases) if a != b] + [forms])
 ''', merge=True)
 ok("appform.address_taken: loopback http only without a declaration and only for launch remote; IPv6 without brackets; "
-   "a suffix") if r.out.strip() == "ALL-OK" else fail(f"address_taken: {r.out}")
+   "a suffix; a list of hosts; the permanent address's and the deployments' hosts apart, by command") \
+    if r.out.strip() == "ALL-OK" else fail(f"address_taken: {r.out}")
 
 # 18. validate.sh foundation, end to end: the architecture commit, then the implementation (with
 #     the placeholder page and tests/ whole: a stand-in runner with its one test, which names no

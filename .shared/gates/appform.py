@@ -8,19 +8,28 @@ words. `complete` (launch.py form, for a foundation) also requires everything th
 runs: services with a Compose file and the web service, build, start, stop, reset, dirty,
 fingerprint, ready, revision and at least one probe.
 
-The deploy target, when there is one, is the product's own: three commands (`provision`,
-`deploy`, `promote`, each a script in the repository), the names of the credential's variables
-(none when it needs none), the scheme and the host every address the commands print must have
+The deploy target, when there is one, is the product's own: the commands (`provision` and
+`deploy`, and `promote` when the environment has a permanent address apart from each
+deployment's; each a script in the repository), the names of the credential's variables (none
+when it needs none), the scheme and the host every address the commands print must have
 (`address`: required in a foundation's form; absent, in a product sealed before rc.24, it reads as
-rc.23 did), and what the pack checks (`seed`, `probes`, `files`). The deploy block of rc.19 and
-before (`provider`, `project`, `resources`, `secret_names`, `build`) is not read any more.
+rc.23 did), and what the pack checks (`seed`, `probes`, `files`, which may be empty). The deploy
+block of rc.19 and before (`provider`, `project`, `resources`, `secret_names`, `build`) is not
+read any more.
 
-An address is checked against the declaration by `urlsplit`'s `scheme` and `hostname`, which are
-lower-cased (an IPv6 host without its brackets), against the declared scheme and host
-lower-cased; never by the printed text. A declared host with a leading dot is a suffix.
+`deploy.address` is {scheme, host}, `host` one host or a list of them; or, with `promote`,
+{scheme, permanent, deployments}: the hosts of the permanent address (`provision`, `promote`) and
+of each deployment's (`deploy`) apart, each one host or a list. An address is checked against the
+declaration by `urlsplit`'s `scheme` and `hostname`, which are lower-cased (an IPv6 host without
+its brackets), against the declared scheme and host lower-cased; never by the printed text. A
+declared host with a leading dot is a suffix.
+
+`app.timeouts` and `deploy.timeouts` give a command its own limit in seconds ({<command>:
+<seconds>}), at most the pack's ceiling (settings.yaml `launch`, `deploy`), which is used when
+none is given (`limit`).
 
 As a module: version, problems_v2, paths_v2, deploy_files, deploy_scripts, path_problem,
-address_problem, address_taken, address_form.
+address_problem, address_taken, address_form, ceiling, limit.
 """
 import ipaddress
 import os
@@ -34,9 +43,10 @@ import run  # noqa: E402
 
 APP_YAML = "docs/architecture/app.yaml"
 COMMANDS = ("build", "start", "stop", "reset", "dirty", "fingerprint")
-APP_KEYS = {"cwd", "compose", "services", "web", "ready", "revision", "probes", "helpers", *COMMANDS}
+APP_KEYS = {"cwd", "compose", "services", "web", "ready", "revision", "probes", "helpers", "timeouts", *COMMANDS}
 DEPLOY_COMMANDS = ("provision", "deploy", "promote")
-DEPLOY_KEYS = {"credentials", "address", *DEPLOY_COMMANDS, "seed", "probes", "files"}
+DEPLOY_REQUIRED = ("provision", "deploy")  # `promote` only when there is a permanent address apart
+DEPLOY_KEYS = {"credentials", "address", *DEPLOY_COMMANDS, "seed", "probes", "files", "timeouts"}
 OLD_DEPLOY_KEYS = {"provider", "project", "resources", "secret_names", "build"}
 # Names the runner or the gates set themselves: never a credential's (run.py's placeholders
 # $PORT and $NAME, and what the lifecycle commands are given beside them).
@@ -48,7 +58,52 @@ _SECRET_NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")
 _HOST = re.compile(r"^\.?[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$")
 SCHEMES = ("http", "https")
 LOOPBACK = ("127.0.0.1", "localhost")  # rc.23's `launch.py remote` took plain http on these
-ADDRESS_FORM = "deploy.address must be {scheme: http|https, host: <a host, or a suffix that starts with a dot>}"
+ADDRESS_FORM = ("deploy.address must be {scheme: http|https, host: <a host, or a suffix that starts with a dot, "
+                "or a list of them>}, or, with `promote`, {scheme: http|https, permanent: <the permanent address's "
+                "host or hosts>, deployments: <each deployment's host or hosts>}")
+# Which hosts of an address declared apart a command's address must have.
+APART = {"provision": "permanent", "promote": "permanent", "deploy": "deployments"}
+_SETTINGS = {}
+
+
+def _settings():
+    if not _SETTINGS:
+        import yaml
+        _SETTINGS.update(yaml.safe_load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "settings.yaml"))) or {})
+    return _SETTINGS
+
+
+def ceiling(block, key):
+    """The pack's limit in seconds for a command (`block` app or deploy): settings.yaml's."""
+    s = _settings()
+    if block == "deploy":
+        return int((s.get("deploy") or {}).get(f"{key}_seconds", 600))
+    launch = s.get("launch") or {}
+    return int(launch.get("build_seconds", 1800)) if key == "build" else int(launch.get("command_seconds", 600))
+
+
+def limit(entry, key, top):
+    """The limit a command runs under: its own (`entry`'s `timeouts`, app.yaml's app or deploy
+    block) when it is seconds from 1 to `top`, the pack's ceiling; `top` otherwise."""
+    t = entry.get("timeouts") if isinstance(entry, dict) else None
+    t = t.get(key) if isinstance(t, dict) else None
+    return t if isinstance(t, int) and not isinstance(t, bool) and 1 <= t <= top else top
+
+
+def _timeouts_problems(block, entry, keys, out):
+    if "timeouts" not in entry:
+        return
+    t = entry["timeouts"]
+    if not isinstance(t, dict) or not t:
+        out.append(f"{block}.timeouts must be {{<command>: <seconds>}}: a command's own limit, at most the pack's")
+        return
+    for key, v in t.items():
+        if key not in keys:
+            out.append(f"{block}.timeouts names {key}, which is none of its commands ({', '.join(keys)})")
+            continue
+        top = ceiling(block, key)
+        if not (isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= top):
+            out.append(f"{block}.timeouts: {key} must be seconds, 1 to {top}")
 
 
 def version(doc):
@@ -108,33 +163,57 @@ def _probe(p, i, where, services, problems, needs_ok):
                     problems.append(f"{where}.probes[{i}].needs names {x}, which is not in app.services")
 
 
+def _host_ok(h):
+    if not isinstance(h, str):
+        return False
+    if ":" in h:
+        try:
+            ipaddress.IPv6Address(h.strip("[]"))
+        except ValueError:
+            return False
+        return True
+    return bool(_HOST.match(h))
+
+
+def _hosts_ok(v):
+    """One host, or a list of at least one."""
+    return _host_ok(v) or (isinstance(v, list) and bool(v) and all(_host_ok(h) for h in v))
+
+
 def address_problem(a):
     """Why a `deploy.address` is not {scheme: http|https, host: <a host, or a suffix that starts
-    with a dot>}, or None."""
-    if (not isinstance(a, dict) or set(a) != {"scheme", "host"} or not isinstance(a.get("scheme"), str)
-            or a["scheme"].lower() not in SCHEMES or not isinstance(a.get("host"), str)):
+    with a dot, or a list of them>} or {scheme, permanent: <hosts>, deployments: <hosts>}, or
+    None."""
+    if not isinstance(a, dict) or not isinstance(a.get("scheme"), str) or a["scheme"].lower() not in SCHEMES:
         return ADDRESS_FORM
-    if ":" in a["host"]:
-        try:
-            ipaddress.IPv6Address(a["host"].strip("[]"))
-        except ValueError:
-            return ADDRESS_FORM
-    elif not _HOST.match(a["host"]):
-        return ADDRESS_FORM
-    return None
+    if set(a) == {"scheme", "host"}:
+        return None if _hosts_ok(a["host"]) else ADDRESS_FORM
+    if set(a) == {"scheme", "permanent", "deployments"}:
+        return None if _hosts_ok(a["permanent"]) and _hosts_ok(a["deployments"]) else ADDRESS_FORM
+    return ADDRESS_FORM
 
 
-def _declared(a):
-    """(scheme, host) of a declaration that has its form, lower-cased, an IPv6 host without brackets."""
-    return a["scheme"].lower(), a["host"].lower().strip("[]")
+def _declared(a, command=None):
+    """(scheme, [hosts]) of a declaration that has its form, lower-cased, an IPv6 host without
+    brackets: the hosts `command`'s address may have (every declared host when it is None)."""
+    if "host" in a:
+        hosts = a["host"]
+    elif command in APART:
+        hosts = a[APART[command]]
+    else:
+        hosts = [*(a["permanent"] if isinstance(a["permanent"], list) else [a["permanent"]]),
+                 *(a["deployments"] if isinstance(a["deployments"], list) else [a["deployments"]])]
+    hosts = hosts if isinstance(hosts, list) else [hosts]
+    return a["scheme"].lower(), list(dict.fromkeys(h.lower().strip("[]") for h in hosts))
 
 
-def address_taken(url, declared, loopback_http=False):
+def address_taken(url, declared, loopback_http=False, command=None):
     """Whether `url` is an address the product declares: a URL with no credential, query, fragment
     or space, with a port that is a number when there is one, whose scheme and host are the
-    declared ones (`declared`: deploy.address). With no declaration (a product sealed before
-    rc.24): https, any host, as rc.23 read it; with `loopback_http` (`launch.py remote`) also http
-    on 127.0.0.1 or localhost. A declaration without its form takes nothing."""
+    declared ones (`declared`: deploy.address; declared apart, the hosts of `command`'s address,
+    or any declared host when it is None). With no declaration (a product sealed before rc.24):
+    https, any host, as rc.23 read it; with `loopback_http` (`launch.py remote`) also http on
+    127.0.0.1 or localhost. A declaration without its form takes nothing."""
     if not isinstance(url, str) or not url or any(c.isspace() for c in url):
         return False
     try:
@@ -149,25 +228,25 @@ def address_taken(url, declared, loopback_http=False):
         return scheme == "https" or (loopback_http and scheme == "http" and host in LOOPBACK)
     if address_problem(declared):
         return False
-    want_scheme, want_host = _declared(declared)
+    want_scheme, want_hosts = _declared(declared, command)
     if scheme != want_scheme:
         return False
-    if want_host.startswith("."):
-        return host.endswith(want_host) and len(host) > len(want_host)
-    return host == want_host
+    return any(host.endswith(w) and len(host) > len(w) if w.startswith(".") else host == w for w in want_hosts)
 
 
-def address_form(declared, loopback_http=False):
-    """What an address must look like, for a failing line."""
+def address_form(declared, loopback_http=False, command=None):
+    """What an address (of `command`, when the hosts are declared apart) must look like, for a
+    failing line."""
     if declared is None:
         return ("app.yaml declares no `deploy.address`, so an address is https://<any host>"
                 + (", or http on 127.0.0.1 or localhost" if loopback_http else "")
                 + ", with no credential, query or fragment")
     if address_problem(declared):
         return f"`deploy.address` without its form; {ADDRESS_FORM}"
-    scheme, host = _declared(declared)
-    host = f"*{host}" if host.startswith(".") else f"[{host}]" if ":" in host else host
-    return f"`deploy.address`: {scheme}://{host}, no credential, query or fragment"
+    scheme, hosts = _declared(declared, command)
+    shown = " or ".join(f"{scheme}://" + (f"*{h}" if h.startswith(".") else f"[{h}]" if ":" in h else h) for h in hosts)
+    which = f" (deploy.{command}'s: `{APART[command]}`)" if command in APART and "host" not in declared else ""
+    return f"`deploy.address`{which}: {shown}, no credential, query or fragment"
 
 
 def problems_v2(doc, root=".", complete=False, foundation=False):
@@ -284,6 +363,7 @@ def problems_v2(doc, root=".", complete=False, foundation=False):
                 f"app.helpers entry {h!r} must be a path"
             if why:
                 out.append(why)
+    _timeouts_problems("app", app, COMMANDS, out)
     if complete:
         need = [k for k in ("services", "compose", "web", "build", "start", "stop", "reset", "dirty",
                             "fingerprint", "ready", "revision") if k not in app]
@@ -305,24 +385,31 @@ def deploy_problems(d, out, root=".", foundation=False):
         return
     if set(d) & OLD_DEPLOY_KEYS:
         out.append("the deploy block of rc.19 and before is not read any more: the architecture names `provision`, "
-                   "`deploy` and `promote` (architecture-format.md, `deploy`)")
+                   "`deploy` and, when it has one, `promote` (architecture-format.md, `deploy`)")
         return
     extra = set(d) - DEPLOY_KEYS
     if extra:
         out.append(f"deploy has unknown keys: {', '.join(sorted(extra))} (it holds the commands, `address`, `credentials`, "
-                   "`seed`, `files` and `probes`; where it is deployed and what it needs there are decisions; ids and "
+                   "`seed`, `files`, `probes` and `timeouts`; where it is deployed and what it needs there are decisions; ids and "
                    "each deployment's address are the scripts' own record)")
     if "address" in d:
         why = address_problem(d["address"])
         if why:
             out.append(why)
+        elif "host" not in d["address"] and "promote" not in d:
+            out.append("deploy.address names `permanent` and `deployments` apart, but there is no `promote`: without it "
+                       "the environment has one address, which `provision` and `deploy` both print; give `host`")
     elif foundation:
         out.append("a foundation's deploy block gives `address`")
     for key in DEPLOY_COMMANDS:
+        if key not in DEPLOY_REQUIRED and key not in d:
+            continue
         cmd = d.get(key)
         if not isinstance(cmd, list):
             out.append(f"deploy.{key} is required: a list of words running a script in the repository, "
-                       f"e.g. [bash, ops/deploy/{key}.sh]")
+                       f"e.g. [bash, ops/deploy/{key}.sh]" if key in DEPLOY_REQUIRED else
+                       f"deploy.{key} must be a list of words running a script in the repository, "
+                       f"e.g. [bash, ops/deploy/{key}.sh] (or absent: the environment has one address)")
             continue
         try:
             argvs = run.as_argvs(cmd)
@@ -351,9 +438,8 @@ def deploy_problems(d, out, root=".", foundation=False):
         if not isinstance(s, dict) or set(s) != {"endpoint"} or not (isinstance(s.get("endpoint"), str) and s["endpoint"].startswith("/")):
             out.append("deploy.seed must be {endpoint: /<path the deployment loads its test content at>}")
     files = d.get("files")
-    if not isinstance(files, list) or not files:
-        out.append("deploy.files must list the files the deployment needs beyond the app (the provider's "
-                   "configuration, the seed endpoint's code and content)")
+    if not isinstance(files, list):
+        out.append("deploy.files must be a list of the files the deployment needs beyond the app (it may be empty)")
     else:
         for f in files:
             why = path_problem(f, root, "deploy.files entry") if isinstance(f, str) else f"deploy.files entry {f!r} must be a path"
@@ -370,6 +456,7 @@ def deploy_problems(d, out, root=".", foundation=False):
     else:
         for i, p in enumerate(probes):
             _probe(p, i, "deploy", [], out, needs_ok=False)
+    _timeouts_problems("deploy", d, tuple(k for k in DEPLOY_COMMANDS if k in DEPLOY_REQUIRED or k in d), out)
 
 
 def _script(argv):

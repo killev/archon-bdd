@@ -1,7 +1,7 @@
 /**
  * How the snapshot ended (bdd-snapshot's last node, run however the nodes before it ended): the
- * evidence at HEAD, or the reason it stopped, on the sprint issue, with what the permanent address
- * still serves, and the run fails: no merge.
+ * evidence at HEAD, or the reason it stopped, on the sprint issue, with what the test environment's
+ * address still serves, and the run fails: no merge.
  */
 
 import { spawnSync } from 'node:child_process';

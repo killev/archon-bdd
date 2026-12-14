@@ -137,6 +137,7 @@ app:
   ready: { path: /__bdd/ready, timeout_seconds: 180 }   # answers 2xx once everything is up
   revision: /__bdd/revision      # answers the 40-character commit the app was built from
   helpers: [ops/lib.py, web/Dockerfile]   # optional: other files the commands rely on (frozen with them)
+  timeouts: { build: 900 }       # optional
   probes:                        # what the launch check asks; each answer must hold `contains`
     - { path: /, status: 200, contains: "<a marker every page of the app holds>" }
     - { path: /__bdd/ready, status: 200, contains: '"database":"ok"', needs: [db] }
@@ -145,9 +146,10 @@ deploy:                               # absent: the product is not deployed
   credentials: [<TOKEN_NAME>]   # names only; [] when there is no credential
   provision: [bash, ops/deploy/provision.sh]   # makes the test environment exist
   deploy: [bash, ops/deploy/deploy.sh]         # deploys the files it is run in
-  promote: [bash, ops/deploy/promote.sh]       # points the permanent address at a deployment
+  promote: [bash, ops/deploy/promote.sh]       # optional: points the permanent address at a deployment
   seed: { endpoint: /__bdd/seed }              # optional: the deployment loads its test content itself
-  files: [<what the deployment needs beyond the app>]   # the deploy files
+  files: []                                    # what the deployment needs beyond the app
+  timeouts: { deploy: 900 }                    # optional
   probes: [{ path: /, status: 200, contains: "<a marker>" }]
 reference:                       # optional, as in version 1
   url: https://example.com
@@ -184,18 +186,18 @@ reference:                       # optional, as in version 1
   started again.
 - **Reset.** `fingerprint`, `dirty`, the fingerprint differs, `reset`, the fingerprint is as
   before; `dirty` on one copy leaves another copy's fingerprint as it was.
-- **`deploy`.** How the product reaches its test environment, as three commands the foundation
+- **`deploy`.** How the product reaches its test environment, as the commands the foundation
   writes and seals with the lifecycle scripts, each a script inside the repository:
 
   | Command | Given (besides the credential's variables and `$BDD_STATE_DIR`) | Must do | Last line of stdout |
   |---|---|---|---|
-  | `provision` | `$BDD_SEED_KEY`, when `deploy.seed` is there | Make everything the deployment needs exist: created only when missing, found again through the script's record. Store `$BDD_SEED_KEY` as the deployment's variable of that name. The pack's requests carry no credential: the revision, the probes and the seed (with its key) answer them. Who else may reach the addresses is the product's decision (`security.yaml`). | the permanent address |
-  | `deploy` | `$BDD_REVISION` | Deploy the files of the current folder as a deployment with an address of its own that answers `app.revision` with `$BDD_REVISION`. Leave the permanent address where it points. | that deployment's address |
-  | `promote` | `$BDD_DEPLOYMENT` (the address `deploy` printed) | Point the permanent address at that deployment. | the permanent address |
+  | `provision` | `$BDD_SEED_KEY`, when `deploy.seed` is there | Make everything the deployment needs exist: created only when missing, found again through the script's record. Store `$BDD_SEED_KEY` as the deployment's variable of that name. The pack's requests carry no credential: the revision, the probes and the seed (with its key) answer them. Who else may reach the addresses is the product's decision (`security.yaml`). | with `promote`: the permanent address; without: the environment's one address |
+  | `deploy` | `$BDD_REVISION` | Deploy the files of the current folder so that the address it prints answers `app.revision` with `$BDD_REVISION`. With `promote`: as a deployment with an address of its own, leaving the permanent address where it points. | with `promote`: that deployment's address; without: the address `provision` printed |
+  | `promote` | `$BDD_DEPLOYMENT` (the address `deploy` printed) | Optional: only when the environment has a permanent address apart from each deployment's. Point the permanent address at that deployment. | the permanent address |
 
-  All three run through `run.py` like the lifecycle commands (a list of words, `bash -euo
+  Each runs through `run.py` like the lifecycle commands (a list of words, `bash -euo
   pipefail`, the short environment), from the repository's root in a clean copy of the commit
-  being deployed (its tracked files only), never from the checkout. For all three:
+  being deployed (its tracked files only), never from the checkout. For each:
 
   - An address is a URL with the scheme and the host `deploy.address` declares
     (`<scheme>://<host>[:<port>][/<path>]`): no credential, query or fragment. A host declared with
@@ -215,12 +217,14 @@ reference:                       # optional, as in version 1
   `credentials` names the variables the commands read their credential from, and may be empty:
   the pack sets exactly those, for the command alone, from a file no agent reads, and needs no
   file when none is named. `address` is the scheme and the host every address the commands print
-  must have. `files` is what the deployment needs beyond the app. `seed` is optional: when it is
-  there, the endpoint answers a POST carrying `Authorization: Bearer $BDD_SEED_KEY` with JSON
-  `{"loaded": <how many items>}`. The pack runs the commands and then checks for itself: the
-  revision at the address, the seed when declared, the probes. Where the product is deployed and
-  what it needs there are decisions (`system.yaml`), held by review against the scripts.
-  `launch.py form` refuses any other key.
+  must have; `host` may be a list, and with `promote`, `permanent` and `deployments` in its place
+  name the permanent address's host and each deployment's apart. `files` is what the deployment
+  needs beyond the app, and may be empty. `seed` is optional: when it is there, the endpoint
+  answers a POST carrying `Authorization: Bearer $BDD_SEED_KEY` with JSON `{"loaded": <how many
+  items>}`. `timeouts` gives a command its own limit in seconds, at most the pack's. The pack
+  runs the commands and then checks for itself: the revision at the address, the seed when
+  declared, the probes. Where the product is deployed and what it needs there are decisions
+  (`system.yaml`), held by review against the scripts. `launch.py form` refuses any other key.
 - **Frozen.** The files `app.yaml` names (the Compose file, each command's script and every
   file it sources, the deploy commands' scripts and what they source, the helpers, the deploy
   files) are frozen with the architecture (`frozen.py`), as is `docs/pack/foundation.json`: a
@@ -278,7 +282,7 @@ Everything a writer needs from the gates is here; their source is not to be read
   own `stop` nothing of it is left. It builds from the files a commit would hold: nothing
   ignored (installed modules, a runner's output) is in the build. With a `deploy` block, every
   round's validation also rehearses: the pack runs `provision` and `deploy` on the round's files
-  and checks the deployment (in a foundation, `promote` too). No agent runs them. Every command
+  and checks the deployment (in a foundation, `promote` too, when it has one). No agent runs them. Every command
   runs as the next item says.
 - **`app.yaml`.** A command is a list of words (`[bash, scripts/start.sh]`); an older plain
   string is accepted when it is a plain command line (words, quotes, `$PORT`, `$NAME`, `&&`

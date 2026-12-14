@@ -1,7 +1,7 @@
 /**
  * The snapshot's links, on the sprint issue and on its pull request (one comment each, replaced
- * in place: run again, it writes the same): the checked commit, the test environment's permanent
- * address and deployment, and the evidence the merge requires.
+ * in place: run again, it writes the same): the checked commit, the test environment's address
+ * (with `promote`, the permanent one and the deployment's), and the evidence the merge requires.
  * `evidence` (input) is the evidence node's record.
  */
 
@@ -30,7 +30,9 @@ function main(): void {
   const lines = [MARKER, '', `**Snapshot of \`${ev.head}\`** (pull request #${ev.pr}, on base \`${ev.base.slice(0, 12)}\`).`, ''];
   if (ev.deploy && ev.remote) {
     lines.push(
-      `- The test environment: ${ev.remote.url} (deployment \`${ev.remote.deployment}\`), answering \`${ev.remote.revision}\`.`,
+      ev.remote.deployment && ev.remote.deployment !== ev.remote.url
+        ? `- The test environment: ${ev.remote.url} (deployment \`${ev.remote.deployment}\`), answering \`${ev.remote.revision}\`.`
+        : `- The test environment: ${ev.remote.url}, answering \`${ev.remote.revision}\`.`,
       `- Attempts: ${ev.attempts}. Validation: ${ev.validation}.`,
       '',
       'It serves this commit before the merge. Should the merge stop after this, the test environment serves a commit that is not merged until the next snapshot.'

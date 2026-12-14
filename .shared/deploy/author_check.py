@@ -11,9 +11,9 @@
 2. Only when it passes, and when the architecture names a deploy target: the rehearsal
    (snapshot.py rehearse): the working tree as a candidate commit; in a copy of it the pack runs
    the product's own `provision` and `deploy` and checks the deployment (the permanent address
-   left where it pointed, the revision, the seed, the probes); in a foundation (--mode
-   foundation) also `promote`, then the permanent address answers the candidate. The writer runs
-   none of them.
+   left where it pointed, or without `promote` the one address `provision` printed; the revision,
+   the seed, the probes); in a foundation (--mode foundation) also `promote`, when the product has
+   one, then the permanent address answers the candidate. The writer runs none of them.
 
 Prints one JSON document {verdict: pass|repair|stop, stage, class, command, reason, gates} (also
 written to --out; `command` is the deploy command the rehearsal failed at, when one did). `gates` is what validate.sh printed, cut per gate, never at its end: a part runs from one

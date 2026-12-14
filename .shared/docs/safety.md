@@ -54,23 +54,23 @@ own folders; what a container writes there is read back as a bounded regular fil
 ## The deploy credential — `.shared/deploy/product.py`
 
 The credential is a file, `~/.bdd-pack/deploy.env` (lines `NAME=value`, written by the workshop's
-`bin/deploy-token`), present only in a container started with `compose.deploy.yaml`; it is never
-an environment value of the pack or of Archon. Anything running in that container can read it, as
-it can read `GH_TOKEN` and the agents' logins. How to deploy is the product's: its three deploy
-scripts (`deploy.provision`, `deploy`, `promote` of `docs/architecture/app.yaml`), written by the
-foundation's writer and sealed. `product.py` reads the file as data and sets only the variables
-`deploy.credentials` names, in the environment of that one script's process (`run.py`'s short
-environment): never in the pack's own environment, an argument list or a file. The scripts run in
-a copy of the commit that is thrown away, never from the checkout; they are run by a pack step,
-never by an agent node. Everything they print is redacted (every value of the credential file,
-the seed key, URL credentials, bearer values) before it is recorded, given to a writer or posted,
-because Archon's logs and the pack's comments leave the container. The scripts' record of what
-they created lives in `$BDD_STATE_DIR` (`~/.bdd-pack/live/<owner>__<name>/deploy`), outside the
-repository. The agents' prompts still say never to read `~/.bdd-pack`. One run of a product
-snapshots at a time (its reservation, held to the merge; taken over only after
+`bin/deploy-token`), present only in a container started with `compose.deploy.yaml`; it is never an
+environment value of the pack or of Archon. Anything running in that container can read it, as it
+can read `GH_TOKEN` and the agents' logins. How to deploy is the product's: its deploy scripts
+(`deploy.provision`, `deploy` and, when it has one, `promote` of `docs/architecture/app.yaml`),
+written by the foundation's writer and sealed. `product.py` reads the file as data and sets only
+the variables `deploy.credentials` names, in the environment of that one script's process
+(`run.py`'s short environment): never in the pack's own environment, an argument list or a file.
+The scripts run in a copy of the commit that is thrown away, never from the checkout; they are run
+by a pack step, never by an agent node. Everything they print is redacted (every value of the
+credential file, the seed key, URL credentials, bearer values) before it is recorded, given to a
+writer or posted, because Archon's logs and the pack's comments leave the container. The scripts'
+record of what they created lives in `$BDD_STATE_DIR` (`~/.bdd-pack/live/<owner>__<name>/deploy`),
+outside the repository. The agents' prompts still say never to read `~/.bdd-pack`. One run of a
+product snapshots at a time (its reservation, held to the merge; taken over only after
 `deploy.reservation_hours`).
 
-What changes against rc.19: the code handed the credential is the product's three scripts,
+What changes against rc.19: the code handed the credential is the product's scripts,
 written by a model, and it first runs in round 1's rehearsal, before any review. What keeps it
 safe enough: the container is the wall; the copy is thrown away; the output is redacted; the
 scripts are few, reviewed in the foundation, then sealed (a later change needs an `unseal` with a

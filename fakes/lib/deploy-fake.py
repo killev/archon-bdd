@@ -5,6 +5,9 @@ product's own scripts are what reaches it, as a real product's scripts reach the
 
     deploy-fake.py serve --state <folder>      serve until killed; the port in <folder>/port
     deploy-fake.py provision|deploy|promote    the tool, run by a product's ops/deploy/*.sh
+    deploy-fake.py deploy --one-address        a product with no promote: the deployment replaces
+                                               what the one address serves, and that address is
+                                               the last line
 
 The state folder (made by the scenario, which writes `token.sha256`):
   token.sha256                 the sha256 of the one token accepted (the token is never stored)
@@ -200,7 +203,7 @@ def answering(port):
         return False
 
 
-def tool(command):
+def tool(command, one_address=False):
     global STATE
     token, STATE = os.environ.get("FAKE_TOKEN", ""), os.environ.get("FAKE_STATE", "")
     if not STATE or not os.path.isdir(STATE):
@@ -274,7 +277,7 @@ def tool(command):
             shutil.copytree(".", os.path.join(ddir, "files"), symlinks=True)
             jwrite(os.path.join(ddir, "meta.json"), {"project": name, "revision": os.environ.get("BDD_REVISION", ""),
                                                      "wrong": fault.get("revision") == "wrong"})
-            if fault.get("moves_address"):
+            if fault.get("moves_address") or one_address:
                 aliases[name] = did
                 jwrite(os.path.join(STATE, "aliases.json"), aliases)
             append("calls.jsonl", {"command": command, "project": name, "deployment": did, "exit": 0,
@@ -282,7 +285,7 @@ def tool(command):
             if fault.get("prints") == "nothing":
                 return 0
             print(f"deployed {did}")
-            print(f"http://127.0.0.1:{port}/d/{did}")
+            print(permanent if one_address else f"http://127.0.0.1:{port}/d/{did}")
             return 0
         m = re.match(r"^http://127\.0\.0\.1:\d+/d/([^/]+)$", os.environ.get("BDD_DEPLOYMENT", ""))
         meta = jread(os.path.join(STATE, "deployments", m.group(1), "meta.json"), None) if m else None
@@ -304,6 +307,8 @@ def main(argv):
         return serve(argv[2])
     if len(argv) == 1 and argv[0] in ("provision", "deploy", "promote"):
         return tool(argv[0])
+    if argv == ["deploy", "--one-address"]:
+        return tool("deploy", one_address=True)
     print(__doc__, file=sys.stderr)
     return 2
 

@@ -72,6 +72,7 @@ APP_YAML = appform.APP_YAML
 FOUNDATION_JSON = "docs/pack/foundation.json"
 SETTINGS = yaml.safe_load(open(os.path.join(HERE, "settings.yaml")))
 LAUNCH = SETTINGS.get("launch") or {}
+# The pack's ceilings; a command's own `app.timeouts` may be shorter (projects.Stack.run).
 BUILD_S = int(LAUNCH.get("build_seconds", 1800))
 CMD_S = int(LAUNCH.get("command_seconds", 600))
 SHA = re.compile(r"^[0-9a-f]{40}$")

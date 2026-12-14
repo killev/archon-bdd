@@ -300,7 +300,18 @@ RC24_WRITE = [("""   naming a script under `ops/` (build, start, stop, reset, di
    commands, each a script under `ops/` the foundation's delivery writes; `address`,
    the scheme and the host; the credential's variable names, none when it needs
    none; the seed endpoint when the deployment loads test content; the probes; never
-   an id or a value). Keep an existing""")]
+   an id or a value). Keep an existing"""),
+              # S4's part of text 34: the commands, `promote` only with a permanent address apart.
+              ("""   when the brief or the architect says where the product is deployed (the three
+   commands, each a script under `ops/` the foundation's delivery writes; `address`,
+   the scheme and the host; the credential's variable names, none when it needs
+   none; the seed endpoint when the deployment loads test content; the probes; never
+   an id or a value). Keep an existing""",
+               """   when the brief or the architect says where the product is deployed (its
+   commands, `promote` only when the environment has a permanent address apart
+   from each deployment's; `address`, the scheme and the host; the credential's
+   variable names, none when it needs none; the seed endpoint when the deployment
+   loads test content; the probes; never an id or a value). Keep an existing""")]
 # S3's (texts 34 and 35, the base questions): a base question settled like any other, no `by: standard`
 # decision that settles no question, `lint: none`, `standard_checks`, the decision on names, and a base
 # question marked in its line.

@@ -2,8 +2,8 @@
 """The product's own deploy commands (docs/architecture/app.yaml `deploy`), run by the pack, and
 the pack's own checks of what they did. The only code that reads the deploy credential.
 
-How to deploy is the product's: `deploy.provision`, `deploy.deploy` and `deploy.promote` are its
-own scripts, written and sealed by its foundation (architecture-format.md, `deploy`). The pack
+How to deploy is the product's: `deploy.provision`, `deploy.deploy` and, when the environment has
+a permanent address apart from each deployment's, `deploy.promote` are its own scripts, written and sealed by its foundation (architecture-format.md, `deploy`). The pack
 runs them from a clean copy of the commit being deployed (its tracked files only, `export`),
 never from the checkout, and then checks for itself: the revision at the address, the seed, the
 probes. This file names no provider and calls none.
@@ -20,22 +20,26 @@ Each command gets, besides those variables, $BDD_STATE_DIR (<the product's folde
 700: kept between runs, outside the repository, where the scripts keep the record of what they
 created) and:
 
-  provision  $BDD_SEED_KEY, when deploy.seed is there       last line: the permanent address
+  provision  $BDD_SEED_KEY, when deploy.seed is there       last line: the environment's address
+                                                            (the permanent one, with promote)
   deploy     $BDD_REVISION                                  last line: the new deployment's address
+                                                            (without promote: the one provision printed)
   promote    $BDD_DEPLOYMENT (the address `deploy` printed) last line: the permanent address
 
 Exit 0: done. Exit 2: nothing in the files can mend it (class `provider`: the run stops). Any
-other exit, a command past its deadline (settings.yaml deploy.<command>_seconds) or no address on
-the last line: the files' fault (class `script`), with the output's end (12000 characters). A
-missing credential file or variable is class `token`, before anything runs.
+other exit, a command past its limit (deploy.timeouts.<command>, at most settings.yaml
+deploy.<command>_seconds, which is the limit when none is given) or no address on the last line:
+the files' fault (class `script`), with the output's end (12000 characters). A missing
+credential file or variable is class `token`, before anything runs.
 
 An address is a URL with the scheme and the host `deploy.address` declares
-(<scheme>://<host>[:<port>][/<path>]; a host declared with a leading dot is a suffix), with no
-credential, query or fragment (appform.address_taken). A product sealed before rc.24 declares
-none: its addresses are https, any host, as rc.23 read them.
+(<scheme>://<host>[:<port>][/<path>]; a host declared with a leading dot is a suffix; hosts
+declared apart are the permanent address's for provision and promote, each deployment's for
+deploy), with no credential, query or fragment (appform.address_taken). A product sealed before
+rc.24 declares none: its addresses are https, any host, as rc.23 read them.
 
 As a module: Failed, Refused, credentials, secrets_of, seed_key, state_dir, export, command,
-address, answers, revision, seed, REPAIRABLE, TRANSIENT, COMMANDS.
+address, same, answers, revision, seed, REPAIRABLE, TRANSIENT, COMMANDS.
 """
 import contextlib
 import fcntl
@@ -49,6 +53,7 @@ import subprocess
 import sys
 import tarfile
 import urllib.error
+import urllib.parse
 import urllib.request
 
 sys.dont_write_bytecode = True
@@ -220,15 +225,26 @@ class Exported:
 
 # ------------------------------------------------------------------- running a command
 
-def address(stdout, declared=None):
+def address(stdout, declared=None, command=None):
     """The last non-empty line of what a command printed, as an address, when it has the scheme
-    and the host `declared` (deploy.address; None: https, any host) and no credential, query or
-    fragment; None otherwise (a line that does not even parse, a bad port included, is none too).
-    It is returned as printed, without a trailing slash."""
+    and the host `declared` (deploy.address; None: https, any host; hosts declared apart: those of
+    `command`'s address) and no credential, query or fragment; None otherwise (a line that does
+    not even parse, a bad port included, is none too). It is returned as printed, without a
+    trailing slash."""
     lines = [x.strip() for x in (stdout or "").splitlines() if x.strip()]
-    if not lines or not appform.address_taken(lines[-1], declared):
+    if not lines or not appform.address_taken(lines[-1], declared, command=command):
         return None
     return lines[-1].rstrip("/")
+
+
+def same(a, b):
+    """Whether two addresses (each taken by `address`) are the same: scheme and host as urlsplit
+    lower-cases them, the port, the path without a trailing slash."""
+    try:
+        x, y = urllib.parse.urlsplit(a), urllib.parse.urlsplit(b)
+        return (x.scheme, x.hostname, x.port, x.path.rstrip("/")) == (y.scheme, y.hostname, y.port, y.path.rstrip("/"))
+    except (ValueError, AttributeError, TypeError):
+        return False
 
 
 _LOCK = {"fd": None, "depth": 0}
@@ -281,7 +297,7 @@ def command(name, tree, repo, deploy, extra=None):
     d = state.product_dir(repo)
     secret = secrets_of(d, every)
     env = {**values, "BDD_STATE_DIR": state_dir(repo), **(extra or {})}
-    limit = int(SETTINGS.get(f"{name}_seconds", 600))
+    limit = appform.limit(deploy, name, appform.ceiling("deploy", name))
     # One deploy command of a product at a time: they share its record ($BDD_STATE_DIR).
     with deploy_lock(repo):
         try:
@@ -296,10 +312,10 @@ def command(name, tree, repo, deploy, extra=None):
     if p.returncode:
         raise Failed("script", f"deploy.{name} exited {p.returncode}\n{text}", command=name)
     declared = deploy.get("address")
-    url = address(p.stdout, declared)
+    url = address(p.stdout, declared, name)
     if url is None:
         raise Failed("script", f"deploy.{name} exited 0 but its last line is no address the product declares "
-                               f"({appform.address_form(declared)})\n{text}", command=name)
+                               f"({appform.address_form(declared, command=name)})\n{text}", command=name)
     if any(v in url for v in secret if len(v) >= SECRET_LENGTH):
         # An address is recorded whole: one that holds the seed key or a token-length value of the
         # credential file is never written or returned. A short value (a team's name, which a
