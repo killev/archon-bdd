@@ -56,8 +56,8 @@ own folders; what a container writes there is read back as a bounded regular fil
 The credential is a file, `~/.bdd-pack/deploy.env` (lines `NAME=value`, written by the workshop's
 `bin/deploy-token`), copied into the home by a container started with `compose.deploy.yaml`; the
 home is a volume, so the file stays there for later containers on it until it is taken out. It is
-never an environment value of the pack or of Archon. Anything running in that container can read
-it, as it can read `GH_TOKEN` and the agents' logins. How to deploy is the product's: its deploy scripts
+never an environment value of the pack or of Archon. Anything running in a container on that home
+can read it, as it can read `GH_TOKEN` and the agents' logins. How to deploy is the product's: its deploy scripts
 (`deploy.provision`, `deploy` and, when it has one, `promote` of `docs/architecture/app.yaml`),
 written by the foundation's writer and sealed. `product.py` reads the file as data and sets only
 the variables `deploy.credentials` names, in the environment of that one script's process
@@ -102,6 +102,8 @@ is removed after. `launch-docker` and `mutate-docker` use the test container's o
 - **The pack's checks send no credential.** What they ask (the revision, the probes, the seed
   with its key) answers without one; who else may reach the test environment is the product's
   decision.
+- **With one address (no `promote`) the test environment serves each round's files**, merged or
+  not, until the next deploy; after a failed snapshot the report names the last passed one.
 - **The provider is a fake here.** The fakes' stand-in serves deployments and is reached only
   through a fake product's own scripts; a real product's scripts are proved only in a real pass.
 - **Left to review alone** (rc.20): what a deploy script does to the place it deploys to. The

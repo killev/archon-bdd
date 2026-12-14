@@ -644,7 +644,9 @@ class Stack:
     def run(self, key, timeout=600):
         """Run the entry's `key` command to its end: (exit status, what it printed); a refusal raises.
         `timeout` is the pack's ceiling; the entry's own `timeouts` may give a shorter limit."""
-        timeout = appform.limit(self.entry, key, timeout)
+        top = timeout
+        timeout = appform.limit(self.entry, key, top)
+        whose = "the product's own limit, `app.timeouts` in app.yaml" if timeout < top else "the pack's limit"
         try:
             cmd = run.Command(self.entry[key], self.cwd, self.values(key), root=self.root,
                               label=f"the app's {key} ({self.project})")
@@ -652,7 +654,7 @@ class Stack:
         except run.Refused as e:
             raise StackError(f"the app's {key} was refused, not run: {e}")
         except subprocess.TimeoutExpired:
-            raise StackError(f"the app's {key} did not end within {timeout} s")
+            raise StackError(f"the app's {key} did not end within {timeout} s ({whose})")
         out = p.stdout + p.stderr
         if self.log:
             with open(self.log, "a", encoding="utf-8") as f:

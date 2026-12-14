@@ -1000,7 +1000,7 @@ for name, flt, verdict, cls, words in (
         ("exit1", {"deploy": {"exit": 1, "log_lines": 300}}, "repair", "script", "build line 00299"),
         ("exit2", {"deploy": {"exit": 2}}, "stop", "provider", "nothing in the files can mend it"),
         ("silent", {"deploy": {"prints": "nothing"}}, "repair", "script", "its last line is no address"),
-        ("slow", {"deploy": {"sleeps": True}}, "repair", "script", "ran past its 8 s and was stopped"),
+        ("slow", {"deploy": {"sleeps": True}}, "repair", "script", "ran past its 8 s and was stopped (the pack's limit)"),
         ("moves", {"deploy": {"moves_address": True}}, "repair", "script", "moved the permanent address"),
         ("wrong", {"deploy": {"revision": "wrong"}}, "repair", "revision", "answers 200"),
         ("promote", {"promote": {"exit": 1}}, "repair", "script", "deploy.promote exited 1"),
@@ -1314,8 +1314,8 @@ APPY = read(f"{SO}/docs/architecture/app.yaml")
 write(f"{SO}/docs/architecture/app.yaml", APPY + "  timeouts: {deploy: 2}\n")
 fault(SO, {"deploy": {"sleeps": 5}})
 rc, doc = solo_rehearse("limit")
-chk(rc == 1 and doc.get("verdict") == "repair" and doc.get("class") == "script" and "ran past its 2 s and was stopped" in doc.get("reason", ""),
-    "deploy.timeouts: a declared limit shorter than the command's sleep stops it", doc)
+chk(rc == 1 and doc.get("verdict") == "repair" and doc.get("class") == "script" and "ran past its 2 s and was stopped (the product's own limit, `deploy.timeouts` in app.yaml)" in doc.get("reason", ""),
+    "deploy.timeouts: a declared limit shorter than the command's sleep stops it, and the reason says whose limit it was", doc)
 write(f"{SO}/docs/architecture/app.yaml", APPY + "  timeouts: {deploy: 9}\n")
 rc, doc = solo_rehearse("ceiling")
 chk(rc == 1 and doc.get("verdict") == "repair" and "deploy.timeouts: deploy must be seconds, 1 to 8" in doc.get("reason", ""),

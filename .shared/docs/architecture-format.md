@@ -137,7 +137,7 @@ app:
   ready: { path: /__bdd/ready, timeout_seconds: 180 }   # answers 2xx once everything is up
   revision: /__bdd/revision      # answers the 40-character commit the app was built from
   helpers: [ops/lib.py, web/Dockerfile]   # optional: other files the commands rely on (frozen with them)
-  timeouts: { build: 900 }       # optional
+  timeouts: { build: <seconds> }   # optional: a command's own limit, at most the pack's; only when a decision gives one
   probes:                        # what the launch check asks; each answer must hold `contains`
     - { path: /, status: 200, contains: "<a marker every page of the app holds>" }
     - { path: /__bdd/ready, status: 200, contains: '"database":"ok"', needs: [db] }
@@ -148,8 +148,8 @@ deploy:                               # absent: the product is not deployed
   deploy: [bash, ops/deploy/deploy.sh]         # deploys the files it is run in
   promote: [bash, ops/deploy/promote.sh]       # optional: points the permanent address at a deployment
   seed: { endpoint: /__bdd/seed }              # optional: the deployment loads its test content itself
-  files: []                                    # what the deployment needs beyond the app
-  timeouts: { deploy: 900 }                    # optional
+  files: [<each file the deployment needs beyond the app>]   # [] when it needs none
+  timeouts: { deploy: <seconds> }              # optional: as `app.timeouts`
   probes: [{ path: /, status: 200, contains: "<a marker>" }]
 reference:                       # optional, as in version 1
   url: https://example.com
@@ -217,12 +217,14 @@ reference:                       # optional, as in version 1
   `credentials` names the variables the commands read their credential from, and may be empty:
   the pack sets exactly those, for the command alone, from a file no agent reads, and needs no
   file when none is named. `address` is the scheme and the host every address the commands print
-  must have; `host` may be a list, and with `promote`, `permanent` and `deployments` in its place
-  name the permanent address's host and each deployment's apart. `files` is what the deployment
-  needs beyond the app, and may be empty. `seed` is optional: when it is there, the endpoint
-  answers a POST carrying `Authorization: Bearer $BDD_SEED_KEY` with JSON `{"loaded": <how many
-  items>}`. `timeouts` gives a command its own limit in seconds, at most the pack's. The pack
-  runs the commands and then checks for itself: the revision at the address, the seed when
+  must have. `host` may be a list of hosts. A product with `promote` may give, in place of
+  `host`, `permanent` (the host of the address `provision` and `promote` print) and `deployments`
+  (the host of the address `deploy` prints), each one host or a list. `files` is what the
+  deployment needs beyond the app, and may be empty. `seed` is optional: when it is there, the
+  endpoint answers a POST carrying `Authorization: Bearer $BDD_SEED_KEY` with JSON `{"loaded":
+  <how many items>}`. `timeouts` (here and under `app`) gives a command its own limit in seconds,
+  at most the pack's. Leave it out unless a decision gives a limit: the pack's then holds. The
+  pack runs the commands and then checks for itself: the revision at the address, the seed when
   declared, the probes. Where the product is deployed and what it needs there are decisions
   (`system.yaml`), held by review against the scripts. `launch.py form` refuses any other key.
 - **Frozen.** The files `app.yaml` names (the Compose file, each command's script and every
@@ -282,7 +284,8 @@ Everything a writer needs from the gates is here; their source is not to be read
   own `stop` nothing of it is left. It builds from the files a commit would hold: nothing
   ignored (installed modules, a runner's output) is in the build. With a `deploy` block, every
   round's validation also rehearses: the pack runs `provision` and `deploy` on the round's files
-  and checks the deployment (in a foundation, `promote` too, when it has one). No agent runs them. Every command
+  and checks the deployment (in a foundation, `promote` too, when it has one). Without `promote` each rehearsal replaces
+  what the one address serves. No agent runs them. Every command
   runs as the next item says.
 - **`app.yaml`.** A command is a list of words (`[bash, scripts/start.sh]`); an older plain
   string is accepted when it is a plain command line (words, quotes, `$PORT`, `$NAME`, `&&`

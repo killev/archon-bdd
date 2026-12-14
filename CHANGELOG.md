@@ -56,9 +56,10 @@
   attempt's own address, and a cutover that finds it serving something else ends the attempt, so
   a resume deploys again. `deploy.files` may be empty. `app.timeouts` and `deploy.timeouts` give a
   command its own limit in seconds, at most the pack's ceiling, which stays the limit when none is
-  given. `deploy.address`'s `host` may be a list, and with `promote`, `permanent` and
-  `deployments` in its place name the permanent address's hosts and the deployments' apart, each checked against
-  the command that prints it.
+  given. `deploy.address`'s `host` may be a list of hosts. A product with `promote` may give, in
+  place of `host`, `permanent` (the host of the address `provision` and `promote` print) and
+  `deployments` (the host of the address `deploy` prints), each one host or a list, each checked
+  against the command that prints it.
 - **Docs and a lint rule (rc.24 S5).** `README.md` says the scope in its first paragraph: a web
   application, with nothing else fixed but what the architecture declares, the pack's contract and,
   until they move, Docker Compose for the local run and one test runner. `.shared/docs/README.md`

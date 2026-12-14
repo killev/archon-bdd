@@ -237,7 +237,7 @@ else:
 d = mk("slowbuild")
 write(f"{d}/docs/architecture/app.yaml", APP.replace("app:\n", "app:\n  timeouts: {build: 2}\n", 1))
 write(f"{d}/ops/build.sh", f"#!/usr/bin/env bash\nsleep 6\n{COMPOSE_CMD} build\n")
-expect_fail("a build past its declared limit (app.timeouts)", "A: build", "did not end within 2 s")
+expect_fail("a build past its declared limit (app.timeouts)", "A: build", "did not end within 2 s (the product's own limit, `app.timeouts` in app.yaml)")
 d = mk("othercompose")
 shutil.copyfile(f"{d}/compose.yaml", f"{d}/other.yaml")
 write(f"{d}/ops/start.sh", '#!/usr/bin/env bash\ndocker compose -p "$NAME" -f other.yaml -f "$BDD_COMPOSE_OVERRIDE" up -d\n')

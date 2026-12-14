@@ -297,7 +297,9 @@ def command(name, tree, repo, deploy, extra=None):
     d = state.product_dir(repo)
     secret = secrets_of(d, every)
     env = {**values, "BDD_STATE_DIR": state_dir(repo), **(extra or {})}
-    limit = appform.limit(deploy, name, appform.ceiling("deploy", name))
+    top = appform.ceiling("deploy", name)
+    limit = appform.limit(deploy, name, top)
+    whose = "the product's own limit, `deploy.timeouts` in app.yaml" if limit < top else "the pack's limit"
     # One deploy command of a product at a time: they share its record ($BDD_STATE_DIR).
     with deploy_lock(repo):
         try:
@@ -305,7 +307,7 @@ def command(name, tree, repo, deploy, extra=None):
         except run.Refused as e:
             raise Failed("script", state.redact(f"deploy.{name} was not run: {e}", secret), command=name)
         except subprocess.TimeoutExpired:
-            raise Failed("script", f"deploy.{name} ran past its {limit} s and was stopped", command=name)
+            raise Failed("script", f"deploy.{name} ran past its {limit} s and was stopped ({whose})", command=name)
     text = _tail(p, secret)
     if p.returncode == 2:
         raise Failed("provider", f"deploy.{name} exited 2: nothing in the files can mend it\n{text}", command=name)
