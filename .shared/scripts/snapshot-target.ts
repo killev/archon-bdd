@@ -44,9 +44,9 @@ function settledPr(sprint: ReturnType<typeof sprintRef>, number: number, head: s
 }
 
 function deployTarget(): boolean {
-  const out = spawnSync('python3', [join(packDir(), '.shared/gates/frozen.py'), 'deploy-files'], { encoding: 'utf8' });
-  if (out.status !== 0) throw new Error(`the deploy files cannot be read: ${out.stdout}${out.stderr}`);
-  return (JSON.parse(out.stdout.trim() || '[]') as string[]).length > 0;
+  const out = spawnSync('python3', [join(packDir(), '.shared/gates/frozen.py'), 'deploy-target'], { encoding: 'utf8' });
+  if (out.status !== 0) throw new Error(`the deploy block cannot be read: ${out.stdout}${out.stderr}`);
+  return JSON.parse(out.stdout.trim() || 'false') === true;
 }
 
 function main(): void {

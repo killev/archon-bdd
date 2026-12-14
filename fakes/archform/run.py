@@ -1132,6 +1132,12 @@ base_case("(c) 'all: standard' in the foundation's round does not leave a later 
           log=round_(1, "Q2: no linter at all\nQ4: one web service and one database\nall: standard",
                      asked="### Asked\n\n" + "\n".join(l for l in ASKED.split("\n") if l.startswith("**") and not l.startswith("**Q3**")) + "\n\n")
           + round_(2, "nothing more", asked="### Asked\n\n**Q3** How is the code split?\n\n"))
+base_case("(c) 'Q1: standard' with more words after it is the architect's words, not a delegation (rc.24 A2)",
+          "decision A1: by: standard, but the architect answered Q1 in words: write the decision `by: architect`, quoting them",
+          log=round_(1, "Q1: standard is unsuitable; use the other answer\nQ2: no linter at all\nQ3: standard\n"
+                        "Q4: one web service and one database\nQ5: standard"))
+base_case("(c) 'Q1: standard.' alone, its full stop with it, leaves it to its default", "BASE-OK",
+          log=round_(1, "Q1: standard.\nQ2: no linter at all\nQ3: standard\nQ4: one web service and one database\nQ5: standard"))
 base_case("(c) a later 'Qn: standard' after words in an earlier round leaves it to its default", "BASE-OK",
           log=round_(1, "Q2: no linter at all\nQ3: one module per feature\nQ4: one web service and one database\nrest: standard")
           + round_(2, "Q3: standard", asked="### Asked\n\n**Q3** Again?\n\n"))

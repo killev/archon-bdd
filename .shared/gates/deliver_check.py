@@ -61,9 +61,9 @@ def main(argv):
     if done in ("foundation", "all"):
         unsealed = [f["path"] for f in order.get("files") or [] if isinstance(f, dict) and "unseal" in f and f.get("path")]
         allow = [a for p in unsealed for a in ("--allow", p)]
-        targets = subprocess.run([sys.executable, "-B", os.path.join(GATES, "frozen.py"), "deploy-files"],
+        targets = subprocess.run([sys.executable, "-B", os.path.join(GATES, "frozen.py"), "deploy-target"],
                                  capture_output=True, text=True)
-        deploy = targets.returncode == 0 and targets.stdout.strip() not in ("", "[]")
+        deploy = targets.returncode == 0 and targets.stdout.strip() == "true"
         if deploy:
             if not opts.get("repo") or not opts.get("pr"):
                 res = {"verdict": "stop", "reason": "the architecture names a deploy target, and the rehearsal needs "

@@ -404,13 +404,15 @@ def catalogue_entries():
 
 
 ANSWER_LINE = re.compile(r"^\s*[-*]?\s*(Q\d+|X\d+)\s*:[ \t]*(\S.*)$", re.I | re.M)
+LEFT_ALONE = re.compile(r"standard[\s.!]*", re.I)
 
 
 class Log:
     """The architect's log, read for the base questions' rule: which questions are left to their
     default, and which are answered `none`. A `Qn:` line is the architect's word on Qn, and the
     last one in the log counts: `Qn: standard` leaves it to its default, `Qn: none` decides
-    nothing, any other words answer it. `rest: standard` (every question asked so far) and
+    nothing, any other words answer it. `Qn: standard` alone leaves it to its default; with more
+    words after it, the line is the architect's words. `rest: standard` (every question asked so far) and
     `all: standard` (every question of the sprints whose questions that round asked: an earlier
     sprint's `all:` never answers a later sprint's questions) cover only a question no `Qn:` line
     answers: a question answered in words beside them, or in a later round, is not left to its
@@ -424,7 +426,7 @@ class Log:
             asked |= ids
             for m in ANSWER_LINE.finditer(answer):
                 q, said = m.group(1).upper(), m.group(2).strip()
-                self.own[q] = ("standard" if DELEGATE.match(f"{q}: {said}") else
+                self.own[q] = ("standard" if LEFT_ALONE.fullmatch(said) else
                                "none" if re.fullmatch(r"none\W*", said, re.I) else "words")
             for m in DELEGATE.finditer(answer):
                 who = m.group(1).upper()

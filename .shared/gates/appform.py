@@ -476,6 +476,11 @@ def deploy_files(doc):
     return list(dict.fromkeys(os.path.normpath(f).replace(os.sep, "/") for f in files if isinstance(f, str) and f.strip()))
 
 
+def deploy_target(doc):
+    """Whether app.yaml declares a deployment: version 2 with a `deploy` block (its `files` may be empty)."""
+    return version(doc) == 2 and isinstance(doc.get("deploy"), dict)
+
+
 def deploy_scripts(doc):
     """{command: the script it runs} of the deploy block's commands (repository-relative)."""
     d = doc.get("deploy") if isinstance(doc, dict) else None

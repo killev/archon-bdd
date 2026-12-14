@@ -30,7 +30,7 @@ What must hold (plan step 6, R2, R3, R6, R7, R9, E1; rc.23 S7, B1):
 - the round's validation: a feature sprint with a deploy target rehearses after its gates pass,
   as a foundation does (rc.17 L1): failing gates are a repair with no rehearsal, a failed deploy
   script a repair with the whole of what it printed in the output file, its exit 2 a stop; with
-  no deploy target, validate.sh alone;
+  no deploy target, validate.sh alone; a deploy block whose files are [] is a deploy target (rc.24 A1);
 - the workflow: bdd-deliver's loop is one include of the block, a fuse of 30 iterations that fails
   when it runs out; the bound is round.py's: 6 author turns, one more per answer; mutation only for
   a feature sprint, the validation only on the delivery's author turn, no review of a red tree; the
@@ -799,6 +799,13 @@ check(len(loud) > 30000 and res.get("verdict") == "pass" and all(line in text.sp
       and "has no line" in text and len(text) < 12000,
       "a gate that prints 30,000 characters: every gate's line and the `== gates` block stay in the round's output, "
       "the long gate keeps its head and its end", (len(text), text[:300]))
+# rc.24 A1: a deploy block whose files are [] is still a deploy target: the round rehearses.
+write(repo, "docs/architecture/app.yaml", "version: 2\napp:\n  start: [bash, s.sh]\ndeploy:\n  deploy: [bash, ops/deploy/deploy.sh]\n"
+      "  files: []\n")
+res, text, calls = standin(0, {"verdict": "pass", "class": "", "reason": ""})
+check(res.get("verdict") == "pass" and res.get("stage") == "rehearsal" and len(calls) == 2
+      and calls[-1].startswith("snapshot.py rehearse "),
+      "a feature sprint whose deploy block names no files ([]): its gates, then the rehearsal", (res, calls))
 os.remove(os.path.join(repo, "docs/architecture/app.yaml"))
 res, text, calls = standin(0, {"verdict": "stop", "class": "provider", "reason": "never read"})
 check(res.get("verdict") == "pass" and calls == [f"validate.sh all --base {base} --allow ops/reset.sh"],

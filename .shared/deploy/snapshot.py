@@ -110,7 +110,7 @@ def app_doc(rev=None):
 
 
 def deploy_target(doc):
-    return appform.version(doc) == 2 and isinstance(doc.get("deploy"), dict)
+    return appform.deploy_target(doc)
 
 
 def key_of(pr):
@@ -452,10 +452,16 @@ def _one_address(repo, pr, a, h, deploy, path):
     """The cutover of an environment with one address (no `promote`): nothing runs; the attempt's
     own address answers HEAD and passes the probes, and is recorded as the evidence's. Run again,
     it reads the same address again and deploys nothing. When it fails (something replaced the
-    deployment since `remote`), the attempt ends: a resume deploys again as the next attempt."""
+    deployment since `remote`), the attempt ends: a resume deploys again as the next attempt. An
+    address that gives no answer at all ends nothing: the attempt stays passed (class provider),
+    and a resume reads it again."""
     d = state.product_dir(repo)
     url = a["url"]
     status, body = projects.get(url + path, timeout=int(SETTINGS.get("http_seconds", 60)))
+    if status is None:
+        reason = redacted(repo, f"the address {url} gave no answer: {body}\nResume the run to read it again.")
+        update_attempt(repo, pr, a["n"], cls="provider", reason=reason)  # status stays `pass`: nothing is debited
+        raise Stop(reason)
     why = None if status == 200 and body.strip() == h else \
         f"the address {url} answers {status} {body.strip()[:60]!r}, not {h[:12]}"
     if why is None:

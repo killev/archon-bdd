@@ -44,6 +44,8 @@ committed at HEAD (validate.sh foundation: the author's own uncommitted record c
                                          (none when it holds no record)
   frozen.py unsealed                     the unsealed set (JSON list)
   frozen.py deploy-files                 app.yaml's deploy.files (JSON list)
+  frozen.py deploy-target                `true` when app.yaml (version 2) has a deploy block, its
+                                         files empty or not; `false` otherwise (JSON)
   frozen.py lint-value command|install|config   a value of code.yaml's lint block, as JSON
   frozen.py lint-none                    `yes` when code.yaml says `lint: none` (the product has no
                                          linter: base question C1), `no` otherwise
@@ -330,6 +332,9 @@ def main():
             return 0
         if args == ["deploy-files"]:
             print(json.dumps(deploy_paths()))
+            return 0
+        if args == ["deploy-target"]:
+            print(json.dumps(appform.deploy_target(_yaml(APP_YAML))))
             return 0
         if args[:1] == ["record"]:
             flags, allow = _allow_args(args[1:])

@@ -1184,10 +1184,17 @@ for gone_ in GONE:
 #    cutover: the attempt ends, and a resume deploys again. Without promote, deploy must print the
 #    address provision printed (class script otherwise). deploy.files may be empty. A declared
 #    limit (deploy.timeouts) shorter than a command's sleep stops it; one above the ceiling is
-#    refused.
+#    refused. With `files: []` the product is still a deploy target (rc.24 A1). The address giving
+#    no answer at the cutover ends nothing: the attempt stays passed, class provider (rc.24 A3).
 mkproduct("solo", "solo", one=True)
 SO = f"{FAKE_ROOT}/p/solo"
 PERM = f"http://127.0.0.1:{PORT}/a/solo"
+
+
+def deploy_target_of(c):
+    """frozen.py deploy-target in a folder: (exit status, what it printed)."""
+    r_ = run(["python3", f"{AP}/.shared/gates/frozen.py", "deploy-target"], cwd=c)
+    return r_.rc, r_.out.strip()
 
 
 def promotes_of(name):
@@ -1208,6 +1215,19 @@ write(f"{SO}/public/index.html", "<p>fake-framework-marker</p><p>seeded {{seeded
 frozen_record(SO)
 commit(SO, "solo sprint 1")
 O1 = head(SO)
+APPY = read(f"{SO}/docs/architecture/app.yaml")
+TT = f"{FAKE_ROOT}/target-forms"
+os.makedirs(f"{TT}/docs/architecture")
+write(f"{TT}/docs/architecture/app.yaml", APPY.replace("version: 2", "version: 1"))
+v1_ = deploy_target_of(TT)
+write(f"{TT}/docs/architecture/app.yaml", APPY.split("\ndeploy:")[0] + "\n")
+none_ = deploy_target_of(TT)
+chk("\n  files: []\n" in APPY and deploy_target_of(SO) == (0, "true") and v1_ == (0, "false") and none_ == (0, "false"),
+    "frozen.py deploy-target: true for a deploy block whose files are [], false with no block and with version 1",
+    (deploy_target_of(SO), v1_, none_))
+chk(h("to", SO, "run-o1", ".shared/scripts/snapshot-target.ts", pr=3, kind="coding")
+    and field("to", "deploy") == "True",
+    "target: a deploy block whose files are [] is a deploy target", cat("to.out", "to.err"))
 bare(snap(SO, "run-o1", 3, "reserve"))
 chk(ok_(snap(SO, "run-o1", 3, "provision")) and field("run-o1-provision", "url") == PERM,
     "no promote: provision prints the environment's one address, recorded", cat("run-o1-provision.json"))
@@ -1216,10 +1236,17 @@ rc = snap(SO, "run-o1", 3, "remote")
 chk(rc == 0 and field("run-o1-remote", "verdict") == "pass" and field("run-o1-remote", "url") == PERM and serves(PERM, O1),
     "no promote: remote deploys, deploy prints the address provision printed, which answers HEAD; seed and probes pass",
     cat("run-o1-remote.json"))
+hset('ctl["alias_drop"] = 1')
+rc = snap(SO, "run-o1", 3, "cutover")
+a_ = jload(f"{PRODUCTS}/acme__solo/state.json")["attempts"]["run-o1:3"][-1]
+chk(rc == 1 and "gave no answer" in cat("run-o1-cutover.json") and "Resume the run to read it again" in cat("run-o1-cutover.json")
+    and a_.get("status") == "pass" and a_.get("cls") == "provider" and not a_.get("cutover"),
+    "no promote: the address giving no answer at the cutover leaves the attempt passed, class provider",
+    (cat("run-o1-cutover.json", "run-o1-cutover.err"), a_))
 rc = snap(SO, "run-o1", 3, "cutover")
 deps_ = deployments_of(O1)
 chk(rc == 0 and field("run-o1-cutover", "remote") == PERM and not promotes_of("solo") and len(deps_) == 1,
-    "no promote: the cutover runs no command; the attempt's address answers HEAD and passes the probes",
+    "no promote: the cutover run again runs no command; the attempt's address answers HEAD and passes the probes",
     (cat("run-o1-cutover.json", "run-o1-cutover.err"), promotes_of("solo"), deps_))
 rc = snap(SO, "run-o1", 3, "cutover")
 chk(rc == 0 and field("run-o1-cutover", "remote") == PERM and deployments_of(O1) == deps_ and not promotes_of("solo"),

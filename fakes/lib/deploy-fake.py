@@ -15,7 +15,8 @@ The state folder (made by the scenario, which writes `token.sha256`):
   projects/<name>.json         {id, name, env: {NAME: value}}: a project, by its name
   deployments/<id>/meta.json   {project, revision, wrong}; deployments/<id>/files/ the files sent
   aliases.json                 {project name: deployment id}: what each permanent address serves
-  control.json                 {"alias_lag": n}: the next n reads of a permanent address answer 404
+  control.json                 {"alias_lag": n}: the next n reads of a permanent address answer 404;
+                               {"alias_drop": n}: the next n are closed with no answer
   calls.jsonl                  one line per tool run: {command, project, created, deployment, exit}
   spy.jsonl                    one line per tool run: whether the token is in its own argument list,
                                and in the environment or argument list of each process above it;
@@ -118,6 +119,11 @@ class H(http.server.BaseHTTPRequestHandler):
         with Locked():
             if m.group(1) == "a":
                 ctl = jread(os.path.join(STATE, "control.json"), {})
+                if ctl.get("alias_drop", 0) > 0:
+                    ctl["alias_drop"] -= 1
+                    jwrite(os.path.join(STATE, "control.json"), ctl)
+                    self.close_connection = True
+                    return
                 if ctl.get("alias_lag", 0) > 0:
                     ctl["alias_lag"] -= 1
                     jwrite(os.path.join(STATE, "control.json"), ctl)
